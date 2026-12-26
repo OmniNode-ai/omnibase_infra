@@ -9,7 +9,7 @@ as one more repository to clone, mirror, sweep, audit or tag:
 * ``scripts/pull-all.sh`` and ``scripts/lib/merge_sweep_common.sh`` ``REPOS``
 * ``scripts/audit-merge-method-on-main.sh`` and
   ``scripts/verify-merge-queue-no-bypass.sh`` ``REPOS``
-* ``docker/runners/git-mirror-refresh.sh`` ``MIRROR_REPOS``
+* ``docker/runners/git-mirror-repos.txt``
 * ``docker/runners/runner-job-started.sh`` ``_C2B_REWRITE_REPOS`` default
 * ``scripts/runtime_build/sibling_clone_manifest.sh`` ``SIBLING_EXTRA_TRACKED_REPOS``
 * ``scripts/enforcement_parity_manifest.yaml`` repos and
@@ -60,7 +60,6 @@ def _bash_default(relpath: str, pattern: str) -> str:
         ("scripts/lib/merge_sweep_common.sh", "REPOS"),
         ("scripts/audit-merge-method-on-main.sh", "REPOS"),
         ("scripts/verify-merge-queue-no-bypass.sh", "REPOS"),
-        ("docker/runners/git-mirror-refresh.sh", "MIRROR_REPOS"),
         (
             "scripts/runtime_build/sibling_clone_manifest.sh",
             "SIBLING_EXTRA_TRACKED_REPOS",
@@ -100,3 +99,9 @@ def test_version_matrix_omits_change_control() -> None:
     names = {entry["name"] for entry in data["repos"]}
     assert "onex-change-control" not in data["packages"]
     assert OCC not in names
+
+
+def test_mirror_list_omits_change_control() -> None:
+    names = (ROOT / "docker/runners/git-mirror-repos.txt").read_text(encoding="utf-8")
+    assert OCC not in names.split()
+    assert "omnibase_infra" in names.split()

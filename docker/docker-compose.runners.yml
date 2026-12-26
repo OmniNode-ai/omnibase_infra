@@ -235,6 +235,9 @@ x-runner-base: &runner-base
     # cache under ~/.cache so the one volume holds it too.
     UV_CACHE_DIR: ${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work/.uv-cache
     npm_config_cache: ${RUNNER_USER_HOME:-/home/runner}/.cache/npm
+    # OMN-24153 -- second package store for the job-start hook, used when the first refuses. Supplied by
+    # the runner host's docker/.env; empty means wait for the first store only.
+    OMNI_PYPI_CACHE_SECOND_INDEX: ${OMNI_PYPI_CACHE_SECOND_INDEX:-}
     # OMN-14027 C1 — PyPI pull-through cache wiring (INERT until rollout).
     # DO NOT uncomment here. This block is shovel-ready but deliberately inert:
     # activating it fleet-wide is a soak-gated rollout action, and pointing the
@@ -370,8 +373,8 @@ services:
   #
   # DEPLOY_RUNNER_OMNI_HOME is REQUIRED (fail-fast `:?` interpolation): any
   # `docker compose -f docker-compose.runners.yml ...` against this file
-  # needs it in the compose environment (export it, or put it in the .env
-  # next to this file). No silent default -- an empty value would produce
+  # needs it in the compose environment (the installer and the monitor read
+  # it from the settings store, OMN-24239). No silent default -- an empty value would produce
   # broken binds (CLAUDE.md rule 8).
   #
   # OMN-15142: this service actually requires THREE DEPLOY_RUNNER_* vars
@@ -680,8 +683,8 @@ services:
       # `localhost` is the container itself, not the lab host.
       LANE_PROBE_HOST: host.docker.internal
       # OMN-19812: the machine identity the C28 consumer-flow probe reads the
-      # stability lane's Kafka SASL secret through. Names only; the values come
-      # from the deployed .env beside this file. The default form keeps an unset
+      # stability lane's Kafka SASL secret through. Names only; the installer and the monitor
+      # read the values from the settings store (OMN-24239). The default form keeps an unset
       # name from breaking interpolation of every other service in this file.
       INFISICAL_ADDR: ${INFISICAL_ADDR:-}
       INFISICAL_PROJECT_ID: ${INFISICAL_PROJECT_ID:-}
@@ -818,8 +821,8 @@ services:
       ACTIONS_RUNNER_HOOK_JOB_STARTED: /opt/onex-runner-hooks/runner-job-started.sh
       LANE_PROBE_HOST: host.docker.internal
       # OMN-19812: the machine identity the C28 consumer-flow probe reads the
-      # stability lane's Kafka SASL secret through. Names only; the values come
-      # from the deployed .env beside this file. The default form keeps an unset
+      # stability lane's Kafka SASL secret through. Names only; the installer and the monitor
+      # read the values from the settings store (OMN-24239). The default form keeps an unset
       # name from breaking interpolation of every other service in this file.
       INFISICAL_ADDR: ${INFISICAL_ADDR:-}
       INFISICAL_PROJECT_ID: ${INFISICAL_PROJECT_ID:-}
@@ -875,8 +878,8 @@ services:
       ACTIONS_RUNNER_HOOK_JOB_STARTED: /opt/onex-runner-hooks/runner-job-started.sh
       LANE_PROBE_HOST: host.docker.internal
       # OMN-19812: the machine identity the C28 consumer-flow probe reads the
-      # stability lane's Kafka SASL secret through. Names only; the values come
-      # from the deployed .env beside this file. The default form keeps an unset
+      # stability lane's Kafka SASL secret through. Names only; the installer and the monitor
+      # read the values from the settings store (OMN-24239). The default form keeps an unset
       # name from breaking interpolation of every other service in this file.
       INFISICAL_ADDR: ${INFISICAL_ADDR:-}
       INFISICAL_PROJECT_ID: ${INFISICAL_PROJECT_ID:-}

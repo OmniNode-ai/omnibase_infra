@@ -242,7 +242,6 @@ scripts/deploy-agent/deploy_agent/compose_budget.py
 scripts/deploy-agent/deploy_agent/consumer.py
 scripts/deploy-agent/deploy_agent/events.py
 scripts/deploy-agent/deploy_agent/executor.py
-scripts/deploy-agent/deploy_agent/gateway_budget.py
 scripts/deploy-agent/deploy_agent/health.py
 scripts/deploy-agent/deploy_agent/host_conditions.py
 scripts/deploy-agent/deploy_agent/host_slot.py
@@ -334,7 +333,6 @@ scripts/lane_container_memory_event.py
 scripts/lane_scratch.py
 scripts/launchd/install-lab-alarm.sh
 scripts/launchd/install-worktree-prune.sh
-scripts/ledger_watermark.py
 scripts/lib/merge_sweep_common.sh
 scripts/lib/venv_reconcile_lock.sh
 scripts/lint_compose_dangling_deps.py
@@ -497,7 +495,6 @@ scripts/verify_deployed_versions.py
 scripts/worktree-gc.sh
 scripts/worktree_prune_timer.py
 scripts/worktree_reaper.py
-src/__init__.py
 src/omnibase_infra/__about__.py
 src/omnibase_infra/__init__.py
 src/omnibase_infra/adapters/_internal/__init__.py

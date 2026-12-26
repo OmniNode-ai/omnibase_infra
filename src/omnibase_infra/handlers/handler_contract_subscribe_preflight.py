@@ -112,6 +112,10 @@ from omnibase_infra.models.event_bus.model_contract_subscribe_preflight_request 
 from omnibase_infra.models.event_bus.model_contract_subscribe_preflight_result import (
     ModelContractSubscribePreflightResult,
 )
+from omnibase_infra.models.event_bus.model_failed_delivery_policy import (
+    ModelFailedDeliveryPolicy,
+    load_failed_delivery_policy,
+)
 from omnibase_infra.models.event_bus.model_offset_handover_result import (
     ModelOffsetHandoverResult,
 )
@@ -130,6 +134,9 @@ from omnibase_infra.protocols.protocol_consumer_group_lister import (
 from omnibase_infra.protocols.protocol_consumer_group_offset_handover import (
     ProtocolConsumerGroupOffsetHandover,
 )
+from omnibase_infra.protocols.protocol_failed_delivery_declarer import (
+    ProtocolFailedDeliveryDeclarer,
+)
 from omnibase_infra.runtime.auto_wiring.models.model_consume_concurrency import (
     ModelConsumeConcurrency,
 )
@@ -139,6 +146,7 @@ from omnibase_infra.runtime.auto_wiring.models.model_discovered_contract import 
 from omnibase_infra.runtime.runtime_profile import resolve_runtime_folded_profiles
 
 __all__ = [
+    "state_failed_delivery",
     "CONSUMER_GROUP_HANDOVER_KEY",
     "ConsumerGroupFenceError",
     "HandlerContractSubscribePreflight",
@@ -494,16 +502,14 @@ def resolve_retired_group(
             "group itself (OMN-22714)"
         )
     # The retired process's group goes through the same resolution as the
-    # successor's (topic scope, instance discriminator, length limit), by a bus
-    # object that holds this bus's configuration under the retired instance id
-    # and is never started.
-    retired_bus = EventBusKafka(
-        config=event_bus.config.model_copy(
-            update={"instance_id": handover.from_instance_id}
-        )
-    )
-    effective = retired_bus._resolve_effective_group_id(
-        to_group, topic, uuid4(), (topic, to_group)
+    # successor's (topic scope, instance discriminator, length limit), under the
+    # retired instance id.
+    effective = event_bus._resolve_effective_group_id(
+        to_group,
+        topic,
+        uuid4(),
+        (topic, to_group),
+        instance_id=handover.from_instance_id,
     )
     binding = event_bus.resolve_bus_binding(topic, consumer_group=effective)
     return binding.consumer_group or effective
@@ -676,6 +682,70 @@ async def hand_over_from_version_predecessors(
     return tuple(results)
 
 
+def _refuse_or_warn(
+    event_bus: object, policy: ModelFailedDeliveryPolicy, contract_name: str
+) -> None:
+    """A refusal on a bus that cannot be told: raise if declared, else warn.
+
+    Raises:
+        TypeError: A ``failed_delivery`` block declares the refusal.
+    """
+    if policy.redeliver or isinstance(event_bus, ProtocolFailedDeliveryDeclarer):
+        return
+    if not policy.derived:
+        raise TypeError(
+            f"contract '{contract_name}' declares failed_delivery."
+            "redeliver: false, but the wired event bus "
+            f"({type(event_bus).__name__}) cannot be told not to "
+            "redeliver, so a failed record would repeat its outside "
+            f"write: {policy.reason} (OMN-19260)"
+        )
+    logger.warning(
+        "contract '%s': the wired event bus (%s) cannot be told not to "
+        "redeliver; %s (OMN-28311)",
+        contract_name,
+        type(event_bus).__name__,
+        policy.reason,
+    )
+
+
+def state_failed_delivery(
+    event_bus: object,
+    policy: ModelFailedDeliveryPolicy,
+    *,
+    contract_name: str,
+    topic: str,
+    group_id: str,
+) -> None:
+    """State a contract's answer on a second run to the bus; before ``subscribe``.
+
+    Both answers are stated to a bus that can be told, so the bus knows which
+    subscriptions said nothing at all (OMN-28337).
+
+    Raises:
+        TypeError: A declared refusal on a bus that cannot be told.
+    """
+    event_bus = unwrap_event_bus(event_bus)
+    if not isinstance(event_bus, ProtocolFailedDeliveryDeclarer):
+        _refuse_or_warn(event_bus, policy, contract_name)
+        return
+    event_bus.declare_failed_delivery(
+        topic=topic,
+        group_id=group_id,
+        redeliver=policy.redeliver,
+        reason=policy.reason,
+    )
+    logger.info(
+        "Failed delivery stated: topic=%s consumer_group=%s node=%s "
+        "redeliver=%s reason=%s (OMN-19260)",
+        topic,
+        group_id,
+        contract_name,
+        policy.redeliver,
+        policy.reason,
+    )
+
+
 class HandlerContractSubscribePreflight:
     """Apply a contract's pre-subscribe declarations to one bus, per topic."""
 
@@ -689,6 +759,7 @@ class HandlerContractSubscribePreflight:
         environment: str,
         consumer_group: str,
         version_policy: ModelVersionHandoverPolicy | None = None,
+        failed_delivery: ModelFailedDeliveryPolicy | None = None,
     ) -> None:
         """Validate injected declarations and refuse a bus that cannot honour them.
 
@@ -705,6 +776,11 @@ class HandlerContractSubscribePreflight:
                 the other versions of itself (OMN-19998). Not given, the
                 model's defaults apply; the runtime wiring injects the policy
                 ``ONEX_RUNTIME_VERSION_HANDOVER`` declares.
+            failed_delivery: Whether a failed record may be delivered again
+                (OMN-19260). Not given, it may, and nothing is stated to the
+                bus (OMN-28337). A refusal derived from the
+                contract's silence (OMN-28311) does not refuse a bus that cannot
+                be told; it is warned about once.
 
         Raises:
             ValueError: A declaration is malformed.
@@ -730,6 +806,9 @@ class HandlerContractSubscribePreflight:
                 "A declared bound that silently does "
                 "nothing is the defect OMN-18852 exists to remove"
             )
+        self._failed_delivery = failed_delivery
+        if failed_delivery is not None:
+            _refuse_or_warn(event_bus, failed_delivery, contract_name)
         self._handover = handover
         if self._handover is not None and not supports_offset_handover(event_bus):
             raise TypeError(
@@ -775,6 +854,10 @@ class HandlerContractSubscribePreflight:
             environment=environment,
             consumer_group=consumer_group,
             version_policy=load_version_handover_policy(environ),
+            # A path that is not on disk states nothing (OMN-28337).
+            failed_delivery=load_failed_delivery_policy(contract.contract_path)
+            if contract.contract_path.exists()
+            else None,
         )
 
     @property
@@ -813,6 +896,16 @@ class HandlerContractSubscribePreflight:
                 self._consumer_group,
                 self._contract_name,
                 bound,
+            )
+        if self._failed_delivery is not None and isinstance(
+            self._event_bus, ProtocolFailedDeliveryDeclarer
+        ):
+            state_failed_delivery(
+                self._event_bus,
+                self._failed_delivery,
+                contract_name=self._contract_name,
+                topic=topic,
+                group_id=self._consumer_group,
             )
         handover: ModelOffsetHandoverResult | None = None
         if self._handover is not None:

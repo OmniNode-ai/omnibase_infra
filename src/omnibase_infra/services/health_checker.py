@@ -84,6 +84,10 @@ from omnibase_infra.errors import (
 from omnibase_infra.event_bus.enum_runtime_readiness_state import (
     EnumRuntimeReadinessState,
 )
+from omnibase_infra.handlers.attach_reading import (
+    AttachReading,
+    runtime_wiring_component,
+)
 from omnibase_infra.handlers.handler_boot_summary import emit_boot_summary_once
 from omnibase_infra.handlers.http_mount import (
     AsgiMounts,
@@ -361,7 +365,7 @@ class ServiceHealth(MixinSharedListener):
         # attach_readiness(). Read ONLY to surface two counts on the EXISTING
         # /health/detailed components map — the authoritative, queryable copy is
         # the runtime_manifests projection. No new producer is created here.
-        self._attach_readiness: ModelRuntimeAttachReadiness | None = None
+        self.attach_reading = AttachReading()
 
         # OMN-15217: provider for the ServiceRuntimeHealthMonitor verdict. Set by
         # the kernel via set_runtime_health_provider(). Without it /health can
@@ -507,7 +511,7 @@ class ServiceHealth(MixinSharedListener):
         implicit. The topic-level detail is NOT served here; it is queried from
         the ``runtime_manifests`` projection.
         """
-        self._attach_readiness = readiness
+        self.attach_reading.boot = readiness
         logger.info(
             "ServiceHealth attached boot readiness (state=%s, attached=%d/%d)",
             readiness.state.value,
@@ -1151,7 +1155,7 @@ class ServiceHealth(MixinSharedListener):
             components = build_component_health(
                 health_details,
                 last_healthy_timestamps=self._last_healthy_timestamps,
-                attach_readiness=self._attach_readiness,
+                attach_readiness=self.attach_reading.current(),
             )
             enriched_details = dict(health_details)
             enriched_details["degraded"] = is_degraded or status == "degraded"
@@ -1540,11 +1544,9 @@ class ServiceHealth(MixinSharedListener):
             # /health/detailed's own status/http_status pair stayed green while
             # attach_readiness.state != READY was visible only inside the nested
             # components.runtime_wiring detail below.
+            current = self.attach_reading.current()
             status = fold_attach_readiness_into_status(
-                status,
-                self._attach_readiness.state
-                if self._attach_readiness is not None
-                else None,
+                status, current.state if current is not None else None
             )
             # Only "unhealthy" can change http_status here: fold_attach_readiness_
             # into_status() early-returns unchanged for an already-"unhealthy"
@@ -1559,7 +1561,7 @@ class ServiceHealth(MixinSharedListener):
             components = build_component_health(
                 health_details,
                 last_healthy_timestamps=self._last_healthy_timestamps,
-                attach_readiness=self._attach_readiness,
+                attach_readiness=self.attach_reading.current(),
             )
 
             # Add overall check latency to details
@@ -1728,48 +1730,13 @@ def build_component_health(
     # Boot wiring counts (OMN-15512). Present only once the kernel has
     # attached the aggregate — absent during early startup, exactly like
     # the introspection manifest.
-    readiness = attach_readiness
-    if readiness is not None:
-        registered = health_details.get("registered_handlers", [])
-        registered_handler_count = (
-            len(registered) if isinstance(registered, list | tuple) else 0
+    if attach_readiness is not None:
+        components["runtime_wiring"] = runtime_wiring_component(
+            attach_readiness,
+            health_details.get("registered_handlers", []),
+            last_healthy_timestamps,
+            now,
         )
-        not_ready_contract_count = len(readiness.not_ready_results)
-        wiring_details: dict[str, JsonType] = {
-            "state": readiness.state.value,
-            "required_contracts": readiness.required_contracts,
-            "attached_contracts": readiness.attached_contracts,
-            "not_ready_contract_count": not_ready_contract_count,
-            "registered_handler_count": registered_handler_count,
-        }
-        if readiness.state is EnumRuntimeReadinessState.READY:
-            last_healthy_timestamps["runtime_wiring"] = now
-            components["runtime_wiring"] = ModelComponentHealth.healthy(
-                name="runtime_wiring",
-                last_healthy=last_healthy_timestamps.get("runtime_wiring"),
-                details=wiring_details,
-            )
-        else:
-            # DEGRADED aggregate -> degraded component; FAILED -> unhealthy.
-            # Deliberately does NOT change the endpoint's HTTP status: a
-            # runtime stays live with NOT_READY contracts by design
-            # (OMN-13237). This only stops green liveness from implying
-            # that every consumer attached.
-            factory = (
-                ModelComponentHealth.degraded
-                if readiness.state is EnumRuntimeReadinessState.DEGRADED
-                else ModelComponentHealth.unhealthy
-            )
-            components["runtime_wiring"] = factory(
-                name="runtime_wiring",
-                error=(
-                    f"{not_ready_contract_count} contract(s) did not attach "
-                    f"(state={readiness.state.value}); query the "
-                    f"runtime_manifests projection for the per-topic detail"
-                ),
-                last_healthy=last_healthy_timestamps.get("runtime_wiring"),
-                details=wiring_details,
-            )
 
     return components
 

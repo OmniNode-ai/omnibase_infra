@@ -65,6 +65,20 @@ def _no_recreate_window_gate(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _no_stored_drain_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A test of the recreate never asks a running runtime for its drain bound (OMN-27109).
+
+    The read is a ``docker exec`` into the lane's runtime, which the fake command runners
+    here would count as a deploy command. ``tests/unit/deploy`` drives the real read.
+    """
+    monkeypatch.setattr(
+        executor_mod.load_dev_boot_guard("handler_recreate_stop_drain"),
+        "read_stored_drain_seconds",
+        lambda lane, *, execution: None,
+    )
+
+
+@pytest.fixture(autouse=True)
 def _no_lab_shadow_roll(monkeypatch: pytest.MonkeyPatch) -> None:
     """An agent built by an unrelated test never starts a shadow roll (OMN-27565).
 
@@ -263,7 +277,7 @@ def _stub_runtime_boot_gate(
 ) -> None:
     """Keep unrelated build tests from running a candidate on the host Docker.
 
-    Like the gateway/recreate fixtures, this isolates tests that stub only
+    Like the recreate fixtures, this isolates tests that stub only
     build/up. The marked boot-gate tests drive the real gate and replace its
     subprocess boundary, including through rebuild_scope and the agent job.
     """
@@ -423,8 +437,8 @@ def _derive_deps_budget_from_this_checkout(monkeypatch: pytest.MonkeyPatch) -> N
     A REPOINT, NOT A STUB. The real derivation runs against the real
     ``docker/docker-compose.infra.yml`` and the dev-lane overlay, so an edit
     that moves ``postgres``'s ``start_period`` or removes the ``service_healthy``
-    gate on it moves what these tests observe. Like the image-build and gateway
-    repoints above, it re-implements the production call and therefore must
+    gate on it moves what these tests observe. Like the image-build
+    repoint above, it re-implements the production call and therefore must
     carry EVERY argument that call passes -- including the host term, reached
     through ``executor_mod`` so a test that pins a machine still reaches this
     closure. Omitting it would silently revert the ceiling to a machine-blind
@@ -572,60 +586,6 @@ def _resolve_preflight_script_from_this_checkout(
 
 
 @pytest.fixture(autouse=True)
-def _derive_gateway_deploy_budget_from_this_checkout(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """OMN-18200: derive the gateway deploy ceiling from THIS checkout.
-
-    ``_deploy_gateway_lane`` now reads the gateway compose file, the
-    Dockerfiles it names, and the gateway systemd unit's own
-    ``ExecReload --wait-timeout`` to derive its ceiling
-    (``deploy_agent.gateway_budget``) and refuses fail-closed when it cannot --
-    a ceiling that silently reverted to a floor because the model was
-    unreadable would be the same undetectable wrongness as the flat
-    floor-plus-300 this replaced. ``REPO_DIR`` is a deploy-HOST path absent
-    from the unit-test sandbox, so both files are repointed at the repository
-    under test -- the same visible path repoint the compose-up and
-    image-build budget fixtures above take.
-
-    This is a repoint, not a stub: the real derivation runs against the real
-    ``docker/docker-compose.gateway.yml`` and
-    ``docker/gateway/onex-gateway-forwarder.service``, so a compose or unit
-    change moves what these tests observe. The derivation's own behaviour is
-    asserted directly in ``test_gateway_budget_omn18200.py``.
-    """
-    from deploy_agent import executor as executor_mod
-    from deploy_agent import gateway_budget
-
-    docker_dir = Path(__file__).resolve().parents[4] / "docker"
-    compose_file = str(docker_dir / "docker-compose.gateway.yml")
-    service_unit = str(docker_dir / "gateway" / "onex-gateway-forwarder.service")
-
-    def _budget() -> gateway_budget.ModelGatewayDeployBudget:
-        return gateway_budget.derive_gateway_deploy_budget(
-            (compose_file,),
-            executor_mod.GATEWAY_BUILD_PROFILE,
-            service_unit,
-            per_step_seconds=executor_mod.RUNTIME_IMAGE_BUILD_PER_STEP_SECONDS,
-            per_image_seconds=executor_mod.RUNTIME_IMAGE_BUILD_PER_IMAGE_SECONDS,
-            build_floor_seconds=executor_mod.RUNTIME_IMAGE_BUILD_FLOOR_SECONDS,
-            reload_margin_seconds=executor_mod.GATEWAY_RECREATE_MARGIN_SECONDS,
-            reload_floor_seconds=executor_mod.GATEWAY_RECREATE_FLOOR_SECONDS,
-            # OMN-18615 second pass: like the image-build repoint above, this
-            # one re-implements the production call and so must carry EVERY
-            # argument it passes. Omitting the host term silently reverts the
-            # gateway ceiling to the machine-blind OMN-18072 derivation for
-            # every test, while still reporting green. That is the SECOND time
-            # this exact harness shape hid the defect -- the first was the
-            # image-build repoint -- which is why both are now pinned by
-            # live-path tests rather than by reading the fixture.
-            host=executor_mod.probe_host_conditions(),
-        )
-
-    monkeypatch.setattr(executor_mod, "gateway_deploy_budget", _budget)
-
-
-@pytest.fixture(autouse=True)
 def _no_host_runtime_policy_file(
     monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
 ) -> None:
@@ -642,80 +602,6 @@ def _no_host_runtime_policy_file(
         executor_mod,
         "RUNTIME_POLICY_ENV_FILE",
         tmp_path_factory.mktemp("runtime-policy") / "absent-runtime-policy.env",
-    )
-
-
-@pytest.fixture(autouse=True)
-def _resolve_gateway_lane_from_this_checkout(
-    request: pytest.FixtureRequest,
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path_factory: pytest.TempPathFactory,
-) -> None:
-    """OMN-18134: make the gateway lane inert for tests that are not testing it.
-
-    A DEV runtime rebuild now also deploys the gateway compose project. That
-    step SHELLS OUT TO A MUTATING SCRIPT (``scripts/deploy-gateway.sh
-    --execute`` builds images, rewrites root-owned host files and reloads a
-    systemd unit), and several existing tests drive ``rebuild_scope`` while
-    stubbing only ``_compose_build`` / ``_compose_up`` / ``_pull_pinned_image``
-    by hand. Leaving the new step live for those would let a unit test run a
-    real deploy on whatever machine the suite happens to be on.
-
-    So ``_deploy_gateway_lane`` is stubbed by default here, and the two seams
-    are repointed at resolvable paths for the tests that DO exercise it. This
-    is the same visible arrangement ``_stub_promotion_guard`` already uses
-    above: tests that verify the behaviour opt out with the ``gateway_lane``
-    marker and control the seams themselves.
-
-    The script seam is a path repoint, not a stub -- it points at the real
-    ``scripts/deploy-gateway.sh`` in the repository under test, so deleting or
-    renaming it moves what the opted-out tests observe. The env file is a
-    genuine fixture, because the real one is operator-supplied and is not in git
-    by design; it declares both required maps against files that exist. Both
-    refusals' own behaviour is asserted directly in
-    ``test_gateway_lane_scope_omn18134.py``, which repoints them the other way.
-    """
-    from deploy_agent import executor as executor_mod
-
-    repo_root = Path(__file__).resolve().parents[4]
-    script = repo_root / "scripts" / "deploy-gateway.sh"
-    monkeypatch.setattr(executor_mod, "deploy_gateway_script", lambda: str(script))
-
-    lane_dir = tmp_path_factory.mktemp("gateway-lane")
-    lines: list[str] = []
-    for name in sorted(executor_mod.GATEWAY_REQUIRED_MAP_VARS):
-        target = lane_dir / f"{name.lower()}.yaml"
-        target.write_text("{}\n", encoding="utf-8")
-        lines.append(f"{name}={target}")
-    env_file = lane_dir / "gateway.env"
-    env_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    monkeypatch.setattr(executor_mod, "gateway_env_file", lambda: str(env_file))
-
-    if request.node.get_closest_marker("gateway_lane") is not None:
-        return
-    monkeypatch.setattr(
-        executor_mod.DeployExecutor,
-        "_deploy_gateway_lane",
-        lambda self, *args, **kwargs: None,
-    )
-
-
-@pytest.fixture
-def gateway_phase_available(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Put the composition no ``disabled_phases`` flag touches in dev-201's slot.
-
-    The shipped routing table declares ``gateway-deploy`` off for dev-201
-    (OMN-21629), so a test that drives the gateway deploy itself asks for this
-    fixture by name and runs it on the composition of an instance that does not
-    carry that flag, the one the phase stays available to. The shipped slot is
-    otherwise left alone.
-    """
-    from deploy_agent import executor as executor_mod
-
-    monkeypatch.setitem(
-        executor_mod.DEV_INSTANCE_LANE_CONFIGS,
-        executor_mod.DEFAULT_DEV_INSTANCE,
-        executor_mod._LANE_CONFIGS[executor_mod.EnumRuntimeLane.DEV],
     )
 
 
@@ -778,8 +664,8 @@ def _keep_the_deps_recreate_off_the_docker_daemon(
     they observe it through the stub they installed rather than through a
     bypass they cannot see.
 
-    This is the same visible arrangement ``_stub_promotion_guard`` and
-    ``_resolve_gateway_lane_from_this_checkout`` already use above, and it is
+    This is the same visible arrangement ``_stub_promotion_guard``
+    already uses above, and it is
     not a hole in the coverage: tests that exercise the supervisor opt out with
     the ``deps_recreate`` marker and drive the real method, and the
     supervisor's own behaviour -- the anchored ceiling, the refusal to cancel a

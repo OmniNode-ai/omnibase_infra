@@ -1,0 +1,32 @@
+{
+  "_provenance": {
+    "source": "OmniNode-ai/omnibase_infra Actions run 51534502672, job 159270442846 (Tests Split 3/15) log, read with onex scm job-log; changed files from git diff of the release head",
+    "captured_utc": "2026-12-25T13:30:00Z"
+  },
+  "release_head": "dabb990087b1a09b59ea1a3fce2c16b9d562682d",
+  "release_version": "0.38.111",
+  "release_head_changed_files": [
+    "CHANGELOG.md",
+    "pyproject.toml",
+    "uv.lock"
+  ],
+  "failed_log_lines": [
+    "2026-12-24T07:35:17.6808445Z tests/ci/test_runner_image_identity.py:110: in test_recorded_identity_matches_recomputed_identity",
+    "2026-12-24T07:35:17.6810373Z E   AssertionError: lock identity_digest is stale; regenerate with scripts/ci/runner_image_identity.py --mode generate",
+    "2026-12-24T07:35:17.6811512Z E   assert 'e8d8a928a204...05fce2883c36e' == 'b0ba68328593...0d90ebda40799'",
+    "2026-12-24T07:35:17.6812138Z E     ",
+    "2026-12-24T07:35:17.6812479Z E     - b0ba68328593edd96b60d90ebda40799",
+    "2026-12-24T07:35:17.6812976Z E     + e8d8a928a20471ade8c05fce2883c36e",
+    "2026-12-24T07:35:17.6816259Z tests/ci/test_runner_image_identity.py:146: in test_identity_uses_shared_env_digest_as_a_binding_component",
+    "2026-12-24T07:35:17.6817969Z E   AssertionError: assert '3fd2178e61dfb72941f30ac3' == '2075ab640795660540a4b2b6'",
+    "2026-12-24T07:35:17.6818671Z E     ",
+    "2026-12-24T07:35:17.6818996Z E     - 2075ab640795660540a4b2b6",
+    "2026-12-24T07:35:17.6819420Z E     + 3fd2178e61dfb72941f30ac3",
+    "2026-12-24T07:35:17.6822580Z tests/integration/event_bus/test_omn26362_unmaterialized_projection_bounded.py:294: in test_unmaterialized_projection_bounded_sampler_never_unresponsive",
+    "2026-12-24T07:35:17.6824290Z E   AssertionError: hops=6: the loop was held 1.57s (limit 1.0s)",
+    "2026-12-24T07:35:17.6824854Z E   assert 1.573303778999957 < 1.0",
+    "2026-12-24T07:35:18.8454153Z FAILED tests/ci/test_runner_image_identity.py::test_recorded_identity_matches_recomputed_identity - AssertionError: lock identity_digest is stale; regenerate with scripts/ci/runner_image_identity.py --mode generate",
+    "2026-12-24T07:35:18.8458224Z FAILED tests/ci/test_runner_image_identity.py::test_identity_uses_shared_env_digest_as_a_binding_component - AssertionError: assert '3fd2178e61dfb72941f30ac3' == '2075ab640795660540a4b2b6'",
+    "2026-12-24T07:35:18.8461527Z FAILED tests/integration/event_bus/test_omn26362_unmaterialized_projection_bounded.py::test_unmaterialized_projection_bounded_sampler_never_unresponsive - AssertionError: hops=6: the loop was held 1.57s (limit 1.0s)"
+  ]
+}

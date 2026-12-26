@@ -322,53 +322,6 @@ DEV_LANE_BUILD_SERVICES: tuple[str, ...] = DEV_LANE_ONLY_BUILDABLE_SERVICES + tu
 )
 
 
-# OMN-18134: the DEV lane's gateway compose project, and the services in it.
-#
-# THIS LIST IS NOT A SECOND DEV_LANE_ONLY_RUNTIME_SERVICES. The two are kept
-# apart because their compose semantics are OPPOSITE, and merging them would be
-# fatal in the same way membership in the base runtime list would be fatal for
-# the eight above.
-#
-# The eight above live in ``docker/docker-compose.dev-lane.yml``, which IS one
-# of the DEV lane's ``compose_files``: they are handed to
-# ``docker compose -p omnibase-infra`` and that project resolves them. These
-# live in ``docker/docker-compose.gateway.yml`` under the compose project
-# ``omninode-gateway``, which appears in NO lane's ``compose_files``. Handing
-# ``gateway-forwarder`` to the omnibase-infra project aborts the runtime phase
-# on `no such service`.
-#
-# So membership here means exactly one thing: a DEV deploy is RESPONSIBLE for
-# this service. Which command deploys it is a separate question, answered by
-# ``DeployExecutor._deploy_gateway_lane`` -- it calls the sanctioned
-# ``scripts/deploy-gateway.sh``, which owns the gateway project's build, digest
-# pin, host-file sync, rollback record and systemd reload. Every call site that
-# builds a compose ARGUMENT list subtracts these via
-# ``without_gateway_services``.
-#
-# Only the forwarder is listed. ``gateway-dns-bastion`` is a sidecar of the
-# same project that ``deploy-gateway.sh`` builds and that compose starts via
-# the forwarder's ``depends_on``; it is not independently addressable as a
-# deploy target, and listing it would let a command name it alone and get the
-# whole gateway lane deployed anyway.
-GATEWAY_COMPOSE_PROJECT = "omninode-gateway"
-DEV_LANE_GATEWAY_SERVICES: tuple[str, ...] = ("gateway-forwarder",)
-
-
-def without_gateway_services(services: Iterable[str]) -> list[str]:
-    """Return ``services`` minus anything the gateway compose project owns.
-
-    Used at every site that builds an argument list for the ``omnibase-infra``
-    compose project, so a service that is legitimately in DEV *scope* can never
-    become a compose *argument* for a project that does not declare it.
-    """
-    return [s for s in services if s not in DEV_LANE_GATEWAY_SERVICES]
-
-
-def gateway_services_in(services: Iterable[str]) -> list[str]:
-    """Return the subset of ``services`` the gateway compose project owns."""
-    return [s for s in services if s in DEV_LANE_GATEWAY_SERVICES]
-
-
 def services_for_scope(
     scope: Scope, *, lane: EnumRuntimeLane | None = None
 ) -> list[str]:
@@ -379,20 +332,13 @@ def services_for_scope(
     silently acquires dev-lane services, and prod/stability-test scope is
     byte-unchanged whether the lane is passed or not (OMN-18108 AC3, OMN-18134
     AC2).
-
-    This is the list of what a deploy is RESPONSIBLE for, not the list of what
-    is handed to any one compose project -- see ``DEV_LANE_GATEWAY_SERVICES``.
     """
     if scope == Scope.FULL:
         base = SCOPE_SERVICES[Scope.CORE] + SCOPE_SERVICES[Scope.RUNTIME]
     else:
         base = list(SCOPE_SERVICES[scope])
     if lane == EnumRuntimeLane.DEV and scope in (Scope.RUNTIME, Scope.FULL):
-        return (
-            base
-            + list(DEV_LANE_ONLY_RUNTIME_SERVICES)
-            + list(DEV_LANE_GATEWAY_SERVICES)
-        )
+        return base + list(DEV_LANE_ONLY_RUNTIME_SERVICES)
     return base
 
 
@@ -1526,7 +1472,7 @@ class ModelRebuildCompleted(_StrictFrozenModel):
         was not. Every successful return from ``rebuild_scope`` yields a
         non-empty service list -- a FULL deploy returns
         ``services_for_scope(FULL, lane)``, a prod deploy its resolved targets,
-        a gateway-only command the services it named, and the default branch
+        and the default branch
         either the named services or the scope's own list, none of which can be
         empty. So an empty ``services_restarted`` means ``rebuild_scope`` never
         returned, which means it raised. All 23 of the false-green events
@@ -1535,10 +1481,9 @@ class ModelRebuildCompleted(_StrictFrozenModel):
         independent on the unobserved one.
 
         It is deliberately expressed as "restarted nothing" rather than "every
-        requested leg ran". A per-scope phase requirement would false-RED the
-        gateway-only command shape, which returns from ``rebuild_scope`` before
-        ``Phase.CORE``/``Phase.RUNTIME`` are ever marked and is a legitimate
-        success. Trading a false green for a false red is not an improvement.
+        requested leg ran". A per-scope phase requirement would false-RED a
+        command shape that legitimately marks only some phases. Trading a false
+        green for a false red is not an improvement.
         """
         if self.errors:
             return "failed"

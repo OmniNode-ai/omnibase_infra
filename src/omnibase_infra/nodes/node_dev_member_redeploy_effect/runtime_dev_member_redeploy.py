@@ -9,12 +9,13 @@ This action rebuilds the member's image from the dev build the agent stages and
 recreates the member from it, then reads the running image back.
 
 Dev only. A command for any lane but dev is refused with
-``MemberRedeployRefusedError`` before any build. Stdlib and PyYAML only, because the
-standalone deploy agent loads it from its own checkout.
+``MemberRedeployRefusedError`` before any build. Stdlib and PyYAML, and the member key model loaded by
+path, because the standalone deploy agent loads it from its own checkout.
 """
 
 from __future__ import annotations
 
+import importlib
 import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from enum import StrEnum
@@ -118,7 +119,7 @@ def redeploy_member(
             EnumMemberRedeployRefusal.NOT_DEV_LANE,
             f"lane {lane!r}; a member is redeployed on the dev lane only",
         )
-    kind, _, host = cmd.member.rpartition(":")
+    kind, host = member_key(cmd.member)
     kind = kind or KIND_PROJECTION
     if kind not in (KIND_PROJECTION, KIND_DELEGATION):
         raise MemberRedeployRefusedError(
@@ -172,16 +173,18 @@ def redeploy_member(
     }
     if not delegation:
         _remove_legacy_member(run)
-    up = run(
-        [
-            "docker", "compose", "-p", project,
-            "--env-file", str(compose.parent / POLICY_ENV),
-            "-f", str(compose),
-            "up", "-d", "--no-build", "--pull", "never", "--force-recreate",
-        ],
-        timeout=DOCKER_SECONDS,
-        env=env,
-    )  # fmt: skip
+    command = [
+        "docker", "compose", "-p", project,
+        "--env-file", str(compose.parent / POLICY_ENV),
+        "-f", str(compose),
+        "up", "-d", "--no-build", "--pull", "never", "--force-recreate",
+    ]  # fmt: skip
+    timeout = DOCKER_SECONDS
+    stop = _drain_stop_seconds(container, compose, run)
+    if stop is not None:
+        command += ["--timeout", str(stop)]
+        timeout += stop
+    up = run(command, timeout=timeout, env=env)
     if up.returncode != 0:
         raise RuntimeError(f"member {cmd.member} compose up failed: {up.stderr[-400:]}")
     running = run(
@@ -195,6 +198,34 @@ def redeploy_member(
     if running.returncode != 0 or seen != image_id:
         raise RuntimeError(f"member {cmd.member} runs {seen}, not the built {image_id}")
     return {"member": cmd.member, "image_digest": image_id}
+
+
+def _drain_stop_seconds(
+    container: str,
+    compose_file: Path,
+    run: Callable[..., subprocess.CompletedProcess[str]],
+) -> int | None:
+    """Return the stop timeout the running member's stored drain bound needs.
+
+    OMN-27109. ``None`` (no record, or the member could not be asked) leaves the
+    compose file's ``stop_grace_period`` in force.
+    """
+    drain = importlib.import_module(
+        "omnibase_infra.handlers.handler_recreate_stop_drain"
+    ).HandlerRecreateStopDrain()
+    seconds = drain.read_container_drain_seconds(
+        container, run=run, timeout=DOCKER_SECONDS
+    )
+    if seconds is None:
+        return None
+    stop: int = drain.drain_stop_timeout(
+        [],
+        seconds,
+        lane="dev",
+        execution=importlib.import_module("deploy_agent.executor"),
+        compose_files=(str(compose_file),),
+    )
+    return stop
 
 
 def _legacy_member_ids(
@@ -293,6 +324,24 @@ class DevMemberRedeployEntry:
         )
 
         return ModelDevMemberRedeployResult(**self._redeploy(request))
+
+
+def member_key(member: str) -> tuple[str, str]:
+    """``(kind, host)`` as ``ModelMemberKey`` reads it, loaded from this checkout: the
+    deploy agent's installed package may not carry the model."""
+    import importlib.util
+    import sys
+
+    name = "omnibase_infra.models.model_member_key"
+    module = sys.modules.get(name)
+    if module is None:
+        path = Path(__file__).parents[2] / "models" / "model_member_key.py"
+        spec = importlib.util.spec_from_file_location(name, path)
+        assert spec is not None and spec.loader is not None
+        module = sys.modules[name] = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    key = module.ModelMemberKey.parse(member)
+    return key.kind, key.host
 
 
 def _store_env(row: MemberRow, agent_env: Mapping[str, str]) -> dict[str, str]:

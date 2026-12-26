@@ -77,6 +77,7 @@ class _Host:
         self.recreated = False
         self.recreate_scripts: list[str] = []
         self.probe_scripts: list[str] = []
+        self.probe_timeouts: list[int] = []
 
     async def _registry(
         self, org: str, name: str, request: ModelRunnerImageRollRequest
@@ -98,6 +99,7 @@ class _Host:
     ) -> tuple[int, str]:
         if "onex-cached-credentials-probe" in script:
             self.probe_scripts.append(script)
+            self.probe_timeouts.append(timeout)
             return self.probe_rc, self.probe_answer
         if "tar -x" in script:
             return 0, ""
@@ -149,6 +151,11 @@ def test_tokenless_roll_all_cached_proceeds(
     # The probe ran and reported cached.
     assert len(host.probe_scripts) >= 1
     assert "onex-cached-credentials-probe" in host.probe_scripts[0]
+    # OMN-28167: a running runner answers from inside; a new container took more than 180 s on a stalled disk.
+    probe = host.probe_scripts[0]
+    assert f'if [ "$state" = running ]; then docker exec {RUNNER} test -d' in probe
+    assert probe.index("docker exec") < probe.index("else docker run --rm")
+    assert min(host.probe_timeouts) > 64
 
     # The roll recreated the runner.
     assert result.success is True

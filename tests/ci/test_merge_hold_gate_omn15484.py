@@ -47,6 +47,7 @@ from scripts.ci.ci_summary_gate import (
     STRICT_GATE_JOBS,
     evaluate,
 )
+from tests.ci.test_draft_runs_nothing_omn26815 import DRAFT_IF
 
 pytestmark = pytest.mark.unit
 
@@ -208,7 +209,7 @@ class TestCiWiring:
         """AC4: no upstream may cascade-skip the hold gate."""
         job = self._hold_job()
         assert "needs" not in job
-        assert "if" not in job
+        assert job["if"] == DRAFT_IF
 
     def test_the_job_calls_the_shared_gate(self) -> None:
         """AC1: no local re-implementation and therefore no local vocabulary."""

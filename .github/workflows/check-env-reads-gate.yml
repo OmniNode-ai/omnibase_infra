@@ -31,6 +31,7 @@ name: check-env-reads-gate
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [main, dev]
   merge_group:
 
@@ -43,6 +44,7 @@ concurrency:
 
 jobs:
   check-env-reads-gate:
+    if: ${{ !github.event.pull_request.draft }}
     timeout-minutes: 10
     # OMNI_RUNNER_SELECTOR_V1 - trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest.
     runs-on: ubuntu-latest

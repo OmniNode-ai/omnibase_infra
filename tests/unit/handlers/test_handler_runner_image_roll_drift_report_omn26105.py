@@ -56,6 +56,8 @@ class _Pool:
             _host: str, script: str, *, stdin: bytes | None = None, timeout: int = 30
         ) -> tuple[int, str]:
             self.scripts.append(script)
+            if "docker image inspect" in script:
+                return 0, " ".join(HandlerRunnerImageRoll._image_lock(ROOT))
             return 0, ""
 
         async def container(_pool: object, name: str) -> tuple[str, str] | None:

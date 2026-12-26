@@ -35,6 +35,10 @@ from pathlib import Path
 
 import pytest
 
+from omnibase_infra.models.model_runner_lab_host_table_policy import (
+    ModelRunnerLabHostTablePolicy,
+)
+
 pytestmark = pytest.mark.unit
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -65,6 +69,10 @@ script="${script//"${strip}"/}"
 # the real host; point it at the harness dir so the remote cd succeeds.
 default_host_dir="/home""/jonah/.omnibase/runners"
 script="${script//"${default_host_dir}"/"${FAKE_HOST_DIR}"}"
+if [[ "$*" == *"-f - config --format json"* ]]; then
+    cat  # OMN-28190: the group lines, rendered
+    exit 0
+fi
 if [[ "${script}" == *'$(cat)'* ]]; then
     stdin_copy="$(cat)"
     printf '%s' "${stdin_copy}" >> "${log_dir}/ssh_stdin.log"
@@ -92,6 +100,10 @@ FAKE_GH = """\
 log_dir="${FAKE_LOG_DIR}"
 if [[ "$*" == *"registration-token"* ]]; then
     printf '%s\\n' "${FAKE_TOKEN}"
+    exit 0
+fi
+if [[ "$*" == *"runner-groups"* ]]; then
+    echo '[{"runner_groups":[{"name":"omnibase-ci","allows_public_repositories":false},{"name":"omnibase-deploy","allows_public_repositories":false}]}]'
     exit 0
 fi
 if [[ "$*" == *"actions/runners"* ]]; then
@@ -126,7 +138,12 @@ def harness(tmp_path: Path) -> dict[str, Path]:
     _write_exec(bindir / "gh", FAKE_GH)
     for tool in ("rsync", "scp"):
         _write_exec(bindir / tool, "#!/usr/bin/env bash\nexit 0\n")
-    return {"bin": bindir, "logs": logs, "host_dir": host_dir}
+    # OMN-24239: a host home with a store reader that answers, so no test reaches the machine's own store.
+    home = tmp_path / "home"
+    reader = home / ModelRunnerLabHostTablePolicy().store_reader_home_relative
+    reader.parent.mkdir(parents=True)
+    reader.write_text("", encoding="utf-8")
+    return {"bin": bindir, "logs": logs, "host_dir": host_dir, "home": home}
 
 
 def _env(h: dict[str, Path]) -> dict[str, str]:
@@ -136,6 +153,7 @@ def _env(h: dict[str, Path]) -> dict[str, str]:
     env["FAKE_TOKEN"] = TOKEN
     env["FAKE_SERVICE"] = SERVICE
     env["FAKE_HOST_DIR"] = str(h["host_dir"])
+    env["HOME"] = str(h["home"])
     env["ROLL_ONLINE_INTERVAL_SECONDS"] = "0"
     env["ROLL_ONLINE_MAX_SECONDS"] = "1"
     env.pop("DEPLOY_RUNNER_TOKEN", None)

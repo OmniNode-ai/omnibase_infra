@@ -54,7 +54,9 @@ def boundary(tmp_path: Path) -> tuple[dict[str, str], Path]:
             command = sys.argv[2]
             with (root / "calls").open("a") as log:
                 log.write("ssh\n")
-            if "up -d" in command:
+            if "config --format json" in sys.argv[-1]:
+                print(sys.stdin.read())  # OMN-28190: the group lines, rendered
+            elif "up -d" in command:
                 sys.stdin.read()
                 (root / "upped").write_text(command)
             elif "docker inspect" in command:
@@ -75,6 +77,10 @@ def boundary(tmp_path: Path) -> tuple[dict[str, str], Path]:
                 log.write(" ".join(sys.argv[1:]) + "\n")
             if os.environ.get("RUNNER_TEST_GH_FAIL"):
                 sys.exit(1)
+            if "runner-groups" in sys.argv[-1]:
+                print(json.dumps([{{"runner_groups": [{{"name": n, "allows_public_repositories": False}}
+                    for n in ("omnibase-ci", "omnibase-deploy")]}}]))
+                sys.exit(0)
             status = os.environ.get("RUNNER_TEST_STATUS", "online")
             if (root / "upped").exists():
                 status = "online"

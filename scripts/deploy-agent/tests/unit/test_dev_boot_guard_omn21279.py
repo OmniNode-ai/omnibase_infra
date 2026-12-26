@@ -15,6 +15,7 @@ from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
+import yaml
 from deploy_agent import executor as executor_mod
 from deploy_agent.events import EnumRuntimeLane, ModelRebuildRequested, Scope
 from deploy_agent.executor import DeployExecutor
@@ -32,6 +33,20 @@ BOOT_ERROR = (
     "or blank; there is no default."
 )
 SERVICES = ("omninode-runtime", "runtime-effects", "runtime-worker")
+
+
+def _ready_reader_groups() -> str:
+    """A Stable-group listing that holds the ledger reader the contract declares.
+
+    OMN-27233: the post-roll proof waits, with real sleeps, until this group is listed,
+    so a fake dev host that omits it spends the whole declared window on every roll.
+    """
+    contract = (
+        Path(__file__).resolve().parents[4]
+        / "src/omnibase_infra/contracts/work_ledger_query_client.contract.yaml"
+    )
+    declared = yaml.safe_load(contract.read_text(encoding="utf-8"))
+    return "".join(declared["post_roll_readiness"]["reader_group_match"])
 
 
 def _containers(*, healthy: bool = True) -> list[dict]:
@@ -86,6 +101,7 @@ def docker(monkeypatch: pytest.MonkeyPatch) -> dict:
         "ledger": '{"status": "ok", "rows": []}',
         "ledger_exit": 0,
         "ledger_raises": None,
+        "reader_groups": _ready_reader_groups(),
     }
     project = executor_mod.lane_config_for(EnumRuntimeLane.DEV).compose_project
     state["compose"] = {
@@ -117,6 +133,8 @@ def docker(monkeypatch: pytest.MonkeyPatch) -> dict:
             output = json.dumps(state["containers"])
         elif argv[:2] == ["docker", "logs"]:
             output = state["logs"]
+        elif argv[:3] == ["docker", "exec", "omnibase-infra-redpanda"]:
+            output = state["reader_groups"]
         elif argv[0].endswith("/scripts/onex"):
             # OMN-25942: the post-roll work-ledger proof.
             raises = state["ledger_raises"]

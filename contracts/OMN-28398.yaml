@@ -1,0 +1,33 @@
+schema_version: "1.0.0"
+ticket_id: "OMN-28398"
+title: "The C29 throttle-retry tests read no disk of the host they run on"
+summary: >-
+  The test helper replaces the probe's walk of HOME and /tmp for source checkouts, whose run time grew with the machine's disk and hit the per-test limit on a lab host. Test files only. It delivers AC1.
+delivers:
+  - "AC1"
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: "req-omn28398-helper-reads-no-host-disk"
+    statement: "The C29 throttle-retry test helper reads no directory of the machine it runs on."
+    acceptance:
+      - id: "AC1"
+        statement: "AC1: isolated: the C29 throttle-retry test helper reads no directory of the machine it runs on -- falsifier: uv run pytest tests/ci/test_c29_probe_throttle_retry_omn17427.py -q -k never_walk_the_host_disk fails at the merge base and passes on the change"
+evidence_requirements:
+  - kind: "tests"
+    description: "The helper test passes."
+    command: "uv run pytest tests/ci/test_c29_probe_throttle_retry_omn17427.py -q -k never_walk_the_host_disk"
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: "dod-omn28398-helper-reads-no-host-disk"
+    description: "With os.walk refusing, the helper still observes a run."
+    source: "manual"
+    binds_ac: ["AC1"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run pytest tests/ci/test_c29_probe_throttle_retry_omn17427.py -q --no-cov -k never_walk_the_host_disk"
+        cwd: "."

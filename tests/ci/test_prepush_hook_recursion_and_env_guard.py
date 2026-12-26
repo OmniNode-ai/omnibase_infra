@@ -143,7 +143,7 @@ def _run_hook(
     # host, which now reaches the lab-dispatch leg. Keep it network-free -- a
     # unit test must not take a lab host's exclusive slot for an hour.
     env.update(network_free_lab_env())
-    env.update(gh_offline_env())
+    env.update(gh_offline_env(env["PATH"]))
     if extra_env:
         env.update(extra_env)
 

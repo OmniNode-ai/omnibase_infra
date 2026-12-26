@@ -5,14 +5,24 @@
 from __future__ import annotations
 
 import importlib.util
+import re
 import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _SCRIPT = _REPO_ROOT / "scripts" / "check_dockerfile_pins.py"
+_CLAUDE_MINIMUM_FILE = _REPO_ROOT / "config" / "claude_code_minimum_version.yaml"
+# OMN-23884: the release that fixes CVE-2026-88968; the minimum never drops below it.
+_CLAUDE_SECURITY_FLOOR = "2.1.251"
+_CLAUDE_PACKAGES = (
+    "@anthropic-ai/claude-code",
+    "@anthropic-ai/claude-code-linux-x64",
+    "@anthropic-ai/claude-code-linux-arm64",
+)
 
 
 def _load_module() -> Any:
@@ -150,7 +160,6 @@ def test_real_dockerfile_pins_codex_and_claude_exactly() -> None:
 
     by_pkg = {e.package: e.version for e in entries}
     assert by_pkg.get("@openai/codex") == "0.141.0"
-    assert by_pkg.get("@anthropic-ai/claude-code") == "2.1.251"
     # And every npm global install in the real Dockerfile passes the pin gate.
     for entry in entries:
         assert _mod._check_npm_exact_pin(entry) is None
@@ -163,5 +172,53 @@ def test_real_dockerfile_pins_codex_and_claude_exactly() -> None:
     text = dockerfile.read_text()
     assert "@openai/codex-linux-x64@npm:@openai/codex@0.141.0-linux-x64" in text
     assert "@openai/codex-linux-arm64@npm:@openai/codex@0.141.0-linux-arm64" in text
-    assert "@anthropic-ai/claude-code-linux-x64@2.1.251" in text
-    assert "@anthropic-ai/claude-code-linux-arm64@2.1.251" in text
+
+
+def _declared_claude_minimum() -> str:
+    data = yaml.safe_load(_CLAUDE_MINIMUM_FILE.read_text(encoding="utf-8"))
+    return str(data["minimum_version"])
+
+
+def _claude_pins_below(text: str, minimum: str) -> list[str]:
+    """Every Claude Code package spec in *text* that is below *minimum* or absent."""
+    failures: list[str] = []
+    for package in _CLAUDE_PACKAGES:
+        versions = re.findall(rf"{re.escape(package)}@(\d+\.\d+\.\d+)\b", text)
+        if not versions:
+            failures.append(f"{package}: no exact pin")
+        failures.extend(
+            f"{package}@{version}"
+            for version in versions
+            if _mod._parse_version(version) < _mod._parse_version(minimum)
+        )
+    return failures
+
+
+@pytest.mark.unit
+def test_real_dockerfile_claude_pins_meet_declared_minimum() -> None:
+    """OMN-28145: a new release is declared in one file; a stale pin then fails."""
+    text = (_REPO_ROOT / "docker" / "Dockerfile.runtime").read_text(encoding="utf-8")
+
+    assert _claude_pins_below(text, _declared_claude_minimum()) == []
+    # The three specs install one client, so they carry one version.
+    versions = re.findall(
+        r"@anthropic-ai/claude-code(?:-linux-(?:x64|arm64))?@([0-9.]+)", text
+    )
+    assert len(set(versions)) == 1, versions
+
+
+@pytest.mark.unit
+def test_declared_claude_minimum_keeps_the_security_floor() -> None:
+    assert _mod._parse_version(_declared_claude_minimum()) >= _mod._parse_version(
+        _CLAUDE_SECURITY_FLOOR
+    )
+
+
+@pytest.mark.unit
+def test_claude_minimum_check_reports_every_stale_pin() -> None:
+    text = " ".join(f"{package}@2.1.251" for package in _CLAUDE_PACKAGES)
+
+    assert _claude_pins_below(text, "2.1.354") == [
+        f"{package}@2.1.251" for package in _CLAUDE_PACKAGES
+    ]
+    assert _claude_pins_below(text, "2.1.251") == []

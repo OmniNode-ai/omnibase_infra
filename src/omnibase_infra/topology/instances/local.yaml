@@ -90,17 +90,21 @@ databases:
               - ci_attempt_outcome
               - claude_agent_spans
               - claude_hook_events
+              - claude_review_budget_authority
               - compaction_activations
               - compaction_current_context
               - compaction_receipts
               - consumer_flow_windows
+              - criterion_readings
               - delegate_skill_command_claims
               - delegation_budget_readings
               - delegation_lab_job_outbox
               - delegation_lab_jobs
               - demo_readiness_latest
+              - dod_verify_criterion_verdicts
               - dod_verify_runs
               - done_items
+              - exemplar_registry
               - floor_integration_pass
               - floor_integration_rows
               - gate_store_reservations

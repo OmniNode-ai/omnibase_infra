@@ -106,6 +106,8 @@ class _Host:
                 self.tar_members.append(archive.getnames())
             self.events.append("tar-extract")
             return 0, ""
+        if "DockerRootDir" in script:
+            return 0, str(500 * 1024 * 1024)
         if "mktemp -d build." in script:
             return 0, "build.AbCd1234"
         if "image inspect" in script:

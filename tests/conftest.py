@@ -92,9 +92,7 @@ def _strip_inherited_git_environment() -> None:
             os.environ.pop(key)
 
 
-_NEEDS_INTERNAL_CLONE = frozenset(
-    {"test_ledger_watermark_omn17023.py", "test_ledger_write_guard_omn19513.py"}
-)
+_NEEDS_INTERNAL_CLONE = frozenset({"test_ledger_write_guard_omn19513.py"})
 
 
 def pytest_collection_modifyitems(
@@ -198,6 +196,20 @@ def _ledger_isolation(
     scratch = tmp_path_factory.mktemp("ledger_isolation")
     monkeypatch.setenv("ONEX_LEDGER_PATH", str(scratch / "ROLLING_WORK_LEDGER.md"))
     monkeypatch.setenv("ONEX_TEST_CONTEXT", "pytest")
+
+
+@pytest.fixture(autouse=True)
+def _delegate_runs_in_the_test_process(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``onex delegate`` called in-process stays in it, where a test's stand-ins are (OMN-20288).
+
+    A program's call runs in a process of its own, which no monkeypatch reaches. A test that
+    starts the command as a real process gets that behaviour.
+    """
+    from omnibase_infra.handlers import store_delegate_run_control
+
+    monkeypatch.setattr(
+        store_delegate_run_control, "called_by_a_program", lambda _prompt_file: False
+    )
 
 
 @pytest.fixture(autouse=True)

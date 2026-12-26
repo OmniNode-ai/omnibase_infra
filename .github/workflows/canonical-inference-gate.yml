@@ -40,7 +40,7 @@ on:
     # workflow against an already-saturated fleet. The body/title/base-parsing
     # gates and every occ-preflight eval-path caller KEEP `edited`; that split
     # is machine-checked in tests/ci/test_edited_trigger_scope_omn16171.py.
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [main, dev]
   merge_group:
 
@@ -55,6 +55,7 @@ permissions:
 
 jobs:
   canonical-inference-gate:
+    if: ${{ !github.event.pull_request.draft }}
     timeout-minutes: 30
     name: Canonical Inference Gate
     # OMNI_RUNNER_SELECTOR_V1 - trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest.
@@ -84,7 +85,7 @@ jobs:
       - name: Run canonical-inference gate (full-repo, against frozen baseline)
         run: |
           uv run --with "$CANONICAL_INFERENCE_CORE" \
-            python -m omnibase_core.validation.validator_canonical_inference \
+            python -m omnibase_core.nodes.node_canonical_inference_check_compute.runtime_canonical_inference_check \
             --all --repo omnibase_infra --repo-root .
 
       - name: Assert baseline did not grow (anti-gaming)

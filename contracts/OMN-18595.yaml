@@ -2,6 +2,8 @@ schema_version: "1.0.0"
 ticket_id: OMN-18595
 title: Scheduled release cut per release-synced Python repo
 summary: The release train cuts omnibase_infra releases under this ticket. This in-repo contract is the release evidence release.yml reads for a release cut (OMN-20959), now that no change-control companion is minted after S6. A release cut is content-bound by its changelog; the top CHANGELOG.md section names the version in pyproject.toml at the release head, and does not at its merge base, where pyproject already carries the next version.
+delivers:
+  - AC12
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -47,6 +49,16 @@ requirements:
     acceptance:
       - id: AC10
         statement: "AC10: the omnimarket contract pin, the sibling pin, every inline sibling ref and the contract title name omnimarket cf08ddcc0d1034d3a409aa9d7cfa67fe8803d908, whose ownership manifest declares work_state_panel_state and refresh_work_state_panel_state_updated_at (omnimarket#7483); the lane_work_workflow bridge the pin now covers is deleted -- falsifier: uv run --frozen pytest tests/ci/test_omnimarket_contract_pin_advance_omn17292.py -q --no-cov at the merge base with the test side overlaid fails on the pin, sibling pin, inline refs and contract title"
+  - id: req-omn18595-release-notes-lab-host-names
+    statement: The release notes the train writes for a public repository pass the hygiene gate's vocabulary classes for private repository names and lab host names.
+    acceptance:
+      - id: AC11
+        statement: "AC11: a public release entry whose subject names a lab host matched by the vocabulary's host_nicknames is written without that name, and a vocabulary with no usable host_nicknames writes nothing -- falsifier: the check below fails at the merge base with the test side overlaid"
+  - id: req-omn18595-release-test-clusters
+    statement: The two test clusters that stopped the 0.38.111 release head stay green on a release head, so a version bump regenerates the runner image lock and the stall sampler measures without the earlier tests' heap.
+    acceptance:
+      - id: AC12
+        statement: "AC12: isolated: the two test clusters that stop the omnibase_infra 0.38.111 release pass on dev -- falsifier: uv run pytest tests/ci/test_runner_image_identity.py tests/integration/event_bus/test_omn26362_unmaterialized_projection_bounded.py fails on the current dev head"
 evidence_requirements:
   - kind: ci
     description: At a head that changes CHANGELOG.md, the top changelog heading names the pyproject version.
@@ -250,3 +262,21 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/handlers/test_release_pr_decide_contract_omn18595.py -n 0 -q --no-cov -p no:cacheprovider
         cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn-18595-release-notes-lab-host-names
+    description: The release notes node omits lab host names from public release subjects and refuses a vocabulary that cannot name them.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/cli/test_release_notes_apply_node_omn17427.py -n 0 -q --no-cov -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac:
+      - AC11
+  - id: dod-omn-18595-release-test-clusters
+    description: The cut step's relock block leaves a bumped tree's runner image identity verifiable, and both release test clusters pass, including the frozen-heap assertion on the stall scenarios.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_release_train_runner_image_relock_omn18595.py tests/ci/test_runner_image_identity.py tests/integration/event_bus/test_omn26362_unmaterialized_projection_bounded.py -n 0 -q --no-cov -p no:cacheprovider
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac:
+      - AC12

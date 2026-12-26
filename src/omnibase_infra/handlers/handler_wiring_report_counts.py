@@ -62,15 +62,24 @@ class HandlerWiringReportCounts:
         return EnumHandlerTypeCategory.EFFECT
 
     def handle(self, request: ModelAutoWiringManifest) -> ModelWiringCounts:
-        """Count from the manifest and the handler sources it names."""
+        """Count from the manifest and handler sources, including repeated entries."""
         failed = sum(1 for e in request.errors if e.reason != _DUPLICATE_NAME_REASON)
         duplicate_names = sum(
             1 for e in request.errors if e.reason == _DUPLICATE_NAME_REASON
         )
+        duplicate_entries = 0
         bases_by_module: dict[str, dict[str, tuple[str, ...]] | None] = {}
         quarantined = 0
         for contract in request.contracts:
             routing = contract.handler_routing
+            # Boot refuses a repeated dispatcher id, which it derives from the
+            # handler name, operation and topic of an entry.
+            if routing is not None:
+                keys = [
+                    (e.handler.name, e.operation or "", (e.topic or "").strip())
+                    for e in routing.handlers
+                ]
+                duplicate_entries += len(keys) - len(set(keys))
             for entry in routing.handlers if routing is not None else ():
                 module, name = entry.handler.module, entry.handler.name
                 if module not in bases_by_module:
@@ -95,7 +104,8 @@ class HandlerWiringReportCounts:
         return ModelWiringCounts(
             failed=failed,
             duplicates=sum(1 for owners in subscribed.values() if owners > 1)
-            + duplicate_names,
+            + duplicate_names
+            + duplicate_entries,
             quarantined=quarantined,
             unproduced_subscriptions=len(set(subscribed) - published),
         )

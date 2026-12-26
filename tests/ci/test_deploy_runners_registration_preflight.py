@@ -17,6 +17,10 @@ from pathlib import Path
 
 import pytest
 
+from omnibase_infra.models.model_runner_lab_host_table_policy import (
+    ModelRunnerLabHostTablePolicy,
+)
+
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts/deploy-runners.sh"
@@ -71,6 +75,15 @@ def _build_sandbox_repo(tmp_path: Path) -> Path:
 
 
 FAKE_TOKEN = "test-registration-handle"
+
+
+def _stand_in_host_home(env: dict[str, str], tmp_path: Path) -> None:
+    """A host home with a store reader that answers, so no test reaches the machine's own store (OMN-24239)."""
+    home = tmp_path / "home"
+    reader = home / ModelRunnerLabHostTablePolicy().store_reader_home_relative
+    reader.parent.mkdir(parents=True)
+    reader.write_text("", encoding="utf-8")
+    env["HOME"] = str(home)
 
 
 @pytest.fixture
@@ -144,6 +157,7 @@ def boundary(tmp_path: Path) -> tuple[dict[str, str], Path]:
         # runner temp-directory node it would start is not what these tests probe.
         "uv": """
             import sys
+            sys.stdin.read()  # the script pipes the request in
             sys.exit(0)
         """,
     }
@@ -166,10 +180,13 @@ def boundary(tmp_path: Path) -> tuple[dict[str, str], Path]:
     assert values
     env["RUNNER_TEST_SLICE"] = "\n".join(sorted(values))
     _build_sandbox_repo(tmp_path)
+    _stand_in_host_home(env, tmp_path)
     return env, tmp_path
 
 
-def run_roll(env: dict[str, str], *args: str) -> subprocess.CompletedProcess[str]:
+def run_roll(
+    env: dict[str, str], *args: str, timeout: int = 30
+) -> subprocess.CompletedProcess[str]:
     sandbox = Path(env["RUNNER_TEST_ROOT"]) / "repo"
     return subprocess.run(
         [
@@ -183,7 +200,7 @@ def run_roll(env: dict[str, str], *args: str) -> subprocess.CompletedProcess[str
         env=env,
         capture_output=True,
         text=True,
-        timeout=30,
+        timeout=timeout,
         check=False,
     )
 

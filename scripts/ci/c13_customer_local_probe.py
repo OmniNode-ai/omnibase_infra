@@ -42,7 +42,8 @@ THE FOUR CLAUSES
                      attempt on the ladder was a local one.
     zero_provider    the whole customer session made no connect() to any
                      address other than loopback and the declared model
-                     server, and performed no name lookup.
+                     server, and performed no name lookup. Reading its own
+                     account or group record is not a name lookup.
 
 THE MODEL SERVER THE CUSTOMER DECLARES (OMN-19805)
     A customer's own model may run on the machine itself or on another machine
@@ -94,6 +95,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import functools
 import ipaddress
 import json
 import os
@@ -104,7 +106,7 @@ import sys
 import urllib.parse
 import urllib.request
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Final
 
@@ -153,6 +155,8 @@ LOCAL_BACKEND_IDS: Final[tuple[str, ...]] = ("local-coder", "local-heavy-reasoni
 
 #: A local attempt that failed this way never got an answer: the lab model server, not the product.
 LAB_MODEL_FAILURES: Final[tuple[str, ...]] = ("timeout", "provider_call_failed")
+#: The one zero_provider reason a lab server that generated nothing causes (OMN-28217).
+SILENT_SERVER: Final = "the model server's own token counter moved"
 
 _INET_RE: Final = re.compile(
     r"sa_family=AF_INET, sin_port=htons\((?P<port>\d+)\), "
@@ -164,6 +168,21 @@ _INET6_RE: Final = re.compile(
 )
 _UNIX_RE: Final = re.compile(r'sa_family=AF_UNIX, sun_path=@?"(?P<path>[^"]*)"')
 _FAMILY_RE: Final = re.compile(r"sa_family=(?P<family>AF_[A-Z0-9]+)")
+# glibc connects to nscd before it reads ANY database, and sends nothing when no
+# nscd runs; the file the same thread opens next says which one it asked for.
+_NSS_OPEN_RE: Final = re.compile(
+    r'openat\(AT_FDCWD, "/etc/(?P<db>passwd|group|hosts|host\.conf|resolv\.conf)"'
+)
+# Controls traced like a customer step: each step must read as the kind it names.
+CONTROL_KINDS: Final = {
+    "outbound_control": "external",
+    "name_lookup_control": "name_lookup",
+    "account_lookup_control": "account_lookup",
+}
+LOOKUP_PROGRAMS: Final = {
+    "name_lookup_control": "import socket; socket.getaddrinfo('c13.invalid', 80)",
+    "account_lookup_control": "import os, pwd; pwd.getpwuid(os.getuid())",
+}
 
 
 class ProbeInputError(RuntimeError):
@@ -270,13 +289,21 @@ def classify(
 def parse_connects(
     strace_text: str, *, model_port: int, model_host: str = LOOPBACK_MODEL_HOST
 ) -> list[Connect]:
-    """Every connect() in a ``strace -f -e trace=connect`` log, classified.
+    """Every connect() in a ``strace -f -e trace=connect,openat`` log, classified.
 
     ``<... connect resumed>`` continuation lines carry no address and are
-    skipped: the address is always on the line that opened the call.
+    skipped: the address is always on the line that opened the call. An nscd
+    connect stays a name lookup unless unanswered and followed by an account file.
     """
     connects: list[Connect] = []
+    asked: dict[str, list[int]] = {}  # thread -> nscd connects not yet explained
     for line in strace_text.splitlines():
+        thread = line.split(" ", 1)[0]
+        if (opened := _NSS_OPEN_RE.search(line)) is not None:
+            waiting = asked.pop(thread, [])
+            for at in waiting if opened.group("db") in ("passwd", "group") else []:
+                connects[at] = replace(connects[at], kind="account_lookup")
+            continue
         if "connect(" not in line or "resumed>" in line:
             continue
         family_match = _FAMILY_RE.search(line)
@@ -298,8 +325,21 @@ def parse_connects(
         kind = classify(
             family, host, port, path, model_port=model_port, model_host=model_host
         )
+        if kind == "name_lookup" and family == "AF_UNIX" and line[-4:] != " = 0":
+            asked.setdefault(thread, []).append(len(connects))
+        else:
+            asked.pop(thread, None)
         connects.append(Connect(family, host, port, path, kind))
     return connects
+
+
+def keep_read_syscalls(strace_text: str) -> str:
+    """The trace lines ``parse_connects`` reads; every other open is dropped."""
+    return "".join(
+        line
+        for line in strace_text.splitlines(keepends=True)
+        if "connect(" in line or _NSS_OPEN_RE.search(line)
+    )
 
 
 def count_kinds(connects: Sequence[Connect]) -> dict[str, int]:
@@ -586,8 +626,7 @@ def grade_zero_provider(obs: Mapping[str, Any]) -> Clause:
     clause.evidence["connects_by_step"] = per_step
 
     # Positive control 1: the instrument saw the process that did the work.
-    configured = per_step.get("configured", {})
-    if configured.get("model", 0) < 1:
+    if per_step.get("configured", {}).get("model", 0) < 1:
         clause.reasons.append(
             "positive control failed: the configured run shows no connect to the model server, so the "
             "tracer did not see the process that answered and its zero is unproven"
@@ -597,27 +636,19 @@ def grade_zero_provider(obs: Mapping[str, Any]) -> Clause:
     delta = metrics.get("configured_tokens_predicted_delta")
     if not isinstance(delta, int) or delta < 1:
         clause.reasons.append(
-            f"positive control failed: the model server's own token counter moved by {delta!r} over the configured run"
+            f"positive control failed: {SILENT_SERVER} by {delta!r} over the configured run"
         )
 
-    # Positive control 2: the parser recognises an outbound connect.
-    control = steps.get("outbound_control")
-    if control is None:
-        clause.reasons.append(
-            "outbound control was not run, so the parser's ability to see a provider call is unproven"
-        )
-    else:
-        control_counts = count_kinds(
-            parse_connects(
-                control.get("strace", "") or "",
-                model_port=model_port,
-                model_host=model_host,
-            )
-        )
-        clause.evidence["outbound_control"] = control_counts
-        if control_counts.get("external", 0) < 1:
+    # Positive controls: the parser sees a provider call, and tells a host
+    # lookup from an account lookup. A control that was not run proves nothing.
+    for name, wanted in CONTROL_KINDS.items():
+        trace = (steps.get(name) or {}).get("strace") or ""
+        traced = parse_connects(trace, model_port=model_port, model_host=model_host)
+        read = clause.evidence[name] = count_kinds(traced)
+        asked = {kind for kind in read if kind.endswith("_lookup")}
+        if wanted not in read or (wanted != "external" and asked != {wanted}):
             clause.reasons.append(
-                "positive control failed: a deliberate outbound connect was not classified external"
+                f"positive control failed: {name} must read as {wanted}, read {read}"
             )
 
     # Negative control: before configuration exists, nothing answers.
@@ -652,7 +683,9 @@ def lab_model_cause(receipt: Any, clauses: Sequence[Clause]) -> bool:
         and any(a.get("failure_class") in LAB_MODEL_FAILURES for a in attempts)
         and all(a.get("tier") == "local" for a in attempts)
         and not any(a.get("acceptance_decision") == "accept" for a in attempts)
-        and {c.name for c in clauses if not c.passed} <= {"three_files", "local_model"}
+        # A failed clause counts unless its every reason is the silent server's (OMN-28217).
+        and {c.name for c in clauses for r in c.reasons if SILENT_SERVER not in r}
+        <= {"three_files", "local_model"}
     )
 
 
@@ -850,7 +883,7 @@ def _traced(strace: str, trace_file: Path, argv: Sequence[str]) -> list[str]:
         "-f",
         "-qq",
         "-e",
-        "trace=connect",
+        "trace=connect,openat",
         "-o",
         str(trace_file),
         "--",
@@ -883,7 +916,9 @@ def _run_step(
         "returncode": completed.returncode,
         "stdout": completed.stdout,
         "stderr": completed.stderr[-20000:],
-        "strace": trace_file.read_text(errors="replace") if trace_file.exists() else "",
+        "strace": keep_read_syscalls(trace_file.read_text(errors="replace"))
+        if trace_file.exists()
+        else "",
     }
 
 
@@ -917,8 +952,7 @@ def observe_live(args: argparse.Namespace) -> dict[str, Any]:
     trace_dir = Path(args.trace_dir).resolve()
     for directory in (workdir, trace_dir):
         directory.mkdir(parents=True, exist_ok=True)
-    onex = customer_bin / "onex"
-    if not onex.exists():
+    if not (onex := customer_bin / "onex").exists():
         raise ProbeInputError(f"no onex at {onex}; the customer install did not happen")
     base_url = model_base_url(model_host, int(args.model_port))
     served = served_model_ids(base_url)
@@ -940,28 +974,20 @@ def observe_live(args: argparse.Namespace) -> dict[str, Any]:
     # HOME, and no environment binding of any kind. The configured run uses the
     # SAME environment as the negative control; the file is the only difference.
     overlay_path = customer_home / OVERLAY_RELATIVE_PATH
-    configured_env = dict(base_env)
-    timeout = int(args.step_timeout)
-    steps: dict[str, Any] = {}
-    steps["init"] = _run_step(
-        "init",
-        [str(onex), "local", "init", "--json"],
+    step = functools.partial(
+        _run_step,
         env=base_env,
         cwd=workdir,
         strace=strace,
         trace_dir=trace_dir,
-        timeout=timeout,
+        timeout=int(args.step_timeout),
     )
+    steps: dict[str, Any] = {}
+    steps["init"] = step("init", [str(onex), "local", "init", "--json"])
     # The probe parses typed receipt JSON, printed only with --json since
     # omnibase_infra 0.38.67 (OMN-20124).
-    steps["unconfigured"] = _run_step(
-        "unconfigured",
-        [str(onex), "delegate", args.prompt, "--json"],
-        env=base_env,
-        cwd=workdir,
-        strace=strace,
-        trace_dir=trace_dir,
-        timeout=timeout,
+    steps["unconfigured"] = step(
+        "unconfigured", [str(onex), "delegate", args.prompt, "--json"]
     )
     tokens_after_unconfigured = tokens_predicted(base_url)
 
@@ -980,31 +1006,17 @@ def observe_live(args: argparse.Namespace) -> dict[str, Any]:
         runs_root.rename(runs_root.with_name("runs.unconfigured"))
 
     tokens_before_configured = tokens_predicted(base_url)
-    steps["configured"] = _run_step(
-        "configured",
-        [str(onex), "delegate", args.prompt, "--json"],
-        env=configured_env,
-        cwd=workdir,
-        strace=strace,
-        trace_dir=trace_dir,
-        timeout=timeout,
+    steps["configured"] = step(
+        "configured", [str(onex), "delegate", args.prompt, "--json"]
     )
     tokens_after_configured = tokens_predicted(base_url)
 
-    steps["outbound_control"] = _run_step(
-        "outbound_control",
-        [
-            sys.executable,
-            "-c",
-            "import socket; s = socket.socket(); s.settimeout(5); "
-            f"s.connect_ex(({OUTBOUND_CONTROL_HOST!r}, {OUTBOUND_CONTROL_PORT}))",
-        ],
-        env=base_env,
-        cwd=workdir,
-        strace=strace,
-        trace_dir=trace_dir,
-        timeout=60,
+    outbound = (
+        "import socket; s = socket.socket(); s.settimeout(5); "
+        f"s.connect_ex(({OUTBOUND_CONTROL_HOST!r}, {OUTBOUND_CONTROL_PORT}))"
     )
+    for name, program in {"outbound_control": outbound, **LOOKUP_PROGRAMS}.items():
+        steps[name] = step(name, [sys.executable, "-c", program])
 
     stdout_doc = _load_json(steps["configured"]["stdout"]) or {}
     run_id = stdout_doc.get("run_id")
@@ -1070,7 +1082,7 @@ def observe_live(args: argparse.Namespace) -> dict[str, Any]:
             "configured_tokens_predicted_delta": tokens_after_configured
             - tokens_before_configured,
         },
-        "customer_env_keys": sorted(configured_env),
+        "customer_env_keys": sorted(base_env),
         "config_surface": (
             f"the documented machine-local overlay ~/{OVERLAY_RELATIVE_PATH} "
             "(OMN-16200) and nothing else: no environment binding, shipped routing tiers"
@@ -1137,18 +1149,14 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="mode", required=True)
 
     run = sub.add_parser("run", help="drive a live customer session and grade it")
-    run.add_argument("--customer-home", required=True)
-    run.add_argument("--customer-bin", required=True)
-    run.add_argument("--workdir", required=True)
-    run.add_argument("--trace-dir", required=True)
+    for flag in ("--customer-home", "--customer-bin", "--workdir", "--trace-dir"):
+        run.add_argument(flag, required=True)
     run.add_argument("--model-port", required=True, type=int)
     # The customer's own model server: loopback, or a private address in the
     # customer's own network (OMN-19805). Never a public address.
     run.add_argument("--model-host", default=LOOPBACK_MODEL_HOST)
-    run.add_argument("--served-model", required=True)
-    run.add_argument("--model-file", default="")
-    run.add_argument("--model-sha256", default="")
-    run.add_argument("--server-build", default="")
+    for flag in ("--model-file", "--model-sha256", "--server-build"):
+        run.add_argument(flag, default="")
     run.add_argument("--prompt", default="explain what a calendar app needs")
     run.add_argument("--step-timeout", default="600")
     # The response budget the customer overlay gives the local backend. A
@@ -1156,8 +1164,8 @@ def main(argv: list[str] | None = None) -> int:
     # healthy model into an empty answer (measured on the lab customer machine, 2026-09-23: 512
     # tokens exhausted, quality 0.0). It must also fit the server's context.
     run.add_argument("--max-tokens", default="8192")
-    run.add_argument("--observations-out", required=True)
-    run.add_argument("--record", required=True)
+    for flag in ("--served-model", "--observations-out", "--record"):
+        run.add_argument(flag, required=True)
     run.add_argument("--summary", default="")
 
     replay = sub.add_parser("grade", help="grade a recorded observation file")

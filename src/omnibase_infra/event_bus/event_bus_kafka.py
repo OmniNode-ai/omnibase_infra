@@ -16,100 +16,7 @@ Features:
     - Support for environment/group-based routing
     - Proper producer/consumer lifecycle management
 
-Environment Variables:
-    Configuration can be overridden using environment variables. All variables
-    are optional and fall back to defaults if not set.
-
-    Connection Settings:
-        KAFKA_BOOTSTRAP_SERVERS: Kafka broker addresses (comma-separated)
-            Default: "localhost:19092"
-            Example: "kafka1:9092,kafka2:9092,kafka3:9092"
-
-        KAFKA_ENVIRONMENT: Environment identifier for message routing
-            Default: "local"
-            Example: "dev", "staging", "prod"
-
-    Timeout and Retry Settings:
-        KAFKA_TIMEOUT_SECONDS: Timeout for Kafka operations (integer seconds)
-            Default: 30
-            Range: 1-300
-            Example: "60"
-
-        KAFKA_MAX_RETRY_ATTEMPTS: Maximum publish retry attempts
-            Default: 3
-            Range: 0-10
-            Example: "5"
-
-            NOTE: This is the BUS-LEVEL retry for Kafka connection/publish failures.
-            This is distinct from MESSAGE-LEVEL retry tracked in ModelEventHeaders
-            (retry_count/max_retries), which is for application-level message
-            delivery tracking across services. See "Dual Retry Configuration" below.
-
-        KAFKA_RETRY_BACKOFF_BASE: Base delay for exponential backoff (float seconds)
-            Default: 1.0
-            Range: 0.1-60.0
-            Example: "2.0"
-
-    Circuit Breaker Settings:
-        KAFKA_CIRCUIT_BREAKER_THRESHOLD: Failures before circuit opens
-            Default: 5
-            Range: 1-100
-            Example: "10"
-
-        KAFKA_CIRCUIT_BREAKER_RESET_TIMEOUT: Seconds before circuit resets
-            Default: 30.0
-            Range: 1.0-3600.0
-            Example: "60.0"
-
-    Consumer Settings:
-        KAFKA_CONSUMER_SLEEP_INTERVAL: Sleep between poll iterations (float seconds)
-            Default: 0.1
-            Range: 0.01-10.0
-            Example: "0.2"
-
-        KAFKA_AUTO_OFFSET_RESET: Offset reset policy
-            Default: "latest"
-            Options: "earliest", "latest"
-
-        KAFKA_ENABLE_AUTO_COMMIT: Auto-commit consumer offsets
-            Default: true
-            Options: "true", "1", "yes", "on" (case-insensitive) = True
-                     All other values = False
-            Example: "false"
-
-    Producer Settings:
-        KAFKA_ACKS: Producer acknowledgment policy
-            Default: "all"
-            Options: "all" (all replicas), "1" (leader only), "0" (no ack)
-
-        KAFKA_ENABLE_IDEMPOTENCE: Enable idempotent producer
-            Default: true
-            Options: "true", "1", "yes", "on" (case-insensitive) = True
-                     All other values = False
-            Example: "true"
-
-    Dead Letter Queue Settings:
-        KAFKA_DEAD_LETTER_TOPIC: Topic name for failed messages
-            Default: None (DLQ disabled)
-            Example: "dlq-events"
-
-            When configured, messages that fail processing will be published
-            to this topic with comprehensive failure metadata including:
-            - Original topic and message
-            - Failure reason and timestamp
-            - Correlation ID for tracking
-            - Retry count and error type
-
-    Instance Discriminator (OMN-2251):
-        KAFKA_INSTANCE_ID: Instance discriminator for consumer group IDs
-            Default: None (no discrimination, single-container behavior)
-            Example: "container-1", "pod-abc123"
-
-            When set, appended as '.__i.{instance_id}' to consumer group IDs
-            so each container instance gets its own consumer group and receives
-            all partitions for its subscribed topics. This prevents the Kafka
-            rebalance problem where multiple containers sharing a consumer group
-            ID cause some consumers to get zero partition assignments.
+Environment variable overrides are listed in ``model_kafka_event_bus_config``.
 
 Dual Retry Configuration:
     ONEX uses TWO distinct retry mechanisms that serve different purposes:
@@ -245,6 +152,7 @@ from omnibase_infra.errors import (
     ProjectionNotMaterializedError,
     ProjectionWedgeExhaustedError,
     ProtocolConfigurationError,
+    RuntimeHostError,
 )
 from omnibase_infra.event_bus.concurrent_commit_ledger import ConcurrentCommitLedger
 from omnibase_infra.event_bus.consumer_health_emitter import ConsumerHealthEmitter
@@ -281,6 +189,7 @@ from omnibase_infra.event_bus.models.config.model_kafka_connect_retry_policy imp
 )
 from omnibase_infra.event_bus.topic_constants import is_dlq_topic
 from omnibase_infra.event_bus.topic_violation_alerter import TopicViolationAlerter
+from omnibase_infra.handlers.consumer_join_positions import start_joined
 from omnibase_infra.handlers.handler_consumer_coordinator_rejoin.handler import (
     HandlerConsumerCoordinatorRejoin,
 )
@@ -300,11 +209,20 @@ from omnibase_infra.handlers.projection_failure_fingerprint import (
 from omnibase_infra.mixins import MixinAsyncCircuitBreaker
 from omnibase_infra.models import ModelNodeIdentity
 from omnibase_infra.models.event_bus import ModelReadCommittedTopics
+from omnibase_infra.models.event_bus.model_deferred_rewinds import (
+    ModelDeferredRewinds,
+)
 from omnibase_infra.models.event_bus.model_dlq_replay_headers import (
     REPLAY_COUNT_HEADER,
     REPLAY_TARGET_GROUP_HEADER,
     ModelDlqReplayTarget,
     resolve_replay_count,
+)
+from omnibase_infra.models.event_bus.model_failed_delivery_settler import (
+    ModelFailedDeliverySettler,
+)
+from omnibase_infra.models.event_bus.model_in_flight_delivery_count import (
+    ModelInFlightDeliveryCount,
 )
 from omnibase_infra.models.event_bus.model_kafka_ungrouped_reader import (
     UNGROUPED_AUTO_OFFSET_RESET,
@@ -312,18 +230,19 @@ from omnibase_infra.models.event_bus.model_kafka_ungrouped_reader import (
 from omnibase_infra.models.event_bus.model_kafka_ungrouped_reader import (
     ModelKafkaUngroupedReader as KafkaUngroupedReader,
 )
-from omnibase_infra.models.event_bus.model_live_dispatch_settler import (
-    ModelLiveDispatchSettler,
-)
 from omnibase_infra.models.event_bus.model_orphan_group_departure import (
     ModelOrphanGroupDeparture,
 )
 from omnibase_infra.models.event_bus.model_orphaned_dispatch import (
     ModelOrphanedDispatch,
 )
+from omnibase_infra.models.event_bus.model_resumed_delivery_counts import (
+    ModelResumedDeliveryCounts,
+)
 from omnibase_infra.models.event_bus.model_serial_batch_withhold import (
     ModelSerialBatchWithhold,
 )
+from omnibase_infra.models.event_bus.model_shutdown_drain import ModelShutdownDrain
 from omnibase_infra.models.event_bus.model_subscription_handle import (
     ModelSubscriptionHandle,
 )
@@ -557,6 +476,12 @@ class EventBusKafka(
         # whole purpose is to bound an in-process stall; the crash-loop case is
         # already loud (a restarting pod is visible where a Stable/lag-0 wedge is
         # not), which is why this is the residual accepted rather than closed.
+        self._marked_deliveries: set[ModelInFlightDeliveryCount] = set()
+        self._failed_deliveries = ModelFailedDeliverySettler(
+            self,
+            limit=config.consumer_in_flight_delivery_limit,
+            capacity=config.projection_withhold_tracking_capacity,
+        )
         self._projection_withholds: OrderedDict[
             tuple[str, int, int, str], tuple[int, str]
         ] = OrderedDict()
@@ -628,6 +553,7 @@ class EventBusKafka(
         # OMN-21229: each maps to the subscription whose callback it runs, so a
         # handle can drain exactly its own in-flight callback.
         self._live_dispatches: dict[asyncio.Future[None], str] = {}
+        self._shutdown_drain = ModelShutdownDrain()
         # OMN-21229: subscriptions whose handle has paused; a consumer whose
         # every subscription is paused stops fetching and releases its batch.
         self._paused_subscriptions: set[str] = set()
@@ -636,8 +562,9 @@ class EventBusKafka(
         # OMN-20117: the concurrent driver's per-record tasks, which own the
         # finish-and-commit accounting for a settled dispatch. ``close()``
         # waits for them after settling the dispatches so the commit lands
-        # before the consumers stop.
-        self._record_tasks: set[asyncio.Task[None]] = set()
+        # before the consumers stop. Each is keyed to its consumer's
+        # (topic, group), so a drain waits for its own records only (OMN-23906).
+        self._record_tasks: dict[asyncio.Task[None], tuple[str, str]] = {}
 
         # OMN-19355: dispatches abandoned at their deadline that have not
         # returned yet, oldest first, with what they were dispatching. A Python
@@ -952,6 +879,9 @@ class EventBusKafka(
 
         correlation_id = uuid4()
 
+        # OMN-27109: the settings store's drain bound, before any record is taken.
+        self._config = await self._shutdown_drain.load(self._config)
+
         async with self._lock:
             if self._started:
                 return
@@ -995,6 +925,7 @@ class EventBusKafka(
 
                 self._started = True
                 self._shutdown = False
+                self._shutdown_drain.reset()
                 self._closing = False
 
                 # Initialize consumer health emitter if feature flag is on (OMN-5518)
@@ -1141,31 +1072,9 @@ class EventBusKafka(
         stops the producer. Safe to call multiple times. Uses proper
         synchronization to prevent races during shutdown.
         """
-        # Signal shutdown and snapshot consumer tasks in a single lock
-        # acquisition to prevent another coroutine from modifying
-        # _consumer_tasks between the flag set and the snapshot.
-        async with self._lock:
-            if self._shutdown:
-                # Already shutting down or shutdown
-                return
-            # OMN-20117: stop taking records FIRST, and only that. The consume
-            # loops stop dispatching on ``_shutdown``; publishing stays open
-            # until the dispatches already running have settled, because a
-            # handler that finishes during shutdown still owes its caller a
-            # terminal. Refusing publishes here, as this method used to, sent
-            # six delegate-skill terminals to the DLQ on one dev-lane restart.
-            self._shutdown = True
-
-        # OMN-21229: pause every subscription, drain what is running, then
-        # stop. The consume loops leave on ``_shutdown`` by themselves; only a
-        # loop that has not left after the grace is cancelled.
-        for sub_topic, sub_group in list(self._group_consumers):
-            self._paused_subscriptions.update(
-                sid
-                for gid, sid, _ in self._subscribers.get(sub_topic, [])
-                if gid == sub_group
-            )
-        await self._settle_live_dispatches()
+        # OMN-20117: publishing stays open until the running dispatches settle.
+        if not await self._shutdown_drain.claim_close(self):
+            return
 
         # OMN-17427: stop the watchdog before the consume tasks, or it would
         # read the tasks cancelled below as dead and restart them.
@@ -1265,15 +1174,9 @@ class EventBusKafka(
             extra={"environment": self._environment},
         )
 
-    async def _settle_live_dispatches(self) -> None:
-        """Let running dispatches finish, then cancel the rest (OMN-20117).
-
-        See ``ModelLiveDispatchSettler``. Runs with the producer open.
-        """
-        await ModelLiveDispatchSettler(
-            drain_seconds=self._config.consumer_shutdown_drain_seconds,
-            grace_seconds=self._config.consumer_shutdown_cancel_grace_seconds,
-        ).settle(self._live_dispatches, self._record_tasks)
+    async def drain_for_stop(self) -> None:
+        """Wait for the runs in flight, then cut the rest (OMN-27109)."""
+        await self._shutdown_drain.drain(self)
 
     async def publish(
         self,
@@ -1995,6 +1898,14 @@ class EventBusKafka(
             )
         self._consume_concurrency[(topic, group_id)] = max_in_flight_records
 
+    def declare_failed_delivery(
+        self, *, topic: str, group_id: str, redeliver: bool, reason: str = ""
+    ) -> None:
+        """Declare repeat safety (``ProtocolFailedDeliveryDeclarer``, resolved group)."""
+        self._failed_deliveries.declare(
+            topic, group_id, redeliver=redeliver, reason=reason
+        )
+
     async def subscribe(
         self,
         topic: str,
@@ -2228,8 +2139,11 @@ class EventBusKafka(
                     await asyncio.wait(live)
                 while (topic, group_id) in self._active_serial_batches:
                     await asyncio.sleep(0.01)
-                accounting = {task for task in self._record_tasks if not task.done()}
-                if accounting:
+                # OMN-23906: this consumer's records only. Another
+                # subscription's record task may be the very handler awaiting
+                # this drain, which then waits on itself until the bound.
+                key = (topic, group_id)
+                if accounting := {t for t, k in self._record_tasks.items() if k == key}:
                     await asyncio.wait(accounting)
         except TimeoutError:
             logger.warning(
@@ -2384,11 +2298,14 @@ class EventBusKafka(
         topic: str,
         correlation_id: UUID,
         consumer_key: tuple[str, str],
+        *,
+        instance_id: str | None = None,
     ) -> str:
         """Compute the effective Kafka consumer group ID for a topic subscription.
 
         Validates group_id, applies the per-topic suffix, applies the instance
         discriminator, and enforces the 255-char Kafka limit via hash truncation.
+        ``instance_id`` names another process's instance; the default is this one's.
 
         Raises:
             ProtocolConfigurationError: on empty/whitespace group_id or invalid instance_id
@@ -2452,9 +2369,10 @@ class EventBusKafka(
         # instance rather than rebalancing between them. When instance_id is
         # None (default), this is a no-op and single-container behavior is
         # preserved.
+        instance = instance_id or self._config.instance_id
         try:
             instance_discriminated_id = apply_instance_discriminator(
-                base_group_id, self._config.instance_id
+                base_group_id, instance
             )
         except ValueError as e:
             context = ModelInfraErrorContext.with_correlation(
@@ -2464,10 +2382,10 @@ class EventBusKafka(
                 target_name=f"kafka.{topic}",
             )
             raise ProtocolConfigurationError(
-                f"Invalid KAFKA_INSTANCE_ID: {self._config.instance_id!r}",
+                f"Invalid KAFKA_INSTANCE_ID: {instance!r}",
                 context=context,
                 parameter="instance_id",
-                value=self._config.instance_id,
+                value=instance,
             ) from e
 
         effective_group_id = f"{instance_discriminated_id}{topic_suffix}"
@@ -2772,9 +2690,7 @@ class EventBusKafka(
                 # as subscribe() returns. Resolve every assigned position
                 # before exposing the consumer, within the startup budget.
                 async with asyncio.timeout_at(metadata_retry_deadline):
-                    await consumer.start()
-                    for partition in consumer.assignment():
-                        await consumer.position(partition)
+                    await start_joined(self, consumer, topic, effective_group_id)
                 break  # success — exit retry loop
 
             except asyncio.CancelledError:
@@ -3140,6 +3056,7 @@ class EventBusKafka(
         dispatch = asyncio.ensure_future(callback(event_message))
         self._live_dispatches[dispatch] = subscription_id
         dispatch.add_done_callback(lambda f: self._live_dispatches.pop(f, None))
+        self._shutdown_drain.track(dispatch, event_message)
         try:
             if on_slow_dispatch is None:
                 done, _ = await asyncio.wait({dispatch}, timeout=deadline)
@@ -3330,10 +3247,10 @@ class EventBusKafka(
 
         Returns:
             ``True`` when it is safe for the partition offset to advance past
-            this message — the callback succeeded, retries remain (so the
-            message is still live), or the DLQ write for an exhausted message
-            was confirmed durable. ``False`` when retries were exhausted AND
-            the DLQ write was NOT confirmed: the message then exists nowhere
+            this message — the callback succeeded, or the DLQ write was
+            confirmed durable. ``False`` when the message must be delivered
+            again (``ModelFailedDeliverySettler``), or when the DLQ write was NOT
+            confirmed: the message then exists nowhere
             durable, so the caller must rewind rather than let the offset move
             (OMN-15232, same discipline as the OMN-14936 gate in
             ``runtime/event_bus_subcontract_wiring.py``) — or when the callback
@@ -3355,9 +3272,9 @@ class EventBusKafka(
             # repaired write path must restore the full budget, or an outage's
             # leftover count would release a later record early.
             if record_coordinate is not None:
-                self._clear_projection_withhold(
-                    (topic, record_coordinate[0], record_coordinate[1], subscription_id)
-                )
+                handled = (topic, *record_coordinate, subscription_id)
+                self._clear_projection_withhold(handled)
+                self._failed_deliveries.clear(handled)
         except DispatchDeadlineExceededError as deadline_error:
             # OMN-19355: the handler is still running, abandoned, and will not
             # un-hang on redelivery -- a redelivery only abandons a second
@@ -3523,11 +3440,7 @@ class EventBusKafka(
                         )
                         return True
             return False
-        except Exception as e:
-            retry_count = event_message.headers.retry_count
-            max_retries = event_message.headers.max_retries
-            retries_exhausted = retry_count >= max_retries
-
+        except Exception as failure:
             logger.exception(
                 "Subscriber callback failed",
                 extra={
@@ -3535,61 +3448,20 @@ class EventBusKafka(
                     "group_id": group_id,
                     "subscription_id": subscription_id,
                     "correlation_id": str(correlation_id),
-                    "error": str(e),
-                    "error_type": type(e).__name__,
-                    "retry_count": retry_count,
-                    "max_retries": max_retries,
-                    "retries_exhausted": retries_exhausted,
+                    "error": str(failure),
+                    "error_type": type(failure).__name__,
                 },
             )
-
-            if retries_exhausted:
-                dlq_result = await self._publish_to_dlq(
-                    original_topic=topic,
-                    failed_message=event_message,
-                    error=e,
-                    correlation_id=correlation_id,
-                    consumer_group=group_id,
-                )
-                # OMN-15232: only an explicit ``False`` counts as a confirmed
-                # non-persist -- duck-typed hosts/test doubles that still
-                # return ``None`` keep their prior behavior, matching the
-                # allowance the OMN-14936 gate makes in
-                # runtime/event_bus_subcontract_wiring.py.
-                dlq_persisted = dlq_result is not False
-                if not dlq_persisted:
-                    # TRY400 suppressed below: the handler traceback was
-                    # already emitted by the logger.exception above; this line
-                    # reports the DLQ persistence outcome, not a second copy of
-                    # that stack.
-                    logger.error(  # noqa: TRY400
-                        "dlq_publish_not_persisted topic=%s subscription_id=%s "
-                        "correlation_id=%s error_type=%s -- retries exhausted and "
-                        "the DLQ write was NOT confirmed; offset will be rewound "
-                        "instead of advancing (OMN-15232)",
-                        topic,
-                        subscription_id,
-                        str(correlation_id),
-                        type(e).__name__,
-                        extra={
-                            "topic": topic,
-                            "group_id": group_id,
-                            "subscription_id": subscription_id,
-                            "correlation_id": str(correlation_id),
-                            "error_type": type(e).__name__,
-                        },
-                    )
-                return dlq_persisted
-            else:
-                logger.warning(
-                    f"Handler failed but retries available ({retry_count}/{max_retries})",
-                    extra={
-                        "topic": topic,
-                        "correlation_id": str(correlation_id),
-                        "retry_count": retry_count,
-                        "max_retries": max_retries,
-                    },
-                )
+            return await self._failed_deliveries.settle(
+                failure,
+                event_message,
+                topic=topic,
+                group_id=group_id,
+                subscription_id=subscription_id,
+                correlation_id=correlation_id,
+                coordinate=record_coordinate,
+                stopping=self._shutdown,
+            )
 
         return True
 
@@ -3668,8 +3540,8 @@ class EventBusKafka(
                 rewind_sink[int(partition)] = int(offset)
             logger.error(
                 "dlq_unpersisted_rewind_requested topic=%s partition=%s "
-                "offset=%s stage=%s correlation_id=%s -- DLQ persistence was "
-                "NOT confirmed; rewind deferred to the consume loop, which "
+                "offset=%s stage=%s correlation_id=%s -- the record is neither "
+                "handled nor confirmed in the DLQ; rewind deferred to the consume loop, which "
                 "drains in-flight siblings before moving the fetch position "
                 "(OMN-15232/OMN-18852)",
                 msg_topic,
@@ -3715,9 +3587,9 @@ class EventBusKafka(
 
         logger.error(
             "dlq_unpersisted_offset_rewound topic=%s partition=%s offset=%s "
-            "stage=%s correlation_id=%s -- DLQ persistence was NOT confirmed; "
-            "fetch position rewound so the offset cannot advance past an "
-            "undelivered DLQ write (OMN-15232)",
+            "stage=%s correlation_id=%s -- the record is neither handled nor "
+            "confirmed in the DLQ; fetch position rewound so the offset cannot "
+            "advance past it (OMN-15232)",
             msg_topic,
             partition,
             offset,
@@ -3733,7 +3605,7 @@ class EventBusKafka(
             },
         )
 
-        if DLQ_UNPERSISTED_REWIND_BACKOFF_SECONDS > 0:
+        if DLQ_UNPERSISTED_REWIND_BACKOFF_SECONDS > 0 and not self._shutdown:
             await asyncio.sleep(DLQ_UNPERSISTED_REWIND_BACKOFF_SECONDS)
 
     async def _emit_consume_loop_error_health_event(
@@ -3908,7 +3780,8 @@ class EventBusKafka(
         # A consumer whose start failed is never published; close it so retries
         # every LOST_CONSUMER_RETRY_SECONDS do not leak clients (OMN-19513).
         try:
-            await asyncio.wait_for(consumer.start(), timeout=self._timeout_seconds)
+            async with asyncio.timeout(self._timeout_seconds):
+                await start_joined(self, consumer, topic, effective_group_id)
         except BaseException:
             try:
                 await consumer.stop()
@@ -4599,6 +4472,7 @@ class EventBusKafka(
         for index, (partition, partition_records) in enumerate(partitions):
             for position, msg in enumerate(partition_records):
                 coordinate = _record_coordinate(msg)
+                self._shutdown_drain.hold_new_work(self, topic, group_id, msg)
                 if self._shutdown or self._group_paused(topic, group_id):
                     logger.debug(
                         f"Consumer loop shutdown signal received for topic {topic}",
@@ -4657,20 +4531,46 @@ class EventBusKafka(
                     )
                     return
 
-                withhold = ModelSerialBatchWithhold(consumer, unfinished)
-                rewound = await self._process_consumed_record(
-                    msg,
-                    topic,
-                    group_id,
-                    correlation_id,
+                delivery = ModelInFlightDeliveryCount(
                     consumer,
-                    on_slow_dispatch=withhold.engage,
+                    str(getattr(msg, "topic", topic)),
+                    *coordinate,
+                    self._marked_deliveries,
                 )
+                await delivery.read(position == 0)
+                settled = await self._dead_letter_exhausted(
+                    delivery, msg, topic, group_id, correlation_id
+                )
+                if settled:
+                    await delivery.complete()
+                    continue
+                if settled is False:
+                    await self._rewind_after_unpersisted_dlq(
+                        consumer, msg, topic, group_id, correlation_id, "in_flight"
+                    )
+                    break
+
+                withhold = ModelSerialBatchWithhold(consumer, unfinished)
+                async with delivery:
+                    rewound = await self._process_consumed_record(
+                        msg,
+                        topic,
+                        group_id,
+                        correlation_id,
+                        consumer,
+                        on_slow_dispatch=functools.partial(
+                            delivery.on_slow, withhold, lambda: self._shutdown
+                        ),
+                    )
+                    delivery.advanced = not rewound
+                    delivery.cut = self._failed_deliveries.was_cut(
+                        topic, group_id, *coordinate
+                    )
                 if withhold.engaged:
                     if not rewound:
                         # Settled: returned, or quarantined with a confirmed
                         # durable copy. Commit it and resume just past it.
-                        await self._commit_completed_serial(consumer, msg)
+                        await delivery.complete()
                         try:
                             consumer.seek(partition, coordinate[1] + 1)
                         except Exception:
@@ -4687,40 +4587,32 @@ class EventBusKafka(
                     # Fetch position moved back; the remainder of this
                     # partition's batch is stale.
                     break
-                await self._commit_completed_serial(consumer, msg)
+                await delivery.complete()
 
-    async def _commit_completed_serial(
-        self, consumer: AIOKafkaConsumer, msg: object
-    ) -> None:
-        """Commit just past one settled serial record (OMN-21229).
+    async def _dead_letter_exhausted(
+        self,
+        delivery: ModelInFlightDeliveryCount,
+        msg: object,
+        topic: str,
+        group_id: str,
+        correlation_id: UUID,
+    ) -> bool | None:
+        """Dead-letter a record whose persisted count is at the limit (OMN-19260).
 
-        Called only after the record returned or was quarantined, never for one
-        that raised, was cancelled or asked for a rewind, so the committed
-        offset is never past an unfinished record. A refused commit (a
-        rebalance revoked the partition) is logged and the next settled record
-        commits a higher position; delivery stays at-least-once.
+        ``None``: it may be dispatched. ``False``: the write was not confirmed.
         """
-        coordinate = _record_coordinate(msg)
-        if coordinate is None:
-            return
-        partition_id, offset = coordinate
-        try:
-            await consumer.commit(
-                {
-                    TopicPartition(str(getattr(msg, "topic", "")), partition_id): offset
-                    + 1
-                }
-            )
-        except Exception:
-            # Any failure to commit is a redelivery at worst, never a lost
-            # record, and the record has already completed: it must not end
-            # the batch or the loop.
-            logger.exception(
-                "serial_commit_refused partition=%s offset=%s -- the record is "
-                "redelivered at worst (OMN-21229)",
-                partition_id,
-                offset,
-            )
+        reason = delivery.exhausted(self._config.consumer_in_flight_delivery_limit)
+        if not reason:
+            return None
+        return await self._publish_to_dlq(
+            original_topic=topic,
+            failed_message=self._kafka_msg_to_model(msg, topic),
+            error=RuntimeHostError(reason),
+            correlation_id=correlation_id,
+            consumer_group=group_id,
+            failure_class=delivery.failure_class,
+            validation_detail=reason,
+        )
 
     async def _consume_loop_concurrent(
         self,
@@ -4796,6 +4688,17 @@ class EventBusKafka(
         # instead, and it is never past a record that has not finished.
         ledger = ConcurrentCommitLedger()
         commit_lock = asyncio.Lock()
+        resumed = ModelResumedDeliveryCounts()
+        # The (partition, offset) each open dispatch task is running.
+        running: dict[asyncio.Task[None], tuple[int, int] | None] = {}
+
+        def _rewinds() -> ModelDeferredRewinds:
+            return ModelDeferredRewinds(
+                topic=topic,
+                consumer_group=group_id,
+                correlation_id=correlation_id,
+                requests=rewind_requests,
+            )
 
         async def _drain() -> None:
             """Wait for every record to finish; done tasks never spin it (OMN-26362)."""
@@ -4814,6 +4717,7 @@ class EventBusKafka(
                 assigned = consumer.assignment()
                 owned = {tp.partition for tp in assigned if tp.topic == physical_topic}
                 ledger.forget_unowned(owned)
+                resumed.keep_owned(owned)
                 advanced = ledger.advanced(rewind_floors=rewind_requests)
                 moved = {p: n for p, n in advanced.items() if p in owned}
                 if not moved:
@@ -4839,17 +4743,36 @@ class EventBusKafka(
                 for partition, position in moved.items():
                     ledger.committed(partition, position)
 
-        async def _dispatch_one(msg: object) -> None:
+        async def _dispatch_one(msg: object, batch_first: bool) -> None:
             coordinate = _record_coordinate(msg)
+            settled: bool | None = None
             try:
-                await self._process_consumed_record(
-                    msg,
-                    topic,
-                    group_id,
-                    correlation_id,
-                    consumer,
-                    rewind_sink=rewind_requests,
-                )
+                if coordinate is not None and batch_first:
+                    stored = await resumed.read(
+                        consumer, str(getattr(msg, "topic", topic)), *coordinate
+                    )
+                    settled = await self._dead_letter_exhausted(
+                        stored, msg, topic, group_id, correlation_id
+                    )
+                    if settled is False:
+                        await self._rewind_after_unpersisted_dlq(
+                            consumer,
+                            msg,
+                            topic,
+                            group_id,
+                            correlation_id,
+                            "in_flight",
+                            rewind_sink=rewind_requests,
+                        )
+                if settled is None:
+                    await self._process_consumed_record(
+                        msg,
+                        topic,
+                        group_id,
+                        correlation_id,
+                        consumer,
+                        rewind_sink=rewind_requests,
+                    )
                 if coordinate is not None:
                     # Settled: returned, quarantined, or asked for a rewind
                     # (the rewind floor caps the commit below it). Only now
@@ -4872,15 +4795,20 @@ class EventBusKafka(
                 semaphore.release()
 
         async def _settle_rewinds() -> None:
-            """Drain, then move the fetch position back. Nothing may be running."""
+            """Drain, then move the fetch position back. Nothing may be running.
+
+            A stop counts its cut records here, whether the driver was still
+            polling when the drain cancelled them or had already left its loop.
+            """
             await _drain()
-            await self._apply_deferred_rewinds(
-                consumer=consumer,
-                topic=topic,
-                group_id=group_id,
-                correlation_id=correlation_id,
-                rewind_requests=rewind_requests,
-            )
+            if self._shutdown:
+                await resumed.count_cut(
+                    consumer,
+                    rewind_requests,
+                    ledger,
+                    functools.partial(self._failed_deliveries.was_cut, topic, group_id),
+                )
+            await self._apply_deferred_rewinds(consumer, _rewinds())
             for partition, offset in rewind_requests.items():
                 ledger.rebase(partition, offset)
             rewind_requests.clear()
@@ -4924,7 +4852,8 @@ class EventBusKafka(
                         or task_errors
                     ):
                         break
-                    for msg in records:
+                    for position, msg in enumerate(records):
+                        self._shutdown_drain.hold_new_work(self, topic, group_id, msg)
                         if self._shutdown or self._group_paused(topic, group_id):
                             logger.debug(
                                 f"Consumer loop shutdown signal received for topic {topic}",
@@ -4938,18 +4867,26 @@ class EventBusKafka(
                             # A rewind is pending: every later record in this
                             # batch sits past the rewind point and is stale.
                             break
+                        coordinate = _record_coordinate(msg)
+                        # OMN-19260: a rebalance that keeps a partition rewinds
+                        # its fetch to the committed offset, which hands over
+                        # records still running here. Running one again would
+                        # repeat its writes beside the first run.
+                        if coordinate and coordinate in running.values():
+                            continue
                         # Backpressure. Acquiring yields to the running
                         # handlers, so the bound is an upper bound on
                         # concurrency rather than a target.
                         await semaphore.acquire()
-                        coordinate = _record_coordinate(msg)
                         if coordinate is not None:
                             ledger.dispatched(*coordinate)
-                        task = asyncio.create_task(_dispatch_one(msg))
+                        task = asyncio.create_task(_dispatch_one(msg, position == 0))
                         in_flight.add(task)
                         task.add_done_callback(in_flight.discard)
-                        self._record_tasks.add(task)
-                        task.add_done_callback(self._record_tasks.discard)
+                        running[task] = coordinate
+                        task.add_done_callback(running.pop)
+                        self._record_tasks[task] = (topic, group_id)
+                        task.add_done_callback(self._record_tasks.pop)
 
                 if task_errors:
                     break
@@ -4964,83 +4901,17 @@ class EventBusKafka(
             if rewind_requests:
                 # A request recorded on the way out is still a record that
                 # exists nowhere durable. Settle it before the loop exits.
-                await self._apply_deferred_rewinds(
-                    consumer=consumer,
-                    topic=topic,
-                    group_id=group_id,
-                    correlation_id=correlation_id,
-                    rewind_requests=rewind_requests,
-                )
-                for partition, offset in rewind_requests.items():
-                    ledger.rebase(partition, offset)
-                rewind_requests.clear()
+                await _settle_rewinds()
 
         if task_errors:
             raise task_errors[0]
 
     async def _apply_deferred_rewinds(
-        self,
-        *,
-        consumer: AIOKafkaConsumer,
-        topic: str,
-        group_id: str,
-        correlation_id: UUID,
-        rewind_requests: dict[int, int],
+        self, consumer: AIOKafkaConsumer, rewinds: ModelDeferredRewinds
     ) -> None:
-        """Seek each partition back to the lowest offset that asked (OMN-18852).
-
-        Called by the concurrent driver only, with nothing in flight. The
-        seek is applied to the CURRENT consumer handle, which may be a
-        replacement the supervisor rejoined while records were running -- a
-        replacement resumes from the same committed offsets, so the rewind
-        means the same thing on it.
-        """
-        for partition, offset in sorted(rewind_requests.items()):
-            try:
-                consumer.seek(TopicPartition(topic, partition), offset)
-            except Exception as seek_error:
-                logger.exception(
-                    "dlq_unpersisted_rewind_failed topic=%s partition=%s "
-                    "offset=%s stage=deferred_concurrent correlation_id=%s "
-                    "error=%s -- could NOT withhold offset advancement after "
-                    "an unconfirmed DLQ write; this record may be lost "
-                    "(OMN-15232/OMN-18852)",
-                    topic,
-                    partition,
-                    offset,
-                    str(correlation_id),
-                    str(seek_error),
-                    extra={
-                        "topic": topic,
-                        "group_id": group_id,
-                        "partition": partition,
-                        "offset": offset,
-                        "correlation_id": str(correlation_id),
-                    },
-                )
-                continue
-
-            logger.error(
-                "dlq_unpersisted_offset_rewound topic=%s partition=%s "
-                "offset=%s stage=deferred_concurrent correlation_id=%s -- DLQ "
-                "persistence was NOT confirmed for at least one concurrently "
-                "dispatched record; fetch position rewound to the LOWEST such "
-                "offset, so siblings after it are redelivered rather than the "
-                "record being lost (OMN-15232/OMN-18852)",
-                topic,
-                partition,
-                offset,
-                str(correlation_id),
-                extra={
-                    "topic": topic,
-                    "group_id": group_id,
-                    "partition": partition,
-                    "offset": offset,
-                    "correlation_id": str(correlation_id),
-                },
-            )
-
-        if DLQ_UNPERSISTED_REWIND_BACKOFF_SECONDS > 0:
+        """Seek back to the records that must be fetched again (OMN-18852)."""
+        rewinds.seek(consumer)
+        if DLQ_UNPERSISTED_REWIND_BACKOFF_SECONDS > 0 and not self._shutdown:
             await asyncio.sleep(DLQ_UNPERSISTED_REWIND_BACKOFF_SECONDS)
 
     async def _start_consumer_with_retry(

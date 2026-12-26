@@ -6,6 +6,9 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
+from omnibase_infra.models.model_runner_host_git_mirror import (
+    ModelRunnerHostGitMirror,
+)
 from omnibase_infra.models.model_runner_host_volume import ModelRunnerHostVolume
 
 
@@ -30,6 +33,11 @@ class ModelRunnerHostDecl(BaseModel):
     job_dir_host_root: str | None = Field(default=None, pattern=r"^/")
     # OMN-28173: the host's volumes and what each may hold. A row that declares none is installed unchecked, with a warning.
     volumes: tuple[ModelRunnerHostVolume, ...] = ()
+    # OMN-28212: the mirror the host's runners seed their workspaces from.
+    git_mirror: ModelRunnerHostGitMirror | None = None
+    #: OMN-24239: the host's short name, the prefix of its settings store keys. Read on that host alone when it
+    #: declares no ONEX_LEDGER_HOST_NAME.
+    short_name: str | None = Field(default=None, pattern=r"^[a-z0-9-]+$")
 
 
 __all__ = ["ModelRunnerHostDecl"]

@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: 2026 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: 1.0.0
+ticket_id: OMN-21128
+title: The forward-migration runner carries the exemplar registry table
+summary: "The runner reads only this repository's vendored tree, so both exemplar registry migration files are vendored here byte-identical, declared in the application migration manifest and class file, and granted to the runtime account in every topology profile. The ticket's other criteria are delivered in other repositories and this file proves none of them."
+delivers: [AC14]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn21128-exemplar-table
+    statement: The migration runner of the lab databases carries the exemplar table.
+    acceptance:
+      - id: AC14
+        statement: "AC14: isolated: the migration runner of the lab databases carries the exemplar table: both migration files of node_projection_exemplar_registry are vendored byte for byte in omnibase_infra, declared with their digest and class, and every topology profile grants the runtime account exactly what the grant file grants -- falsifier: uv run pytest tests/unit/topology/test_omn21128_exemplar_registry_vendor.py -q in omnibase_infra fails at the merge base"
+evidence_requirements: []
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn21128-vendored-exemplar-table
+    description: "AC14: both exemplar registry files are vendored, declared with their digests, and the runtime account holds what the grant file grants in every profile."
+    source: manual
+    binds_ac: [AC14]
+    execution_scope: hosted_and_local
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/topology/test_omn21128_exemplar_registry_vendor.py -q
+        cwd: .

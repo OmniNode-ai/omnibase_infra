@@ -85,7 +85,11 @@ def _contract(
                         name="ModelLlmInferenceCommand",
                         module="omnibase_infra.nodes.node_llm_inference_effect.models.model_llm_inference_command",
                     ),
-                    event_type="omnibase-infra.llm-inference-request",
+                    # Dispatch is scoped to the type the topic carries, so a
+                    # suffixed test topic declares its suffixed type.
+                    event_type=command_topic.removeprefix("onex.cmd.").removesuffix(
+                        ".v1"
+                    ),
                     message_category="COMMAND",
                     handler=ModelHandlerRef(
                         name="HandlerLlmInferenceCommand",
@@ -307,6 +311,18 @@ async def test_llm_inference_runtime_refuses_literal_or_unresolvable_credentials
         assert all(b"sk-literal-on-the-topic" not in raw for raw in published)
     finally:
         await bus.close()
+
+
+def test_contract_declares_the_message_type_of_the_topic_it_subscribes() -> None:
+    """A test-suffixed command topic is dispatched only under its own type."""
+    contract = _contract(
+        command_topic="onex.cmd.omnibase-infra.llm-inference-request-0a1b2c.v1"
+    )
+
+    assert contract.handler_routing is not None
+    assert [entry.event_type for entry in contract.handler_routing.handlers] == [
+        "omnibase-infra.llm-inference-request-0a1b2c"
+    ]
 
 
 @pytest.mark.kafka

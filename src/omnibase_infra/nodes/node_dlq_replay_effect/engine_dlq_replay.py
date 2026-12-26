@@ -567,6 +567,40 @@ def should_replay(
     # them to ``max_replay_count``. The class is read from the envelope's own
     # ``failure_class`` key, and from the reason text for a record that carries
     # only the marker. Quarantined with this reason, never replayed.
+    in_flight = EnumDlqFailureClass.IN_FLIGHT_DELIVERY_EXHAUSTED.value
+    if (
+        message.failure_class == in_flight
+        or f"failure_class={in_flight}" in message.failure_reason
+    ):
+        return (
+            False,
+            f"Reader-killing record: failure_class={in_flight}, a replay would "
+            "end its consumer process again (OMN-19260)",
+        )
+
+    declined = EnumDlqFailureClass.REDELIVERY_DECLINED.value
+    if (
+        message.failure_class == declined
+        or f"failure_class={declined}" in message.failure_reason
+    ):
+        return (
+            False,
+            f"Redelivery declined: failure_class={declined}, the node's contract "
+            "does not allow a second run, and a replay is a second run "
+            "(OMN-19260)",
+        )
+
+    exhausted = EnumDlqFailureClass.FAILED_DELIVERY_EXHAUSTED.value
+    if (
+        message.failure_class == exhausted
+        or f"failure_class={exhausted}" in message.failure_reason
+    ):
+        return (
+            False,
+            f"Delivery limit spent: failure_class={exhausted}, a replay starts "
+            "the count again, so the limit would bound nothing (OMN-19260)",
+        )
+
     publisher_malformed = EnumDlqFailureClass.PUBLISHER_MALFORMED.value
     if (
         message.failure_class == publisher_malformed

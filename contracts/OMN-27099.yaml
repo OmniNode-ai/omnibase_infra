@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: 1.0.0
+ticket_id: OMN-27099
+title: "The forward-migration runner carries the Claude budget counter"
+summary: >-
+  omnibase_infra vendors the two migration files of omnimarket's node_claude_review_budget_admission_effect byte for byte, so the one shared counter row that the daily Claude API limit locks exists wherever the runner runs. This is the table half of the limit only. The limit, its callers and its tests stay with omnimarket#9100, and AC2 is proven there, not here. No limit is stored by these files and no database was changed.
+delivers: [AC2]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27099-budget-counter-vendored
+    statement: The two counter files are vendored with their ledger rows and classes.
+    acceptance:
+      - id: AC2
+        statement: "AC2: when every key is refused the request ends credentials_exhausted with no retry loop, and a 429 retries the same key once before moving on -- falsifier: uv run pytest tests -q -k claude_api_credentials_exhausted fails at the merge base and passes on the change"
+evidence_requirements:
+  - kind: tests
+    description: The vendor test passes at the pushed head.
+    command: uv run --frozen pytest tests/unit/migrations/test_omn27099_claude_budget_vendor.py -q -n 0 --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn27099-claude-budget-counter-vendored
+    description: >-
+      Both files are held byte for byte, each has one ledger row with its sha256 and scope, each is declared expand-only, and the grant gives the runtime no DELETE. All cases fail at the merge base, where the files are absent. It proves the table the limit counts in, not the request behaviour of AC2.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/migrations/test_omn27099_claude_budget_vendor.py -q -n 0 --no-cov
+        cwd: .

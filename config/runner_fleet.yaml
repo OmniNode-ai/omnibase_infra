@@ -114,7 +114,16 @@ burst_count: 0
 # (classes carrying exactly `action`) does not move.
 hosts:
   - host: omninode-pc.tail75df5e.ts.net
+    # OMN-24239: the prefix of this host's settings store keys. Used on this host alone when it declares no
+    # ONEX_LEDGER_HOST_NAME, so its runner fleet reads its settings from the store.
+    short_name: h201
     arch: amd64
+    # OMN-28212 -- the mirror every pool of this host seeds from.
+    git_mirror:
+      units:
+        - docker/runners/systemd/omninode-git-mirror-daemon.service
+        - docker/runners/systemd/omninode-git-mirror-refresh.service
+        - docker/runners/systemd/omninode-git-mirror-refresh.timer
     runner_name_prefix: omninode-runner
     # OMN-22898: no general runner on this host any more. The row stays because
     # the scalar fields above describe it and the pools below hang from it; the
@@ -146,13 +155,22 @@ hosts:
   # not the `omnipc2-customer` runner, which is a separate rootless podman
   # runner under another user and outside this inventory.
   - host: 192.168.86.202
+    # OMN-24239: the prefix of this host's settings store keys, found by the address above.
+    short_name: h202
     arch: amd64
+    # OMN-28212 -- the mirror every pool of this host seeds from.
+    git_mirror:
+      units:
+        - docker/runners/systemd/host-mirror/omninode-git-mirror-daemon.service
+        - docker/runners/systemd/pools/hp053-ci-runner/omninode-git-mirror-refresh.service
+        - docker/runners/systemd/pools/hp053-ci-runner/omninode-git-mirror-refresh.timer
+      client_host: host.docker.internal
     # OMN-28173 -- the host's volumes and what each may hold. The installer refuses a runner folder on a volume that is not
     # listed, does not name the writer, or is past page_percent. RUNNER_HOST_VOLUMES in the host's settings store (a JSON
     # list of the same shape) replaces this list.
     volumes:
       - {mount: /, kind: nvme, writers: [runner_work, runner_cache, image_store, swap]}
-      - {mount: /scratch, kind: ssd, writers: [lane_workspace]}
+      - {mount: /scratch, kind: ssd, writers: [lane_workspace, runner_work]}
     runner_name_prefix: omnipc2-verify-runner
     expected_count: 1
     classes: [verify]
@@ -219,6 +237,12 @@ hosts:
   # this host alone; it is not a production label).
   - host: h051
     arch: amd64
+    # OMN-28212 -- the mirror every pool of this host seeds from.
+    git_mirror:
+      units:
+        - docker/runners/systemd/pools/hp051-ci-runner/omninode-git-mirror-daemon.service
+        - docker/runners/systemd/pools/hp051-ci-runner/omninode-git-mirror-refresh.service
+        - docker/runners/systemd/pools/hp051-ci-runner/omninode-git-mirror-refresh.timer
     # OMN-28173 -- see the row above.
     volumes:
       - {mount: /, kind: rotational, writers: [swap]}
@@ -265,6 +289,12 @@ hosts:
   # with `deploy-runners.sh --host=h053`.
   - host: h053
     arch: amd64
+    # OMN-28212 -- the mirror every pool of this host seeds from.
+    git_mirror:
+      units:
+        - docker/runners/systemd/pools/hp053-ci-runner/omninode-git-mirror-daemon.service
+        - docker/runners/systemd/pools/hp053-ci-runner/omninode-git-mirror-refresh.service
+        - docker/runners/systemd/pools/hp053-ci-runner/omninode-git-mirror-refresh.timer
     # OMN-28173 -- see the first row that declares volumes.
     volumes:
       - {mount: /, kind: rotational, writers: [swap]}
@@ -293,14 +323,6 @@ hosts:
       - runner_name_prefix: hp053-ci-mq-runner
         expected_count: 4
         classes: [merge-queue]
-      # OMN-27830 -- the release merge queue's throwaway pool (operator, 2026-12-18 about 11:25Z: "Why don't you deploy more runners?"
-      # and "Runners are supposed to be ephemeral."). Eight one-job containers, `<prefix>-eph-N`, in the runner group
-      # `release-omninode-infra` (declared once in the compose file), carrying `omnibase-ci` and no `omnibase-ci-multiarch`.
-      # Class `release-ephemeral` counts toward no other class: the runners sit in the release group, not the general `omnibase-ci`
-      # group, so the general `action` floor (declared_total) does not count them. Deployed with `deploy-runners.sh --host=h053 --pool=hp053-omnibase-ci-runner --ephemeral`.
-      - runner_name_prefix: hp053-omnibase-ci-runner
-        expected_count: 8
-        classes: [release-ephemeral]
   # OMN-19998 -- two small merge-queue pools on 7 GiB lab hosts, so the `omnibase-ci-mq` queue rests on more than two hosts
   # (operator, 2026-12-19: the lab has other machines, so put runners on them). Each host's row IS its pool (the row's
   # prefix is the pool's, so the deploy preparation effect creates `job_dir_host_root` for it) and declares class
@@ -312,12 +334,26 @@ hosts:
   # settings store or, when it cannot be read, from the installer's environment.
   - host: omnidad
     arch: amd64
+    # OMN-28212 -- the mirror every pool of this host seeds from.
+    git_mirror:
+      units:
+        - docker/runners/systemd/host-mirror/omninode-git-mirror-daemon.service
+        - docker/runners/systemd/pools/hp053-ci-runner/omninode-git-mirror-refresh.service
+        - docker/runners/systemd/pools/hp053-ci-runner/omninode-git-mirror-refresh.timer
+      client_host: host.docker.internal
     runner_name_prefix: omnidad-ci-mq-runner
     expected_count: 2
     classes: [merge-queue]
     job_dir_host_root: /var/lib/onex/runners/omnidad-ci-mq-runner
   - host: omni-minipc1
     arch: amd64
+    # OMN-28212 -- the mirror every pool of this host seeds from.
+    git_mirror:
+      units:
+        - docker/runners/systemd/host-mirror/omninode-git-mirror-daemon.service
+        - docker/runners/systemd/pools/hp053-ci-runner/omninode-git-mirror-refresh.service
+        - docker/runners/systemd/pools/hp053-ci-runner/omninode-git-mirror-refresh.timer
+      client_host: host.docker.internal
     runner_name_prefix: omni-minipc1-ci-mq-runner
     expected_count: 1
     classes: [merge-queue]
@@ -334,6 +370,12 @@ hosts:
   # keep-awake is declared for it.
   - host: stickybeatz-studio.tail75df5e.ts.net
     arch: arm64
+    # OMN-28212 -- the mirror every pool of this host seeds from.
+    git_mirror:
+      units:
+        - docker/runners/launchd/host-mirror/ai.omninode.git-mirror-daemon.plist
+        - docker/runners/launchd/host-mirror/ai.omninode.git-mirror-refresh.plist
+      client_host: host.docker.internal
     runner_name_prefix: omninode-studio-runner
     expected_count: 1
     classes: [verify]
@@ -431,20 +473,17 @@ git_mirror:
   # twice: systemd Type=oneshot will not overlap runs, and the refresh script
   # takes an flock. That serialization is the entire point of the component.
   serialized: true
-  # The list docker/runners/git-mirror-refresh.sh executes (MIRROR_REPOS).
+  # The list in docker/runners/git-mirror-repos.txt (a host may add more in its environment).
   # Kept equal to it, in the same order, by
-  # test_runner_fleet_config_git_mirror_repos_match_refresh_script (OMN-20597):
+  # test_runner_fleet_config_git_mirror_repos_match_refresh_list (OMN-20597):
   # omninode_infra sat in the script and not here from 2026-09-19 until then.
   repos:
     - omnibase_infra
-    - omninode_infra
     - omnibase_core
     - omnimarket
     - omniclaude
-    - omniweb
     - omnimemory
     - knowledge_base
-    - knowledge-base-internal
   # Space-separated RUNNER_NAME allowlist consumed by the pre-seed, or ALL.
   # Narrowed on the deployed copy of the hook during canary; the committed
   # default is the post-canary fleet-wide value.

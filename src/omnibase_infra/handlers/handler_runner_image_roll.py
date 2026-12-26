@@ -23,6 +23,12 @@ from omnibase_infra.models.model_runner_config_drift_policy import (
     ModelRunnerConfigDriftPolicy,
 )
 from omnibase_infra.models.model_runner_drain_policy import ModelRunnerDrainPolicy
+from omnibase_infra.models.model_runner_error_line_policy import (
+    ModelRunnerErrorLinePolicy,
+)
+from omnibase_infra.models.model_runner_image_build_policy import (
+    ModelRunnerImageBuildPolicy,
+)
 from omnibase_infra.models.model_runner_image_roll_request import (
     ModelRunnerImageRollRequest,
 )
@@ -310,7 +316,7 @@ class HandlerRunnerImageRoll:
             stderr=asyncio.subprocess.PIPE,
         )
         try:
-            stdout, _ = await asyncio.wait_for(
+            stdout, stderr = await asyncio.wait_for(
                 process.communicate(stdin), timeout=timeout
             )
         except (TimeoutError, asyncio.CancelledError):
@@ -318,7 +324,10 @@ class HandlerRunnerImageRoll:
                 process.kill()
             await process.wait()
             raise
-        return cast("int", process.returncode), stdout.decode(errors="replace").strip()
+        code = cast("int", process.returncode)
+        # OMN-26105: a failed gh call hands back why; its stdout is no result.
+        output = stderr if code and argv[0] == "gh" else stdout
+        return code, output.decode(errors="replace").strip()
 
     async def _remote(
         self,
@@ -377,7 +386,8 @@ class HandlerRunnerImageRoll:
             )
             if rc:
                 raise RunnerRollError(
-                    f"Could not read the organization runner registry (gh exit {rc})."
+                    "Could not read the organization runner registry "
+                    f"(gh exit {rc}): {ModelRunnerErrorLinePolicy().first_line(response)}"
                 )
         try:
             rows = [
@@ -565,6 +575,8 @@ class HandlerRunnerImageRoll:
         if installed is not None:
             return installed
         if not request.skip_build:
+            await self._require_build_disk(request)
+            policy = ModelRunnerImageBuildPolicy
             stage_root = f"{_DOCKER_RELATIVE}/.image-roll-{request.prefix}.lock"
             rc, name = await self._remote(
                 request.host, f'cd "$HOME/{stage_root}" && mktemp -d build.XXXXXXXX'
@@ -582,7 +594,8 @@ class HandlerRunnerImageRoll:
                     request.host,
                     f'cd "$HOME/{stage}" && '
                     f'for f in {inputs}; do test -f "$f" || {{ echo "staged input missing: $f"; exit 66; }}; done && '
-                    f"{{ bash scripts/ci/build_runner_image.sh --tag {image_tag} 2>&1 | tail -n 8; "
+                    f"{policy.priority_prefix}"
+                    f"{{ $low bash scripts/ci/build_runner_image.sh --tag {image_tag} 2>&1 | tail -n 8; "
                     f"exit ${{PIPESTATUS[0]}}; }}",
                     timeout=_BUILD_LIMIT_SECONDS,
                 )
@@ -605,6 +618,29 @@ class HandlerRunnerImageRoll:
                 "Host image could not be verified against the declared image lock."
             )
         return image
+
+    async def _require_build_disk(self, request: ModelRunnerImageRollRequest) -> None:
+        """OMN-26105: no image build on a host under the declared free-space floor, or whose free space is unread."""
+        policy = ModelRunnerImageBuildPolicy.from_repo(request.repo_root)
+        rc, output = await self._remote(request.host, policy.free_space_command)
+        reason = policy.refusal("" if rc else output)
+        if reason:
+            raise RunnerRollError(
+                f"Runner image not built on {request.host}: {reason}."
+            )
+
+    async def _image_differs(
+        self, request: ModelRunnerImageRollRequest, name: str, image_id: str
+    ) -> bool:
+        """OMN-26105: the running runner's image does not carry the lock's version and identity."""
+        fmt = '{{index .Config.Labels "org.omninode.runner.image.version"}} {{index .Config.Labels "org.omninode.runner.image.identity"}}'
+        rc, output = await self._remote(
+            request.host,
+            f"docker image inspect --format {shlex.quote(fmt)} {shlex.quote(image_id)}",
+        )
+        if rc:
+            raise RunnerRollError(f"{name}: could not read the running image.")
+        return output.split() != list(self._image_lock(request.repo_root))
 
     async def _verified_image_id(
         self, request: ModelRunnerImageRollRequest, image_tag: str
@@ -709,7 +745,7 @@ class HandlerRunnerImageRoll:
         targets: tuple[str, ...],
         token_vars: tuple[str, ...],
     ) -> ModelRunnerImageRollResult:
-        """OMN-26105: read each runner of the pool against the synced Compose; recreate nothing, read no registry.
+        """OMN-26105: read each runner of the pool against the synced Compose and image lock; recreate nothing, read no registry.
 
         Host drift counts running containers per pool, so a runner created before a Compose change reads healthy. The
         reading syncs only the declared Compose file and hooks (what every roll syncs first, nothing in a dry run) so it
@@ -738,6 +774,8 @@ class HandlerRunnerImageRoll:
                 labels = await self._config_drift(
                     request, name, container[0], token_vars
                 )
+                if await self._image_differs(request, name, container[1]):
+                    labels = ("image", *labels)
             except RunnerRollError as exc:
                 return ModelRunnerImageRollResult(
                     success=False,
@@ -763,8 +801,8 @@ class HandlerRunnerImageRoll:
 
         The entrypoint restores ``.runner`` and ``.credentials`` from ``<creds volume>/<sha256 of labels:org>`` and needs
         no registration token when that entry exists. Read-only on the host: the key comes from the rendered Compose
-        service, the volume from the existing container's creds mount, and the entry is tested through the container's
-        own image. Anything but a positive read refuses, naming ``--token-file``.
+        service, the volume from the existing container's creds mount, and the entry is tested inside the runner while
+        it runs, else through the container's own image. Anything but a positive read refuses, naming ``--token-file``.
         """
         exports = " ".join(f"{var}=onex-drift-probe" for var in token_vars)
         missing: list[str] = []
@@ -777,13 +815,17 @@ class HandlerRunnerImageRoll:
                 f"identity=$({self._compose_env(request)}{exports} {self._compose(request)} config --format json | "
                 f"jq -r --arg n {shlex.quote(service)} '.services[$n].environment | .RUNNER_LABELS + \":\" + .GITHUB_ORG_URL')\n"
                 'key=$(printf %s "$identity" | sha256sum | cut -d" " -f1)\n'
-                f'volume=$(docker inspect --type container --format \'{{{{range .Mounts}}}}{{{{if eq .Type "volume"}}}}'
+                f'mount=$(docker inspect --type container --format \'{{{{range .Mounts}}}}{{{{if eq .Type "volume"}}}}'
                 f"{{{{.Name}}}} {{{{.Destination}}}}{{{{println}}}}{{{{end}}}}{{{{end}}}}' {shlex.quote(name)} | "
-                "awk '$2 ~ /\\/\\.runner-creds$/ {print $1}')\n"
+                "awk '$2 ~ /\\/\\.runner-creds$/ {print $1, $2}')\n"
                 f"image=$(docker inspect --type container --format '{{{{.Image}}}}' {shlex.quote(name)})\n"
-                'test -n "$volume"\ntest -n "$key"\n'
-                'docker run --rm --entrypoint test -v "$volume":/data:ro "$image" -d "/data/$key"\n'
+                f"state=$(docker inspect --type container --format '{{{{.State.Status}}}}' {shlex.quote(name)})\n"
+                'test -n "$mount"\ntest -n "$key"\n'
+                # OMN-28167: a new container waits for the system disk, more than 180 s on a host where it was stalled.
+                f'if [ "$state" = running ]; then docker exec {shlex.quote(name)} test -d "${{mount#* }}/$key"\n'
+                'else docker run --rm --entrypoint test -v "${mount%% *}":/data:ro "$image" -d "/data/$key"; fi\n'
                 "echo cached",
+                timeout=_STAGE_LIMIT_SECONDS,
             )
             if rc or output.strip() != "cached":
                 missing.append(name)

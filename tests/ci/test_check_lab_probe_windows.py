@@ -31,7 +31,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 WINDOW_FILE = REPO_ROOT / "config" / "lab_probe_windows.yaml"
 PLACEMENT_POLICY = REPO_ROOT / "config" / "runner_routing_policy.yaml"
 
-# The ten probes the lab release-sync plan's section 4 E names (T0.3 AC1).
+# The scheduled probes the lab release-sync plan's section 4 E names (T0.3 AC1).
 PLAN_SECTION_4E: dict[str, tuple[str, str]] = {
     "C15": ("omnibase_infra", ".github/workflows/chain-canary.yml"),
     "C16": (
@@ -47,7 +47,7 @@ PLAN_SECTION_4E: dict[str, tuple[str, str]] = {
     "C14": ("omninode_infra", ".github/workflows/c14-customer-local-routing.yml"),
     "C29": ("omninode_infra", ".github/workflows/c29-customer-byo-key-delegation.yml"),
     "C17": ("omninode_infra", ".github/workflows/m4-c17-customer-surface-verdict.yml"),
-    "D11": ("omnimarket", ".github/workflows/delegation-regression-nightly.yml"),
+    # D11 is not listed: omnimarket#8503 (OMN-22949) removed its schedule, as a public repository runs no scheduled job on lab runners.
     "release-train": ("omnibase_infra", ".github/workflows/release-train-nightly.yml"),
 }
 
@@ -137,6 +137,27 @@ NOT_A_PROBE = textwrap.dedent(
         timeout-minutes: 5
         steps:
           - run: echo audit
+    """
+)
+
+# The trigger, run name and job heads of omnimarket's delegation regression
+# workflow as its dev branch has them: omnimarket#8503 took the schedule out.
+UNSCHEDULED_DELEGATION_REGRESSION = textwrap.dedent(
+    """\
+    name: Delegation Regression (nightly)
+    run-name: Delegation Regression (nightly) lane=dev
+    on:
+      workflow_dispatch:
+    jobs:
+      runner-available:
+        name: An online arch-amd64 runner exists
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+      golden-tasks:
+        name: Layer-2 golden tasks (live)
+        needs: runner-available
+        runs-on: [self-hosted, omnibase-ci, arch-amd64]
+        timeout-minutes: 70
     """
 )
 
@@ -539,3 +560,18 @@ def test_committed_file_agrees_with_this_repos_workflows() -> None:
     assert windows
     placements = plw.load_placements(PLACEMENT_POLICY)
     assert plw.check(windows, {"omnibase_infra": REPO_ROOT}, placements) == []
+
+
+@pytest.mark.unit
+def test_unscheduled_delegation_regression_workflow_is_not_refused(
+    tmp_path: Path,
+) -> None:
+    """The committed list, checked against the workflow that has no schedule."""
+    market = tmp_path / "omnimarket"
+    _write(
+        market / ".github/workflows/delegation-regression-nightly.yml",
+        UNSCHEDULED_DELEGATION_REGRESSION,
+    )
+    windows = [w for w in plw.load_windows(WINDOW_FILE) if w.repo == "omnimarket"]
+    errors = plw.check(windows, {"omnimarket": market})
+    assert not [e for e in errors if "delegation-regression-nightly.yml" in e]

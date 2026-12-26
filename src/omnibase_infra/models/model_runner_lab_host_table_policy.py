@@ -11,6 +11,9 @@ from collections.abc import Awaitable, Callable, Mapping
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from omnibase_infra.models.model_runner_fleet_store_settings import (
+    ModelRunnerFleetStoreSettings,
+)
 from omnibase_infra.models.model_runner_lab_host_table_result import (
     ModelRunnerLabHostTableResult,
 )
@@ -66,9 +69,15 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
     mq_group_setting: str = "MQ_RUNNER_GROUP"
     #: The fleet's local LLM signing key; read in a call of its own, only by a compose that names it.
     signing_key_setting: str = "LOCAL_LLM_SHARED_SECRET"
+    #: OMN-26893: the job-start hook's uv cache limit; read in a call of its own, only by a compose that names it.
+    uv_cache_limit_setting: str = "RUNNER_UV_CACHE_MAX_MB"
     #: OMN-19998: the two names an installer's own environment may supply when the store cannot be read. Neither is a
     #: secret, which matters because the remote command string is an ssh argv; the signing key is never in this list.
     forwarded_setting_names: tuple[str, ...] = ("MQ_RUNNER_GROUP", "GITHUB_ORG_URL")
+    #: OMN-24239: the main fleet file's own names and the host's store key prefix for them.
+    fleet: ModelRunnerFleetStoreSettings = Field(
+        default_factory=ModelRunnerFleetStoreSettings
+    )
     store_reader_home_relative: str = ".omnibase/runners/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py"
     store_folder: str = "/shared/env"
     store_timeout_seconds: int = Field(default=10, gt=0)
@@ -115,6 +124,7 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
         served = self.store_setting_names + (
             self.mq_group_setting,
             self.signing_key_setting,
+            *dict(self.fleet.setting_keys),
         )
         held: set[str] = set()
         for raw in content.split("\n"):
@@ -167,11 +177,16 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
             compose_text, self.store_read_fragment
         )
         names = ((self.signing_key_setting,) if signing_key else ()) + (
+            self.uv_cache_limit_setting,
             self.mq_group_setting,
         )
         for name in names:
             if name in compose_text:
                 prefix += self.store_read_fragment((name,))
+        # OMN-24239: the main fleet file's own names and the second host's verify identity, read when one of their
+        # Compose commands runs.
+        if self.fleet.applies_to(compose_text):
+            prefix += self.fleet_read_fragment()
         # OMN-27700: a pool that mounts only the store reader and identity copy (no lab host table) still needs the
         # exports, or Compose refuses the unset name at the TMPDIR discovery render before any runner is created.
         if any(
@@ -180,6 +195,16 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
         ):
             prefix += self.compose_env_prefix()
         return prefix
+
+    def fleet_read_fragment(self) -> str:
+        """:meth:`ModelRunnerFleetStoreSettings.read_fragment` with this policy's reader, bootstrap and env file."""
+        return self.fleet.read_fragment(
+            reader=self.home_path(self.store_reader_home_relative),
+            bootstrap=self.home_path(self.bootstrap_home_relative),
+            folder=self.store_folder,
+            timeout_seconds=self.store_timeout_seconds,
+            env_file=self.home_path(self.env_file_home_relative),
+        )
 
     def store_read_fragment(self, names: tuple[str, ...] | None = None) -> str:
         """The remote shell fragment that exports ``names`` (default :attr:`store_setting_names`) from the settings store.
@@ -207,9 +232,14 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
             return "printf 'STORE-OK\\n'; "
         reader = f'"$HOME"/{self.store_reader_home_relative}'
         bootstrap = f'"$HOME"/{self.bootstrap_home_relative}'
-        joined = " ".join(names)
+        joined = self.fleet.requests(names)
+        prefix = (
+            self.fleet.host_prefix_script(bootstrap)
+            if set(names) & set(dict(self.fleet.setting_keys))
+            else ""
+        )
         return (
-            f"r={reader}; b={bootstrap}; "
+            f"{prefix}r={reader}; b={bootstrap}; "
             f'if [ -f "$r" ] && python3 "$r" --folder {self.store_folder} '
             f'--timeout-seconds {self.store_timeout_seconds} "$b" {joined} >/dev/null; '
             f"then printf 'STORE-OK\\n'; else printf 'STORE-NO\\n'; fi; "
@@ -261,14 +291,14 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
         try:
             answer = (await run(host, self.copy_script(projection), timeout)).strip()
         except (OSError, TimeoutError):
-            return self._refusal(f"COPY host={host}: cannot copy the projection.")
+            return _refusal(f"COPY host={host}: cannot copy the projection.")
         kind, _, path = answer.partition(":")
         if kind == "MISSING" and path:
-            return self._refusal(
+            return _refusal(
                 f"PROJECTION host={host} path={path}: the overlay projection is missing or empty."
             )
         if kind != "COPIED" or not path.startswith("/"):
-            return self._refusal(f"COPY host={host}: unreadable copy answer.")
+            return _refusal(f"COPY host={host}: unreadable copy answer.")
         try:
             actual = await run(
                 host, f"LC_ALL=C stat -c '%F:%u:%a' -- {shlex.quote(path)}", timeout
@@ -276,17 +306,15 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
         except (OSError, TimeoutError):
             actual = ""
         if actual.strip() != f"regular file:{uid}:{self.copy_mode}":
-            return self._refusal(
+            return _refusal(
                 f"VERIFY host={host} path={path}: owner or mode readback failed."
             )
         try:
             bootstrap = (await run(host, bootstrap_copy_script(self), timeout)).strip()
         except (OSError, TimeoutError):
-            return self._refusal(
-                f"BOOTSTRAP host={host}: cannot copy the store identity."
-            )
+            return _refusal(f"BOOTSTRAP host={host}: cannot copy the store identity.")
         if bootstrap.partition(":")[0] not in ("COPIED", "MISSING"):
-            return self._refusal(f"BOOTSTRAP host={host}: unreadable copy answer.")
+            return _refusal(f"BOOTSTRAP host={host}: unreadable copy answer.")
         env_word = self.home_path(env_file)
         try:
             current = await run(
@@ -296,6 +324,7 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
             if updated != current:
                 await write(host, env_word, updated, timeout)
             held = self.held_names(updated)
+            removed = False
             if held is not None and current != "":
                 answered = not held
                 if not answered:
@@ -307,13 +336,14 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
                     answered = lines[-1:] == ["STORE-OK"]
                 if answered:
                     await run(host, f"rm -f -- {env_word}", timeout)
+                    removed = True
                     _LOG.info(
                         "RUNNER-ENV-FILE-REMOVED host=%s path=%s names=%s",
                         host,
                         env_file,
                         held,
                     )
-            elif held is None:
+            if not removed:
                 stripped = without_signing_key(self, updated)
                 if stripped != updated:
                     lines = (
@@ -336,9 +366,7 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
                             self.signing_key_setting,
                         )
         except (OSError, TimeoutError, ValueError):
-            return self._refusal(
-                f"ENV host={host} path={env_file}: cannot update the key."
-            )
+            return _refusal(f"ENV host={host} path={env_file}: cannot update the key.")
         _LOG.info(
             "RUNNER-LAB-HOST-TABLE-READY host=%s path=%s uid=%s mode=%s",
             host,
@@ -348,11 +376,11 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
         )
         return ModelRunnerLabHostTableResult(success=True, path=path)
 
-    @staticmethod
-    def _refusal(detail: str) -> ModelRunnerLabHostTableResult:
-        return ModelRunnerLabHostTableResult(
-            success=False, error_message=f"RUNNER-LAB-HOST-TABLE-{detail}"
-        )
+
+def _refusal(detail: str) -> ModelRunnerLabHostTableResult:
+    return ModelRunnerLabHostTableResult(
+        success=False, error_message=f"RUNNER-LAB-HOST-TABLE-{detail}"
+    )
 
 
 def without_signing_key(policy: ModelRunnerLabHostTablePolicy, content: str) -> str:

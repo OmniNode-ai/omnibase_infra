@@ -1,3 +1,104 @@
+## v0.38.112 (2026-12-26)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.112 by the scheduled release train.
+- 26 release-relevant commit(s) merged since v0.38.111.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.111
+- fix: a refused runner registry read says why, with token values stripped (#7001)
+- fix: a group records where it starts, nightly tests match the code, failed alerts turn red (#6997)
+- : read the main runner fleet file's settings from the settings store (#6891)
+- fix: the kernel hands its container to the C28 handler (#6990)
+- fix: the drift pass rebuilds and rolls runners after an image lock bump (#6989)
+- fix: a member with no database URL no longer reports the db handler as failed (#6988)
+- chore: vendor the applied-records columns of the cost and skill totals tables (#6970)
+- feat: a delegate run a program starts goes on when that program's shell stops it (#6986)
+- fix: entry point discovery obeys the node selection for the delegation plugin (#6982)
+- chore: vendor the nullable delegation gate flag migration (#6985)
+- fix: eight busy CI runners work on their machine's second disk (#6984)
+- fix: a dev recreate gives the runtime the stored drain bound before compose kills it (#6960)
+- fix: move the omnimarket pin to d94371ecb611 and drop the unscheduled probe window with it (#6979)
+- fix: start the drain-gate lag clients the runtime builds (#6916)
+- feat: follow the contract's second-run answer on subcontract subscriptions (#6980)
+- test: each node-exclusion profile names a lane a runtime declares (#6967)
+- : dev boot guard waits for the ledger reader before proof and never recreates a living runtime (#6673)
+- fix: the migrate image carries the forward runner (#6978)
+- fix: a delegation cut by a runtime restart gets one typed terminal (#6950)
+- feat: the settings store can set a node's consume_concurrency (#6941)
+- fix: find a consumer whose group name was cut per topic (#6976)
+- feat: bound a caller lane's delegate runs in flight and add --detach and --read-run (#6974)
+- fix: src is no longer marked as a package of its own (#6973)
+- feat: vendor the savings free-model-zero migration 104 (#6964)
+- fix: scope_check.sh holds no default manifest path (#6901)
+- chore(ci): bump omnibase_core dev tag pin to 7225d4e68f40 [bot] [] (#6968)
+
+## v0.38.111 (2026-12-25)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.111 by the scheduled release train.
+- 22 release-relevant commit(s) merged since v0.38.110.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.110
+- fix: run a failed record again only when its contract says it is safe (#6948)
+- fix: the consumer health triage sends no restart command that nothing reads (#6919)
+- fix: a runtime beside the one it replaces reads ready as a standby (#6957)
+- chore: vendor the criterion readings table migration (#6955)
+- feat: the host store reader reserves a cluster agent's memory from its record (#6956)
+- fix: a stop waits for runs in flight up to the stored drain bound (#6952)
+- fix: read prune and branch-delete ledger rows from the work-ledger reader (#6949)
+- fix: name the source record in the projection dead-letter envelope (#6951)
+- fix: the host store reader replaces itself with the command it starts (#6947)
+- chore: vendor the exemplar registry table migrations (#6946)
+- : keep the runner's own uv cache under a declared size limit (#6942)
+- fix: vendor the usage writer's grants apart from the fenced 0001 (#6934)
+- fix: judge a proof host by the caller's pressure bars, not one task per core (#6935)
+- fix: a delivery cut by a pod stop is delivered again instead of lost (#6923)
+- : Require claim evidence for queued_not_started (#6937)
+- fix: the host store reader starts a joined cluster agent when the store is down (#6936)
+- chore: vendor the per-criterion verdict table migration (#6933)
+- fix: refuse synthetic traffic with no source surface before host preflight (#6931)
+- fix: stop the gateway canary probe creating a consumer group on every run (#6930)
+- chore: vendor the one-row-per-agent-message migration (#6922)
+- fix: the member command key is read in one place (#6920)
+- fix: release notes omit lab host names from public release subjects (#6921)
+
+## v0.38.110 (2026-12-23)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.110 by the scheduled release train.
+- 26 release-relevant commit(s) merged since v0.38.108.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.108
+- feat: write one INFO line per dispatched command (#6882)
+- fix: the deployment database selection applies to the application database only (#6870)
+- feat: onex skill context_pack dispatches to the deployed lane (#6876)
+- fix: drain a runner before it is stopped, and let the roll wait for the gap between two jobs (#6875)
+- : the slot teardown finds shared servers by the name a slot uses, and a stuck release raises one alarm (#6868)
+- : a member without the lazy-start ingress wires what it owns at boot (#6871)
+- feat: a runner host declares its volumes, and a wrong one is refused (#6869)
+- : the --ephemeral stand-up counts a runner that registered and exited 0 as success (#6864)
+- fix: a token-free runner roll refuses a runner GitHub no longer lists (#6865)
+- : the runner installer removes the signing key from a kept docker/.env (#6853)
+- fix: a deployment names its own application database for the projection identity check (#6858)
+- fix: the attach keeper parses the session_event the gateway sends (#6860)
+- fix: the three killed CI runner pools take their memory from a measured contract default (#6857)
+- : the dev candidate-image preflight parses the routes of every active runtime package (#6855)
+- : vendor the weekly quality view length guard (#6854)
+- : the C28 check reads its lane without docker and the image ships its probe (#6846)
+- : two 7 GiB lab hosts carry small merge-queue runner pools, and the installer takes the group and org URL from its environment when the store is down (#6824)
+- : a deploy lane's verify block can name Kubernetes Services in place of Docker objects (#6852)
+- : the lab proof probe prints each changed node's contract-declared lab_proof_surface, and node_board_probe_effect declares that it runs from the chain canary workflow (#6851)
+- : DRAFT, after the omnibase_core dev tag: the onex.cli.help entry values are references to the help strings (#6843)
+- : an attaching machine names the models it serves and the gateway session event carries them (#6850)
+- : the board probe node's ten consumer-flow timeout literals are contract defaults its handlers read (#6848)
+- : the C15 check passes the canary skill a writable state root and runs it off the event loop (#6845)
+- fix: a discovery skip that leaves an active topic without its consumer fails a strict boot (#6847)
+- : …-ci-runner binds RUNNER_LAB_HOST_TABLE, and pool_env_prefix exports the store for a compose that names only the reader (#6839)
+- fix: the Sibling Release Compatibility Gate check refuses pull requests whose omnibase-core pin is newer than the dev tag infra locks (#6835)
+
 ## v0.38.108 (2026-12-20)
 
 ### Release

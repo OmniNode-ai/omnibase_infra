@@ -19,6 +19,7 @@ import pytest
 import yaml
 
 from scripts.ci.ci_summary_gate import STRICT_GATE_JOBS
+from tests.ci.test_draft_runs_nothing_omn26815 import DRAFT_IF
 
 pytestmark = pytest.mark.unit
 
@@ -79,7 +80,7 @@ def test_placement_hook_block_holds_only_the_placement_hook() -> None:
 
 def test_dependency_pins_job_is_unconditional() -> None:
     job = _jobs()["dependency-pins"]
-    assert "if" not in job
+    assert job["if"] == DRAFT_IF
     assert "needs" not in job
 
 

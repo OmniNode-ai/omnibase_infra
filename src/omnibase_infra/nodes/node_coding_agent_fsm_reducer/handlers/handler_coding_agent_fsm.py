@@ -16,9 +16,9 @@ The deterministic-execution core. Pure fold: ``delta(state, event) ->
     can never cause a subprocess).
   - the correlation-trace projection (plan §5.6).
 
-The handler returns ``for_reducer`` carrying the advanced FSM state + the trace
-projection. Intents are returned by the pure ``delta`` helper for the
-orchestrator to translate into live bus commands; the reducer never publishes.
+The handler returns the advanced FSM state, which the runtime publishes on the
+contract-declared state topic. Intents are returned by the pure ``delta`` helper
+for the orchestrator to translate into live bus commands.
 """
 
 from __future__ import annotations
@@ -26,9 +26,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Mapping
 from typing import TypeVar
-from uuid import uuid4
 
-from omnibase_core.models.dispatch.model_handler_output import ModelHandlerOutput
 from omnibase_core.models.events.model_event_envelope import ModelEventEnvelope
 from omnibase_infra.enums import EnumHandlerType, EnumHandlerTypeCategory
 from omnibase_infra.models.coding_agent.enum_agent_sandbox import EnumAgentSandbox
@@ -256,7 +254,7 @@ def project(state: ModelCodingAgentFsmState) -> ModelCodingAgentTraceProjection:
 
 
 class HandlerCodingAgentFsm:
-    """Pure reducer: fold one event into the FSM state + trace projection."""
+    """Pure reducer: fold one event into the FSM state."""
 
     @property
     def handler_type(self) -> EnumHandlerType:
@@ -266,24 +264,17 @@ class HandlerCodingAgentFsm:
     def handler_category(self) -> EnumHandlerTypeCategory:
         return EnumHandlerTypeCategory.COMPUTE
 
-    async def handle(self, envelope: ModelEventEnvelope[T]) -> ModelHandlerOutput[None]:
-        """Fold the event and emit the advanced state + projection.
+    async def handle(self, envelope: ModelEventEnvelope[T]) -> ModelCodingAgentFsmState:
+        """Fold the event and return the advanced state.
 
-        The handler returns the FSM state and the correlation-trace projection as
-        reducer projections. The pure ``delta`` helper computes the next-step
-        intents for the orchestrator; the reducer itself emits no events/intents.
+        The contract declares the state as a published event, so the runtime puts
+        it on the state-updated topic. A reducer projection is not delivered for
+        this node (OMN-21052). The pure ``delta`` helper computes the next-step
+        intents for the orchestrator; the reducer itself emits no intents.
         """
         state, event = _coerce(envelope.payload)
         new_state, _intents = delta(state, event)
-        projection = project(new_state)
-        return ModelHandlerOutput.for_reducer(
-            input_envelope_id=envelope.envelope_id,
-            correlation_id=(
-                envelope.correlation_id or new_state.correlation_id or uuid4()
-            ),
-            handler_id=HANDLER_ID,
-            projections=(new_state, projection),
-        )
+        return new_state
 
 
 def _coerce(

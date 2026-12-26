@@ -1,0 +1,1 @@
+Live-contact exception: the change adds one exact migration path to the changed-SQL gate's service-database list. The gate reads git and SQL files and contacts no service (OMN-19998). Tests run the gate over a temporary git repository and assert the path is accepted and a sibling path is refused.

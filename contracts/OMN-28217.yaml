@@ -1,0 +1,31 @@
+schema_version: '1.0.0'
+ticket_id: OMN-28217
+title: "C13 labels a timeout on a model server that generated nothing as the lab model's, not the product's"
+summary: "The C13 grader's lab cause allowed only three_files and local_model to fail. A model server that times out without generating a token also fails the zero_provider token-counter control, so c13 run 51227677429 was labelled cause_class product although the server never answered. A zero_provider clause whose every reason is that control now counts toward the lab cause; any other zero_provider reason keeps the product label. This change delivers AC1 of the ticket; the PROBE_SHA bump in the c13 workflow and the scheduled reading (AC2, AC3) stay unbound."
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn28217-silent-server-lab-cause
+    statement: The C13 grader labels a local timeout on a model server whose token counter moved 0 as NOT_MEASURED with cause_class lab-model, and keeps a product FAIL when zero_provider has any other reason.
+    acceptance:
+      - id: AC28217001
+        statement: 'AC28217001: the recorded timeout session with the server counter at 0 grades NOT_MEASURED lab-model, and the same session with the outbound control missing as well grades FAIL product -- falsifier: the first test fails on dev, where the grader returns FAIL product'
+evidence_requirements:
+  - kind: tests
+    description: The C13 NOT_MEASURED grading tests, including the silent-server timeout and the silent server beside a second zero_provider defect
+    command: uv run --frozen pytest tests/ci/test_c13_not_measured_omn26534.py tests/ci/test_c13_customer_local_probe_omn19179.py -q --no-cov -n 0 -p no:randomly
+delivers: [AC28217001]
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn28217-silent-server-not-measured
+    description: A timed-out local attempt on a server whose counter moved 0 grades NOT_MEASURED lab-model (fails on the base commit with FAIL product), and a silent server with the outbound control missing still grades FAIL product.
+    source: manual
+    binds_ac: [AC28217001]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_c13_not_measured_omn26534.py -q --no-cov -n 0 -p no:randomly
+        cwd: .

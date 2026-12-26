@@ -21,6 +21,8 @@ from typing import Any
 import pytest
 import yaml
 
+from tests.ci.test_draft_runs_nothing_omn26815 import DRAFT_IF
+
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -116,11 +118,20 @@ def test_job_keeps_context_triggers_routing_and_fail_closed_execution() -> None:
     assert job["runs-on"] == RUNS_ON
     assert job["timeout-minutes"] == 10
     assert job["permissions"] == {"contents": "read"}
-    assert "if" not in job
+    assert job["if"] == DRAFT_IF
     assert "needs" not in job
     assert "continue-on-error" not in job
     assert _workflow()[True] == {
-        "pull_request": {"types": ["opened", "edited", "synchronize", "reopened"]}
+        "pull_request": {
+            "types": [
+                "opened",
+                "edited",
+                "synchronize",
+                "reopened",
+                "ready_for_review",
+                "converted_to_draft",
+            ]
+        }
     }
     for step in job["steps"]:
         assert "continue-on-error" not in step
@@ -154,7 +165,7 @@ def test_manifest_row_names_the_local_producer() -> None:
     assert row["producer_kind"] == "local"
     assert row["workflow"] == "pr-title-check.yml"
     assert row["job_path"] == ["pr-title"]
-    assert row["skip_semantics"] == "never"
+    assert row["skip_semantics"] == "neutral_ok"  # the draft skip only (OMN-26815)
     assert "cross_repo_ref" not in row
     assert "onex_change_control" not in row["rationale"]
 

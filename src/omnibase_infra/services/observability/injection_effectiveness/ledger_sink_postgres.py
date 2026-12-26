@@ -10,7 +10,7 @@ Each session gets a single ledger entry summarising the injection outcome.
 
 Design Decisions:
     - Pool injection: asyncpg.Pool is injected, not created/managed
-    - Idempotent writes: Uses ON CONFLICT (topic, partition, kafka_offset) DO NOTHING
+    - Idempotent writes: Duplicate means same position and same bytes (ON CONFLICT DO NOTHING)
     - Event value: JSON-serialized injection effectiveness summary
     - Circuit breaker: MixinAsyncCircuitBreaker for resilience
 
@@ -135,7 +135,7 @@ class LedgerSinkInjectionEffectivenessPostgres(MixinAsyncCircuitBreaker):
         """Append an injection effectiveness event to the event ledger.
 
         Uses INSERT ... ON CONFLICT DO NOTHING with the
-        (topic, partition, kafka_offset) unique constraint for idempotency.
+        unique index on position and record bytes for idempotency.
 
         Args:
             session_id: Session identifier (used as event_key).
@@ -199,7 +199,7 @@ class LedgerSinkInjectionEffectivenessPostgres(MixinAsyncCircuitBreaker):
                 event_timestamp, ledger_written_at
             )
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
-            ON CONFLICT (topic, partition, kafka_offset) DO NOTHING
+            ON CONFLICT DO NOTHING
             RETURNING ledger_entry_id
         """
 
@@ -354,7 +354,7 @@ class LedgerSinkInjectionEffectivenessPostgres(MixinAsyncCircuitBreaker):
                 event_timestamp, ledger_written_at
             )
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
-            ON CONFLICT (topic, partition, kafka_offset) DO NOTHING
+            ON CONFLICT DO NOTHING
         """
 
         now = datetime.now(UTC)

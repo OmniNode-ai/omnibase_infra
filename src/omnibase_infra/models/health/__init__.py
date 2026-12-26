@@ -23,9 +23,6 @@ from omnibase_infra.models.health.enum_runtime_error_severity import (
 from omnibase_infra.models.health.model_consumer_health_event import (
     ModelConsumerHealthEvent,
 )
-from omnibase_infra.models.health.model_consumer_restart_command import (
-    ModelConsumerRestartCommand,
-)
 from omnibase_infra.models.health.model_health_check_result import (
     ModelHealthCheckResult,
 )
@@ -59,7 +56,6 @@ __all__ = [
     "EnumRuntimeErrorCategory",
     "EnumRuntimeErrorSeverity",
     "ModelConsumerHealthEvent",
-    "ModelConsumerRestartCommand",
     "ModelHealthCheckResult",
     "ModelLlmEndpointHealthConfig",
     "ModelLlmEndpointHealthEvent",

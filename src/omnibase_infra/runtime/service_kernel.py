@@ -66,6 +66,7 @@ Note:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import inspect
 import logging
 import math
@@ -2971,12 +2972,6 @@ async def bootstrap() -> int:
                     correlation_id,
                     exc_info=True,
                 )
-        else:
-            logger.info(
-                "PluginDelegation skipped by active runtime package filter "
-                "(correlation_id=%s)",
-                correlation_id,
-            )
 
         # Try to register PluginLlm (OMN-6600: LLM domain plugin).
         try:
@@ -4551,6 +4546,7 @@ async def bootstrap() -> int:
             # Without this the gate waits forever on a contract the interleave
             # filtered out, and /ready is 503 for the life of the process.
             _attach_exclusions: list[ModelContractAttachExclusion] = []
+            _seen = health_server.attach_reading.recording(_contract_attach_gate.record)
             # OMN-18087: the runtime config contract declares which contracts
             # join at boot. ``in_use`` joins only the contracts whose topics
             # hold a record on the broker and starts each of the rest on its
@@ -4714,12 +4710,8 @@ async def bootstrap() -> int:
                             # readiness gate so a contract that converges late
                             # flips /ready to 200 without a pod restart, and one
                             # that regresses flips it back.
-                            on_attempt=lambda _subscribed, results: (
-                                _contract_attach_gate.record(results)
-                            ),
+                            on_attempt=lambda _subscribed, results: _seen(results),
                         )
-                    except asyncio.CancelledError:
-                        raise
                     except Exception:  # noqa: BLE001 — boundary: background reconciliation must never crash boot
                         logger.warning(
                             "Unattached-contract reconciliation loop raised, "
@@ -4942,8 +4934,6 @@ async def bootstrap() -> int:
                                     metrics=metrics,
                                     correlation_id=_cid,
                                 )
-                            except asyncio.CancelledError:
-                                raise
                             except Exception:  # noqa: BLE001
                                 logger.warning(
                                     "Wiring health snapshot emission failed",
@@ -5318,6 +5308,10 @@ async def bootstrap() -> int:
                 )
             runtime_health_monitor = None
 
+        # OMN-27109: runs in flight finish first, up to the bus's stored bound.
+        if isinstance(event_bus, EventBusKafka):
+            await event_bus.drain_for_stop()
+
         # Stop runtime FIRST so introspection tasks flush their final events
         # while the event bus is still active. Moving this before consumer
         # unsubscribe fixes the ~29 introspection errors per shutdown cycle
@@ -5415,10 +5409,8 @@ async def bootstrap() -> int:
         # Stop WiringHealthChecker periodic emission (OMN-6133)
         if wiring_health_task is not None:
             wiring_health_task.cancel()
-            try:
+            with contextlib.suppress(asyncio.CancelledError):
                 await wiring_health_task
-            except asyncio.CancelledError:
-                pass
             logger.debug(
                 "WiringHealthChecker periodic emission stopped (correlation_id=%s)",
                 correlation_id,
@@ -5428,10 +5420,8 @@ async def bootstrap() -> int:
         # Stop NOT_READY contract reconciliation loop (OMN-15215)
         if not_ready_reconciliation_task is not None:
             not_ready_reconciliation_task.cancel()
-            try:
+            with contextlib.suppress(asyncio.CancelledError):
                 await not_ready_reconciliation_task
-            except asyncio.CancelledError:
-                pass
             logger.debug(
                 "Unattached-contract reconciliation loop stopped (correlation_id=%s)",
                 correlation_id,
@@ -5441,10 +5431,8 @@ async def bootstrap() -> int:
         # Stop baselines batch compute loop and close its pool
         if baselines_task is not None:
             baselines_task.cancel()
-            try:
+            with contextlib.suppress(asyncio.CancelledError):
                 await baselines_task
-            except asyncio.CancelledError:
-                pass
             logger.debug(
                 "Baselines batch compute loop stopped (correlation_id=%s)",
                 correlation_id,
@@ -5460,10 +5448,8 @@ async def bootstrap() -> int:
         # Stop savings correlation loop and close its pool
         if savings_correlation_task is not None:
             savings_correlation_task.cancel()
-            try:
+            with contextlib.suppress(asyncio.CancelledError):
                 await savings_correlation_task
-            except asyncio.CancelledError:
-                pass
             logger.debug(
                 "Savings correlation loop stopped (correlation_id=%s)",
                 correlation_id,

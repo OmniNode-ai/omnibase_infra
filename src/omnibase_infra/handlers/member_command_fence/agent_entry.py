@@ -18,6 +18,7 @@ from types import ModuleType
 
 _PACKAGE_ROOT = Path(__file__).resolve().parents[2]
 _MODULES = (
+    "models/model_member_key.py",
     "models/model_member_command_fence_request.py",
     "models/model_member_command_fence_decision.py",
     "handlers/member_command_fence/handler_member_command_fence.py",

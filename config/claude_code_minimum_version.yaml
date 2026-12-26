@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+# OMN-28145: the lowest Claude Code client the runtime image may pin
+# (docker/Dockerfile.runtime). Keep it at the version declared for the lab hosts.
+# A new release: raise it here and move the image pins in the same change;
+# tests/scripts/test_check_dockerfile_pins.py fails while a pin is lower.
+minimum_version: "2.1.354"

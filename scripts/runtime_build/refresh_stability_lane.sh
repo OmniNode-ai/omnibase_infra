@@ -508,7 +508,7 @@ git_clone() {
 PIN_ENTRIES="$(sed -nE 's/^  (omnibase_infra|omnibase_core|omnimarket): *([^ #]+).*/\1=\2/p' "${PIN_FILE:-/dev/null}")"
 for repo in omnibase_infra omnibase_core omnimarket; do
     tag="$(printf '%s\n%s\n' "${PIN_ENTRIES}" "${REF:+omnibase_infra=${REF}}" | sed -n "s/^${repo}=//p" | tail -n 1)"
-    if [[ ! "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || ! git_clone "${OMNI_HOME}/${repo}" rev-parse -q --verify "refs/tags/${tag}^{commit}" >/dev/null; then err "release-tag-only: ${repo} ref '${tag:-<none>}' is not a v<major>.<minor>.<patch> release tag of ${OMNI_HOME}/${repo}; a dev tag, bare sha, branch or dev omnimarket ref is refused. Nothing was read from the lane, tagged, checked out, built or restarted (OMN-21611)."; exit 64; fi
+    if [[ ! "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || ! git_clone "${OMNI_HOME}/${repo}" rev-parse -q --verify "refs/tags/${tag}^{commit}" >/dev/null; then err "release-tag-only: ${repo} ref '${tag:-<none>}' is not a v<major>.<minor>.<patch> release tag of ${OMNI_HOME}/${repo}; a dev tag, bare sha, branch or dev omnimarket ref is refused. Nothing was read from the lane, tagged, checked out, built or restarted (OMN-21611). The pin file is config/lab/lane-overlays/${LANE}.release-pin.yaml under ONEX_WORKSPACE_CONFIG_ROOT, or pass --pin-file (OMN-20932)."; exit 64; fi
     # omnibase_infra comes first, so the sibling list starts empty, never inherited.
     if [[ "${repo}" == "omnibase_infra" ]]; then REF="${tag}"; DEPLOY_SIBLING_REFS=""; else DEPLOY_SIBLING_REFS+="${DEPLOY_SIBLING_REFS:+ }${repo}=${tag}"; fi
 done

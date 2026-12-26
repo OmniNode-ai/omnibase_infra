@@ -4,13 +4,14 @@
 """How a delegation that ended with no terminal is classed, and what it knew (OMN-22211).
 
 A wait that ends while the command is still queued behind the delegate-skill
-consumer is not a lost command and not a slow run: the consumer had not reached
+consumer is not a lost command and not a slow run: no consumer had claimed
 it. Before this model the receipt said ``timeout`` for it, with no attempt and no
 rung, and the queue depth that told the two apart sat in a block a caller had to
 know to open. ``queued_not_started`` is the class when the broker showed records
-ahead of the command; a depth of zero (the caller's own record alone) and a depth
-that could not be observed stay ``timeout``, because neither is evidence the
-command was still queued.
+ahead of the command AND there is evidence no consumer claimed it. Records ahead
+and uncommitted is not that evidence: a claimed command can read the same way. A
+claim that was read, or was not read at all, stays ``timeout``, as do a depth of
+zero (the caller's own record alone) and a depth that could not be observed.
 
 Route attribution is untouched: a run with no terminal still names no rung.
 """
@@ -22,6 +23,7 @@ from collections.abc import Callable
 from pydantic import BaseModel, ConfigDict, Field
 
 from omnibase_infra.cli.model_delegate_queue_depth import ModelDelegateQueueDepth
+from omnibase_infra.enums.enum_delegate_claim_state import EnumDelegateClaimState
 from omnibase_infra.enums.enum_delegate_incomplete_class import (
     EnumDelegateIncompleteClass,
 )
@@ -75,13 +77,26 @@ class ModelDelegateIncompleteTerminal(BaseModel):
                 terminal_class=EnumDelegateIncompleteClass.TIMEOUT,
                 failure_reason=_refusal_text(error),
             )
+        if queue_depth.claim_state is not EnumDelegateClaimState.NOT_CLAIMED:
+            return cls(
+                terminal_class=EnumDelegateIncompleteClass.TIMEOUT,
+                failure_reason=(
+                    f"{_refusal_text(error)}; {queue_depth.describe()}, which is "
+                    "not evidence that no consumer claimed the command"
+                ),
+            )
         return cls(
             terminal_class=EnumDelegateIncompleteClass.QUEUED_NOT_STARTED,
             failure_reason=(
                 "the wait ended while the command was still queued: "
                 f"{depth} record(s) were ahead of it, uncommitted by "
                 f"{queue_depth.consumer_group} (observed backlog "
-                f"{queue_depth.backlog_records}); the consumer had not started it"
+                f"{queue_depth.backlog_records}); no consumer had claimed it"
+                + (
+                    f" ({queue_depth.claim_evidence})"
+                    if queue_depth.claim_evidence
+                    else ""
+                )
             ),
         )
 

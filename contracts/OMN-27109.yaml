@@ -1,0 +1,86 @@
+schema_version: 1.0.0
+ticket_id: OMN-27109
+title: A runtime stop waits for the runs in flight up to the bound the settings store holds
+summary: 'The stop drain was a fixed 10 s bus config default. The bus now takes the bound from the settings store record runtime_shutdown_drain, holds every record of no run in flight while it waits, keeps taking the later hops of runs in flight, and cuts what is left at the bound with the producer open. The kernel drains the bus before it stops the runtime, so the stored bound comes on top of the stop grace. A dev recreate now asks the running runtime for that bound and gives compose the bound plus the declared grace, so compose does not kill the runtime while it drains. Every other dev path that replaces a running runtime now gives it that time too: the force-recreate after a failed verify, the wedged-runtime docker restart, the boot-guard restore and a member redeploy. The Kubernetes dev roll belongs to the deploy repository and is not changed here; its delegation member declares a 330 s pod stop time, its other members declare none. AC1 is not delivered.'
+delivers: [AC2]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-shutdown-drain-stored-bound
+    statement: A runtime stop waits for runs in flight up to the stored bound.
+    acceptance:
+      - id: AC3
+        statement: a stop waits for the delegation runs in flight up to the bound the settings store holds, takes no new command meanwhile, and ends a run still running at the bound with its typed shutdown record.
+  - id: req-recreate-waits-for-drain
+    statement: A dev recreate does not cut the runtime's shutdown drain short.
+    acceptance:
+      - id: AC4
+        statement: a dev recreate waits for in-flight dispatches up to the drain bound the settings store holds before it stops the runtime.
+  - id: req-every-recreate-waits
+    statement: Every dev path that replaces a running runtime waits for its drain.
+    acceptance:
+      - id: AC2
+        statement: a recreate waits for in-flight dispatches to finish, up to a declared drain bound, before stopping the runtime.
+evidence_requirements:
+  - kind: tests
+    description: The real consume loop over a fake broker and a fake settings store.
+    command: uv run --frozen pytest tests/unit/event_bus -q -k shutdown_drain_reads_settings
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn27109-ac3-drain
+    description: The stop waits past the config bound for the stored one, holds a new command uncommitted, takes the later hop of the run in flight, and ends a run at the bound with its shutdown record.
+    source: manual
+    binds_ac: [AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/event_bus -q -k shutdown_drain_reads_settings
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn27109-deploy-source
+    description: Source readback from the repository at the evaluated commit that the kernel drains the bus before it stops the runtime.
+    source: manual
+    checks:
+      - check_type: command
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/runtime/service_kernel.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"await event_bus.drain_for_stop()\" >/dev/null'"
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn27109-ac4-recreate-stop-timeout
+    description: The real compose-up path passes compose a stop timeout of the stored bound plus the declared stop grace, keeps the declared grace with no record, and leaves other lanes unchanged.
+    source: manual
+    binds_ac: [AC4]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/deploy/test_omn27109_recreate_drains_inflight.py -q
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn27109-ac4-deploy-source
+    description: Source readback from the repository at the evaluated commit that the dev roll reads the stored drain bound before a dev recreate.
+    source: manual
+    checks:
+      - check_type: command
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/handler_recreate_stop_drain.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"read_stored_drain_seconds(lane, execution=execution)\" >/dev/null'"
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn27109-ac2-replace-paths
+    description: The verify force-recreate, the wedged restart, the boot-guard restore and the member recreate each get the stored drain bound plus the declared stop grace before the container is stopped.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/deploy/test_omn27109_recreate_drains_inflight.py -q -k dev_redeploy_drains_inflight
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn27109-ac2-deploy-source
+    description: Source readback from the repository at the evaluated commit that the boot guard asks for the drain stop time before it replaces a runtime.
+    source: manual
+    checks:
+      - check_type: command
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/handler_dev_boot_guard.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"stop = _drain_stop_seconds(command, execution=self.execution)\" >/dev/null'"
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn27109-integration-proof-recreate-stop
+    description: The recreate stop-timeout tests run through lab placement at the pushed head. It needs a lab host, so only the local Done gate runs it and it binds no acceptance criterion.
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: env PYTHONDONTWRITEBYTECODE=1 "${OMNI_HOME:?}/omnibase_infra/scripts/onex" lab-work run --window 3 --need docker --bus-lane dev --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-integration-proof-27109 --kind test -- uv run --frozen pytest tests/unit/deploy/test_omn27109_recreate_drains_inflight.py -q -n 0 --no-cov
+        cwd: .

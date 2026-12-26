@@ -26,3 +26,8 @@ COPY docker/migrations/rollback/ /migrations/rollback/
 #   psql -X -q -v ON_ERROR_STOP=1 -f /migrations/seams/cloud/apply_cloud_database.sql
 # with ONEX_CLOUD_DATABASE, ONEX_CLOUD_GATEWAY_ROLE and ONEX_CLOUD_TENANT_IDENTITY_WRITER_ROLE set.
 COPY docker/migrations/seams/ /migrations/seams/
+# OMN-28271: the runner of the lane whose ledger these files are recorded in, beside the
+# skip list it reads, so a Job can migrate that lane's database from this image alone:
+#   MIGRATIONS_DIR=<copy>/forward sh <copy>/run-forward-migrations.sh
+COPY scripts/run-forward-migrations.sh /migrations/run-forward-migrations.sh
+COPY docker/migrations/skip-manifest.yaml /migrations/skip-manifest.yaml

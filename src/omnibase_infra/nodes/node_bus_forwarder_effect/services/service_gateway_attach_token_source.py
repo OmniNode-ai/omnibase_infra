@@ -53,11 +53,25 @@ class NodeGatewayAttachTokenSource:
 
     async def __call__(self) -> str | None:
         """The attach token valid now, or ``None`` when none can be had."""
+        return await self._token(force_refresh=False)
+
+    async def mint_fresh(self) -> str | None:
+        """A newly minted attach token, or ``None`` when none can be had.
+
+        For the attach call: the gateway ends a session when the token it was
+        attached with ends, so a cached token buys only its remaining life. The
+        new token replaces the cached one.
+        """
+        return await self._token(force_refresh=True)
+
+    async def _token(self, *, force_refresh: bool) -> str | None:
         minter = await self._minter_for_current_credential()
         if minter is None:
             return None
         try:
-            minted = await minter.token_for(now=self._now())
+            minted = await minter.token_for(
+                now=self._now(), force_refresh=force_refresh
+            )
         except (ModelOnexError, httpx.HTTPError):
             return None
         return minted.access_token.get_secret_value()

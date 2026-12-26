@@ -39,6 +39,7 @@ on:
   push:
     branches: [main, dev]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [main, dev]
   workflow_dispatch:
     inputs:
@@ -59,6 +60,7 @@ jobs:
   # merge-sweep auto-rerun script can identify it unambiguously.
   # ---------------------------------------------------------------------------
   runner-disk-preflight:
+    if: ${{ !github.event.pull_request.draft }}
     name: Runner Disk Preflight
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest;
     # public fork PRs use ubuntu-latest (no secrets, disk check still runs).

@@ -33,8 +33,13 @@ name: runtime_lane_node_exclusion
 version: 1
 profiles:
   dev:
+    # A deployment file of this repository that declares this profile's lane
+    # (OMN-26460). It is not the only declarer: on 2026-12-25 running runtimes
+    # deployed from elsewhere also declared this profile's lane and applied this list.
+    declared_by:
+      - docker/docker-compose.dev-lane.yml
     excluded_contracts:
-      - baseline_capture
+      - baseline_probe_capture
       - canary_score_reducer
       - capture_silence_watch_effect
       - close_out

@@ -1,0 +1,46 @@
+# SPDX-FileCopyrightText: 2026 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: 1.0.0
+ticket_id: OMN-28271
+title: The forward-migration runner carries the per-criterion verdict table
+summary: "The verdict projection stores one row per criterion per verification run. The runner reads only this repository's vendored tree, so the migration is vendored here byte-identical, declared in the application migration manifest and class file, and granted to the runtime account in every topology profile. The ticket's criteria are delivered in other repositories."
+delivers: [AC1]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn28271-criterion-rows
+    statement: A verification run stores one row per criterion.
+    acceptance:
+      - id: AC1
+        statement: "AC1: a verification run stores one row per criterion of the ticket, with the ticket, criterion label, verdict, the check that gave it, the run id, the contract revision and the completion time; a criterion no check answers is stored as unproven and never left out -- falsifier: uv run pytest tests/nodes/node_projection_dod_verdict -k criterion_rows -v in omnimarket"
+evidence_requirements: []
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn28271-vendored-criterion-table
+    description: "AC1: the table the rows are stored in is vendored, declared with its digest, and writable by the runtime account in every profile."
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/topology/test_omn28271_criterion_verdicts_vendor.py -q
+        cwd: .
+  - id: dod-omn28271-migrate-image-runner
+    description: "AC1: the migrate image at this head carries the forward runner, so the table reaches a database whose applied set is in the runner's ledgers."
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/docker/test_migrate_image_carries_runner_omn28271.py -q
+        cwd: .
+  - id: dod-omn28271-migrate-image-hosted-probe
+    description: "Deploy scope: the image recipe GitHub serves at the checked-out revision carries the forward runner. The lab update is read by hand after the change is taken."
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/docker/Dockerfile.migrate?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"/migrations/run-forward-migrations.sh\" >/dev/null'"
+        cwd: .

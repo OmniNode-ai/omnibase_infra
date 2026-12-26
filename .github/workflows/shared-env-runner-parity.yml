@@ -38,6 +38,7 @@ name: Shared Env Runner Parity
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [main, dev, develop]
     paths:
       - '.github/actions/setup-python-uv/action.yml'
@@ -60,6 +61,7 @@ env:
 
 jobs:
   hosted:
+    if: ${{ !github.event.pull_request.draft }}
     name: shared-env-parity-hosted
     # Deliberately a literal hosted label, NOT the OMNI_RUNNER_SELECTOR_V1
     # expression: the entire point of this job is to prove the shared-env branch

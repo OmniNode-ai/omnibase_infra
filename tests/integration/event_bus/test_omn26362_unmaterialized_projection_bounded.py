@@ -27,12 +27,18 @@ runs on its own loop in its own thread, so a spinning loop is observed from
 outside (it cannot report itself) and stopped with an asynchronous exception.
 The callback is released a varying number of loop hops after each poll, so the
 tests do not depend on one exact ordering of ready callbacks.
+
+The scenarios run with the earlier heap of the test process frozen (OMN-18595).
+A full collection over what thousands of earlier tests left behind holds the loop
+on its own (0.80 s measured with 3.2 million objects, 0.00 s with them frozen),
+and the sampler would charge it to the consume loop.
 """
 
 from __future__ import annotations
 
 import asyncio
 import ctypes
+import gc
 import json
 import threading
 import time
@@ -139,6 +145,7 @@ class _Scenario:
         self.consumer: _RedeliveringConsumer | None = None
         self.finished = threading.Event()
         self.completed = False
+        self.frozen_objects = 0
 
     def release_waiting_callbacks(self) -> None:
         """Release the callbacks waiting now, ``hops`` loop hops later."""
@@ -155,6 +162,7 @@ class _Scenario:
         loop.call_soon(hop, self.hops)
 
     async def _callback(self, _message: object) -> None:
+        self.frozen_objects = gc.get_freeze_count()
         gate = asyncio.Event()
         self.waiters.append(gate)
         await gate.wait()
@@ -248,12 +256,17 @@ class _Scenario:
 
 def _run_all() -> list[tuple[_Scenario, bool, float]]:
     results = []
-    for hops in HOPS:
-        scenario = _Scenario(hops)
-        finished, worst = scenario.run()
-        results.append((scenario, finished, worst))
-        if not finished:
-            break
+    gc.collect()
+    gc.freeze()
+    try:
+        for hops in HOPS:
+            scenario = _Scenario(hops)
+            finished, worst = scenario.run()
+            results.append((scenario, finished, worst))
+            if not finished:
+                break
+    finally:
+        gc.unfreeze()
     return results
 
 
@@ -280,6 +293,14 @@ def test_unmaterialized_projection_bounded_ends_in_dlq_while_loop_runs(
         assert scenario.dlq_classes == [EnumDlqFailureClass.PROJECTION_WEDGE_EXHAUSTED]
         assert scenario.consumer is not None
         assert scenario.consumer.seeks == [OFFSET] * bound
+
+
+def test_unmaterialized_projection_bounded_measures_without_the_earlier_heap(
+    scenarios: list[tuple[_Scenario, bool, float]],
+) -> None:
+    """OMN-18595: earlier tests' objects stay out of the measured collections."""
+    for scenario, _finished, _worst in scenarios:
+        assert scenario.frozen_objects > 10_000, f"hops={scenario.hops}: not frozen"
 
 
 def test_unmaterialized_projection_bounded_sampler_never_unresponsive(

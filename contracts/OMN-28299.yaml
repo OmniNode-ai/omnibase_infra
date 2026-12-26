@@ -1,0 +1,55 @@
+schema_version: 1.0.0
+ticket_id: OMN-28299
+title: The host store reader replaces itself with the command it starts, so a signal reaches the cluster agent
+summary: >-
+  The reader ran its command as a child and waited, so the reader was the unit's main process. A stop that signals the main process alone ended the reader and left the cluster agent running and holding its kubelet port. The reader now replaces itself with the command, after restoring the two signals the interpreter ignores.
+delivers: [AC1, AC2, AC4]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn28299-exec
+    statement: The reader starts its command by replacing its own process.
+    acceptance:
+      - id: AC1
+        statement: "AC1: the reader starts its command by replacing its own process (exec), with the resolved environment, so the command keeps the reader process id -- falsifier: `uv run pytest tests -q -k host_store_env_execs_command` in omnibase_infra fails at the merge base and passes on the change"
+      - id: AC4
+        statement: "AC4: the reader starts its command by replacing its own process, proven by one test file -- falsifier: `uv run pytest tests/unit/nodes/node_setup_local_provision_effect/test_host_store_env_exec_omn28299.py -q` fails at the merge base and passes on the change"
+  - id: req-omn28299-unchanged-callers
+    statement: A command that cannot start still fails with the typed line, and the other callers behave as before.
+    acceptance:
+      - id: AC2
+        statement: "AC2: a command that cannot be started still fails with HOST_STORE_ENV_FAILED and a non-zero exit, and every other caller of the reader behaves as before -- falsifier: `uv run pytest tests -q -k host_store_env` in omnibase_infra fails on the change"
+evidence_requirements:
+  - kind: tests
+    description: The reader keeps its process id across the start, and a command that cannot start fails with the typed line.
+    command: uv run --frozen pytest tests/unit/nodes/node_setup_local_provision_effect/test_host_store_env_exec_omn28299.py -q --no-cov -n 0
+dod_evidence:
+  - id: dod-omn28299-exec
+    description: The reader replaces itself with its command, a stop signal ends the command, and ignored signals are restored. Fails at the merge base.
+    source: manual
+    binds_ac: [AC1, AC4]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/nodes/node_setup_local_provision_effect/test_host_store_env_exec_omn28299.py -q --no-cov -n 0
+        cwd: .
+  - id: dod-omn28299-callers
+    description: "AC2: the reader's existing tests and the new ones."
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/nodes/node_setup_local_provision_effect/test_host_store_env_exec_omn28299.py tests/unit/nodes/test_host_store_env_exec_omn24239.py tests/unit/nodes/test_host_store_env_omn24239.py tests/unit/nodes/test_runtime_host_store_env_fallback_omn24239.py tests/unit/nodes/test_runtime_host_store_env_joined_node_omn28167.py -q --no-cov -n 0
+        cwd: .
+  - id: dod-omn28299-hosted-deploy-probe
+    description: "Deploy scope: the reader a lab host pulls at the checked-out revision holds the process hand-over, read from GitHub so the hosted runner can run it. The live agent hosts are read by hand after the roll."
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"_replace_process(command[0]\" >/dev/null'"
+        cwd: "."
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
