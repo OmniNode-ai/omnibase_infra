@@ -2,9 +2,10 @@
 # SPDX-License-Identifier: MIT
 """The runtime host takes its plugin loader, pool factory and startup handler by injection.
 
-OMN-28534 AC6. ``builds_no_handler`` cases hold that the host builds none of the
-three itself and refuses a start that lacks one; the other cases hold that each
-injected part is used the way the built-in one was.
+OMN-28534 AC6. Every case carries ``builds_no_handler``, the name the criterion's
+check selects: the host builds none of the three itself, refuses a start that lacks
+one, uses each injected part the way the built-in one was used, and the kernel
+supplies all three.
 """
 
 from __future__ import annotations
@@ -124,7 +125,7 @@ def test_builds_no_handler_default_contract_source_needs_a_loader_factory() -> N
     ("namespaces", "passed"),
     [(None, None), ((), None), (("omnibase_infra.", "x."), ["omnibase_infra.", "x."])],
 )
-def test_plugin_loader_gets_the_allowed_namespaces(
+def test_builds_no_handler_plugin_loader_gets_the_allowed_namespaces(
     namespaces: tuple[str, ...] | None, passed: list[str] | None
 ) -> None:
     factory = MagicMock()
@@ -140,7 +141,7 @@ def test_plugin_loader_gets_the_allowed_namespaces(
 
 
 @pytest.mark.asyncio
-async def test_host_contract_source_uses_the_injected_loader_factory(
+async def test_builds_no_handler_contract_source_uses_the_injected_factory(
     tmp_path: Path,
 ) -> None:
     factory = MagicMock()
@@ -154,7 +155,7 @@ async def test_host_contract_source_uses_the_injected_loader_factory(
 
 
 @pytest.mark.asyncio
-async def test_pool_factory_builds_one_pool_per_handler_type() -> None:
+async def test_builds_no_handler_pool_factory_builds_one_pool_per_type() -> None:
     built: list[HandlerPool] = []
     factory = MagicMock(
         side_effect=lambda **kw: built.append(HandlerPool(**kw)) or built[-1]
@@ -183,7 +184,7 @@ async def test_pool_factory_builds_one_pool_per_handler_type() -> None:
 
 
 @pytest.mark.asyncio
-async def test_introspection_messages_go_through_the_injected_startup_handler() -> None:
+async def test_builds_no_handler_introspection_uses_the_injected_handler() -> None:
     startup = MagicMock(spec=HandlerRuntimeIntrospectionStartup)
     startup.handle = AsyncMock()
     startup.publish_capability_change = AsyncMock()
@@ -200,7 +201,7 @@ async def test_introspection_messages_go_through_the_injected_startup_handler() 
 
 
 @pytest.mark.asyncio
-async def test_start_boots_the_bus_and_reads_heartbeat_readiness_through_it() -> None:
+async def test_builds_no_handler_start_boots_through_the_injected_handler() -> None:
     startup = MagicMock(spec=HandlerRuntimeIntrospectionStartup)
     startup.boot = AsyncMock(side_effect=RuntimeError("boot reached"))
     startup.heartbeat_readiness.return_value = (True, {"from": "injected"})
@@ -214,7 +215,7 @@ async def test_start_boots_the_bus_and_reads_heartbeat_readiness_through_it() ->
     assert probes["heartbeat"]() == (True, {"from": "injected"})
 
 
-def test_kernel_supplies_all_three_parts() -> None:
+def test_builds_no_handler_because_the_kernel_supplies_all_three() -> None:
     tree = ast.parse(Path(kernel_module.__file__).read_text(encoding="utf-8"))
     (call,) = [
         node
