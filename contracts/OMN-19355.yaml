@@ -35,6 +35,9 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/event_bus/test_event_bus_kafka_idle_parked_omn19355.py -q --no-cov
         cwd: .
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/event_bus/test_idle_parked_restart_omn19355.py -q --no-cov
+        cwd: .
   - id: dod-omn19355-idle-bound-deploy
     description: >-
       The running dev runtime container carries the idle bound code; a runtime built before this change cannot import it and the probe exits non-zero.
