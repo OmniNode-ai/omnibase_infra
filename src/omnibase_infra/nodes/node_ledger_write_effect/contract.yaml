@@ -136,8 +136,8 @@ io_operations:
       - topic: "str"
       - partition: "int"
       - kafka_offset: "int"
-    # Idempotent: Uses ON CONFLICT DO NOTHING with (topic, partition, kafka_offset).
-    # Duplicate calls return duplicate=True without creating new entries.
+    # Idempotent: ON CONFLICT DO NOTHING with no named target. The same bytes at
+    # the same position return duplicate=True; other bytes there are an error.
     idempotent: true
   - operation: "ledger.query"
     description: "Query events from the audit ledger by various criteria"
@@ -231,6 +231,10 @@ error_handling:
       retry_strategy: "exponential_backoff"
     - name: "ValidationError"
       description: "Input validation failed"
+      recoverable: false
+      retry_strategy: "none"
+    - name: "RuntimeHostError"
+      description: "Another record holds the broker position, so this one was not stored: the broker lost its log and issues offsets again"
       recoverable: false
       retry_strategy: "none"
 # Health check configuration
