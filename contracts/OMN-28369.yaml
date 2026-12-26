@@ -1,0 +1,52 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: 1.0.0
+ticket_id: OMN-28369
+title: "The forward-migration runner carries the required_contexts table"
+summary: >-
+  omnibase_infra vendors the create migration of omnimarket's node_projection_required_contexts byte for byte, so the table that the required-contexts projection writes exists wherever the runner runs. It grants omninode_runtime SELECT, INSERT, UPDATE and sequence USAGE and lists the table in the topology. The db_io block and the writer stay with omnimarket. No lane database was changed.
+delivers: [AC5]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn28369-required-contexts-vendored
+    statement: The create migration is vendored with its ledger row and class.
+    acceptance:
+      - id: AC5
+        statement: "AC5: isolated: omnibase_infra carries, byte for byte, the create migration of required_contexts that omnimarket#9192 adds, with its manifest rows, so the sibling release gate of that pull request can pass -- falsifier: uv run pytest tests -q -k required_contexts_migration_is_vendored fails at the merge base and passes on the change"
+evidence_requirements:
+  - kind: tests
+    description: The vendor test passes at the pushed head.
+    command: uv run --frozen pytest tests/unit/migrations/test_omn28369_required_contexts_vendor.py -q -n 0 --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn28369-required-contexts-vendored
+    description: >-
+      The file has the sha256 of the omnimarket source, one ledger row with that sha256 and its scope, and the class forward-only. The test fails at the merge base, where the file is absent. It is the check for this deploy-scoped path: the runner applies what this tree and ledger hold.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC5]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/migrations/test_omn28369_required_contexts_vendor.py -q -n 0 --no-cov -k required_contexts_migration_is_vendored
+        cwd: .
+  - id: dod-omn28369-required-contexts-grant
+    description: The grant migration gives the runtime no DELETE and every topology instance lists the table. It binds no criterion.
+    source: manual
+    execution_scope: hosted_and_local
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/migrations/test_omn28369_required_contexts_vendor.py -q -n 0 --no-cov
+        cwd: .
+  - id: dod-omn28369-integration-proof
+    description: Build the forward corpus from empty on a real Postgres at the pushed revision on a lab worker and compare the live omninode_internal ACLs with the topology. It binds no criterion.
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: 'env PYTHONDONTWRITEBYTECODE=1 onex lab-work run --bus-lane dev --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-integration-proof-28369 --kind test -- env PYTHONDONTWRITEBYTECODE=1 OMN17886_REQUIRE_PG=1 uv run --frozen pytest tests/integration/migrations/test_omninode_internal_live_acl_gate_omn17886.py -q --no-cov -n 0 -p no:randomly'
+        cwd: .
