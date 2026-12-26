@@ -14,8 +14,8 @@ class ModelRunnerImageRollResult(BaseModel):
     # OMN-19998: repo-relative files the roll syncs to the host before it reads the host's Compose (dry run: would sync).
     synced: tuple[str, ...] = ()
     recreated: tuple[str, ...] = ()
-    # OMN-26105: ``drift_report`` readback. ``drifted`` is ``<runner>=<label>,<label>`` per runner whose mounts or declared
-    # env differ from the synced Compose (a stopped runner reads ``<runner>=stopped``); ``observed`` holds one
+    # OMN-26105: ``drift_report`` readback. ``drifted`` is ``<runner>=<label>,<label>`` per runner whose image identity
+    # differs from the lock (``image``) or whose mounts or declared env differ from the synced Compose (a stopped runner reads ``<runner>=stopped``); ``observed`` holds one
     # ``<runner>=in-sync`` or ``<runner>=<labels>`` per runner read.
     drifted: tuple[str, ...] = ()
     observed: tuple[str, ...] = ()
