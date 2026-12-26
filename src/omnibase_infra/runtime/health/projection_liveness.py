@@ -665,7 +665,7 @@ def evaluate_projection_liveness(
         nonprojection_infixes = dict(nonprojection_group_infixes or {})
 
         totals_in: dict[str, int] = {}
-        totals_dlq: dict[str, int] = {}
+        lost: dict[str, int] = {}
         for window in windows:
             for delta in window.consumer_deltas:
                 attribution = _attribute_delta(
@@ -680,8 +680,12 @@ def evaluate_projection_liveness(
                     totals_in[projection_name] = (
                         totals_in.get(projection_name, 0) + delta.messages_in
                     )
-                    totals_dlq[projection_name] = (
-                        totals_dlq.get(projection_name, 0) + delta.messages_dlq
+                    # OMN-28425: a refused write is redelivered several times
+                    # before its one dead letter, so dead letters alone read far
+                    # below 100% while no row is written. A dead-lettered event
+                    # counts in both fields, hence the larger and not the sum.
+                    lost[projection_name] = lost.get(projection_name, 0) + max(
+                        delta.messages_dlq, delta.handler_errors
                     )
                     continue
                 if not (
@@ -712,7 +716,7 @@ def evaluate_projection_liveness(
             name
             for name, taken in totals_in.items()
             if taken >= DLQ_SATURATION_MIN_MESSAGES
-            and (min(totals_dlq.get(name, 0), taken) / taken) >= DLQ_SATURATION_RATIO
+            and (min(lost.get(name, 0), taken) / taken) >= DLQ_SATURATION_RATIO
         )
 
     # OMN-17562. Two different facts, and collapsing them is what made the
@@ -892,7 +896,7 @@ def describe_dlq_saturation(verdict: ModelProjectionLivenessVerdict) -> str:
         )
     return (
         f"{len(verdict.dlq_saturated_projections)} projection(s) routed 100% of "
-        f"consumed events to a DLQ/quarantine sink over "
+        f"consumed events to a DLQ/quarantine sink or had every write refused over "
         f"{verdict.observed_window_count} flow window(s) — offsets commit, so lag "
         f"reads 0 over a total loss: {_name_list(verdict.dlq_saturated_projections)}"
         f"{unattributed}{excluded}"

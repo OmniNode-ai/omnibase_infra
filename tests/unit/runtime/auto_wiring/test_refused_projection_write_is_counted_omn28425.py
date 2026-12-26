@@ -16,6 +16,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import pytest
+from pydantic import TypeAdapter
 
 from omnibase_core.models.dispatch.model_dispatch_route import ModelDispatchRoute
 from omnibase_infra.enums.enum_message_category import EnumMessageCategory
@@ -65,7 +66,7 @@ def _refused() -> dict[str, object]:
 
 
 def _malformed() -> dict[str, object]:
-    raise json.JSONDecodeError("not a record", "", 0)
+    return TypeAdapter(dict[str, object]).validate_python("not a record")
 
 
 def _written() -> dict[str, object]:
