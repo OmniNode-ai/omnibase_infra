@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: 2026 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: 1.0.0
+ticket_id: OMN-20708
+title: An unattached projection's health detail names why its wiring was skipped
+summary: "Two lab runtimes read Degraded because the branch claim check has no consumer, and the health detail gave no reason. The required-secret gate dropped the contract before wiring. This change keeps the boot's skip reason per contract and names it beside each unattached projection. It changes no health status and no gate. AC5 of the ticket is not delivered here."
+delivers: [AC6]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn20708-skip-reason
+    statement: The health detail of a declared projection with no consumer names why its wiring was skipped.
+    acceptance:
+      - id: AC6
+        statement: "AC6: isolated: the health detail of a declared projection with no consumer names why its wiring was skipped -- falsifier: uv run pytest tests/unit/runtime/health/test_projection_liveness_skip_reason_omn20708.py -q fails at the merge base and passes on the change"
+evidence_requirements: []
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn20708-skip-reason
+    description: "AC6: a secret-gated, an excluded and a failed contract are each named with their reason, and one with no record is named without one."
+    source: manual
+    binds_ac: [AC6]
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/runtime/health/test_projection_liveness_skip_reason_omn20708.py -q
+        cwd: .
+  - id: dod-omn20708-deploy-source
+    description: "Deploy scope: the runtime source GitHub serves at the checked-out revision records the required-secret skip. The lab runtimes are read by hand after the change reaches them."
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/runtime/auto_wiring/discovery.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"StoreWiringSkipReasons.record_secret_gate\" >/dev/null'"
+        cwd: .
