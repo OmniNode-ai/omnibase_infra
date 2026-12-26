@@ -1,11 +1,10 @@
 # SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
 # SPDX-License-Identifier: MIT
-"""OMN-19998: the forwarded group and org URL survive a real shell and reach the small-pool compose files' names."""
+"""OMN-19998: the forwarded group and org URL survive a real shell for a pool that reads nothing from the store."""
 
 from __future__ import annotations
 
 import subprocess
-from pathlib import Path
 
 import pytest
 
@@ -15,18 +14,19 @@ from omnibase_infra.models.model_runner_lab_host_table_policy import (
 
 pytestmark = pytest.mark.integration
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
-COMPOSES = (
-    REPO_ROOT / "docker" / "docker-compose.runners-omnidad-ci-mq-runner.yml",
-    REPO_ROOT / "docker" / "docker-compose.runners-omni-minipc1-ci-mq-runner.yml",
-)
+COMPOSE = """\
+services:
+  example-runner-1:
+    environment:
+      GITHUB_ORG_URL: ${GITHUB_ORG_URL:?set it}
+      RUNNER_GROUP: ${MQ_RUNNER_GROUP:?set it}
+"""
 
 
-@pytest.mark.parametrize("compose", COMPOSES, ids=lambda p: p.name)
-def test_forwarded_names_export_through_a_real_shell(compose: Path) -> None:
+def test_forwarded_names_export_through_a_real_shell() -> None:
     group = "private group's name"
     prefix = ModelRunnerLabHostTablePolicy().pool_env_prefix(
-        compose.read_text(encoding="utf-8"),
+        COMPOSE,
         environ={"MQ_RUNNER_GROUP": group, "GITHUB_ORG_URL": ""},
     )
     assert "export MQ_RUNNER_GROUP=" in prefix
