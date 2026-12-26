@@ -23,7 +23,7 @@ _CORRELATION = "22222222-2222-4222-8222-222222222222"
 
 
 def _ended_pid() -> int:
-    process = subprocess.Popen([sys.executable, "-c", "pass"])
+    process = subprocess.Popen([sys.executable, "-c", "pass"], start_new_session=True)
     process.wait()
     return process.pid
 
