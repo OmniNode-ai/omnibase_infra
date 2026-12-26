@@ -33,13 +33,14 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/runtime/test_projection_member_delegation_gate_omn27111.py -q --no-cov
         cwd: .
-  - id: dod-omn27111-deploy-runtime-carries-gate
-    description: The dev runtime container carries the selection gate; a runtime built before this change has no such method and the probe exits non-zero.
+  - id: dod-omn27111-lab-projection-runtime-registers-no-delegation
+    description: >-
+      The boot log of the lab dev projection-only runtime shows the LLM plugin registered and no delegation plugin; a runtime built before this change registers the delegation plugin and the check exits non-zero. A log that cannot be read, or that no longer holds the boot lines, also exits non-zero.
     source: manual
     binds_ac: []
     execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: >-
-          docker exec omninode-runtime python -c 'import sys; from omnibase_infra.models.runtime.model_runtime_node_selection import ModelRuntimeNodeSelection as M; sys.exit(0 if M.from_env({"ONEX_RUNTIME_NODE_SELECTION": "projection_work_events"}).admits_delegation_plugin() is False else 1)'
+          bash -c 'log=$(onex-lab-kubectl logs -n onex-dev deploy/omninode-runtime-dev-bus-main-e) && grep -q "service_kernel: PluginLlm registered" <<<"$log" && ! grep -q "service_kernel: PluginDelegation registered" <<<"$log"'
         cwd: .
