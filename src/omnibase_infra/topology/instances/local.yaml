@@ -90,6 +90,7 @@ databases:
               - ci_attempt_outcome
               - claude_agent_spans
               - claude_hook_events
+              - claude_review_budget_authority
               - compaction_activations
               - compaction_current_context
               - compaction_receipts

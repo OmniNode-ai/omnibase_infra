@@ -22,6 +22,7 @@ from uuid import UUID, uuid4
 import pytest
 
 from tests.helpers.util_postgres import PostgresConfig, check_postgres_reachable
+from tests.integration.migrations.conftest import ephemeral_postgres
 
 if TYPE_CHECKING:
     import asyncpg

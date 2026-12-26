@@ -300,15 +300,18 @@ while IFS= read -r line; do [[ -n "$line" ]] && log "$line"; done <"$SCRATCH/inv
 # Returns 0 on a published document; the caller logs its own context. Requires
 # LANE_CENSUS_BROKER_DEPLOYMENT, as namespace/deployment, to be non-empty (callers
 # check and report that).
+# A produce still running after the limit below (30s) is stopped (KILL 5s after TERM),
+# logged and returned as a failed publish (OMN-26097): this pass runs inside
+# onex-disk-gc.service, so a hung produce holds every later cleanup pass.
 # ---------------------------------------------------------------------------
 broker_produce() {
-  local topic="$1" file="$2"
+  local topic="$1" file="$2" rc=0 limit="${LANE_CENSUS_PUBLISH_TIME_LIMIT_S:-30}"
   local user_var="${LANE_MEMORY_BROKER_SASL_USER_VAR:-DEV_KAFKA_SASL_USERNAME}"
   local pass_var="${LANE_MEMORY_BROKER_SASL_PASS_VAR:-DEV_KAFKA_SASL_PASSWORD}"
   local mechanism="${LANE_MEMORY_BROKER_SASL_MECHANISM:-SCRAM-SHA-256}"
-  kubectl exec -i -n "${LANE_CENSUS_BROKER_DEPLOYMENT%/*}" "deploy/${LANE_CENSUS_BROKER_DEPLOYMENT#*/}" -- sh -c \
+  timeout -k 5 "$limit" kubectl exec -i -n "${LANE_CENSUS_BROKER_DEPLOYMENT%/*}" "deploy/${LANE_CENSUS_BROKER_DEPLOYMENT#*/}" -- sh -c \
       'RPK_USER="${'"$user_var"'}" RPK_PASS="${'"$pass_var"'}" RPK_SASL_MECHANISM="'"$mechanism"'" RPK_BROKERS=redpanda:9092 rpk topic produce "'"$topic"'"' \
-      <"$file" >>"$LOG_FILE" 2>&1
+      <"$file" >>"$LOG_FILE" 2>&1 || { rc=$?; log "publish to $topic failed: exit=$rc (124 or 137 means the ${limit}s limit was exceeded)"; return "$rc"; }
 }
 
 # ---------------------------------------------------------------------------

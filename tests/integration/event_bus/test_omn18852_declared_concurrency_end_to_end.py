@@ -142,6 +142,9 @@ class _FakeConsumer:
         self.on_drained: Any = None
         self.stopped = False
 
+    def subscribe(self, topics: list[str], listener: object) -> None:
+        """The constructor already took the topic; no rebalance is played here."""
+
     async def start(self) -> None:
         """Subscribe's real path starts the consumer it built."""
 

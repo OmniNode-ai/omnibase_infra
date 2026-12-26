@@ -13,6 +13,9 @@ from typing import cast
 
 from omnibase_infra.enums import EnumHandlerType, EnumHandlerTypeCategory
 from omnibase_infra.models.model_runner_drain_policy import ModelRunnerDrainPolicy
+from omnibase_infra.models.model_runner_error_line_policy import (
+    ModelRunnerErrorLinePolicy,
+)
 from omnibase_infra.models.model_runner_pool_retire_request import (
     ModelRunnerPoolRetireRequest,
 )
@@ -134,7 +137,7 @@ class HandlerRunnerPoolRetire:
             stderr=asyncio.subprocess.PIPE,
         )
         try:
-            stdout, _ = await asyncio.wait_for(
+            stdout, stderr = await asyncio.wait_for(
                 process.communicate(stdin), timeout=timeout
             )
         except (TimeoutError, asyncio.CancelledError):
@@ -142,7 +145,10 @@ class HandlerRunnerPoolRetire:
                 process.kill()
             await process.wait()
             raise
-        return cast("int", process.returncode), stdout.decode(errors="replace").strip()
+        code = cast("int", process.returncode)
+        # OMN-26105: a failed gh call hands back why; its stdout is no result.
+        output = stderr if code and argv[0] == "gh" else stdout
+        return code, output.decode(errors="replace").strip()
 
     async def _remote(
         self,
@@ -244,7 +250,8 @@ class HandlerRunnerPoolRetire:
         )
         if rc:
             raise RunnerRetireError(
-                f"Could not read the organization runner registry (gh exit {rc})."
+                "Could not read the organization runner registry "
+                f"(gh exit {rc}): {ModelRunnerErrorLinePolicy().first_line(response)}"
             )
         try:
             rows = [

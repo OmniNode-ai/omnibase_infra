@@ -15,6 +15,7 @@ path, because the standalone deploy agent loads it from its own checkout.
 
 from __future__ import annotations
 
+import importlib
 import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from enum import StrEnum
@@ -172,16 +173,18 @@ def redeploy_member(
     }
     if not delegation:
         _remove_legacy_member(run)
-    up = run(
-        [
-            "docker", "compose", "-p", project,
-            "--env-file", str(compose.parent / POLICY_ENV),
-            "-f", str(compose),
-            "up", "-d", "--no-build", "--pull", "never", "--force-recreate",
-        ],
-        timeout=DOCKER_SECONDS,
-        env=env,
-    )  # fmt: skip
+    command = [
+        "docker", "compose", "-p", project,
+        "--env-file", str(compose.parent / POLICY_ENV),
+        "-f", str(compose),
+        "up", "-d", "--no-build", "--pull", "never", "--force-recreate",
+    ]  # fmt: skip
+    timeout = DOCKER_SECONDS
+    stop = _drain_stop_seconds(container, compose, run)
+    if stop is not None:
+        command += ["--timeout", str(stop)]
+        timeout += stop
+    up = run(command, timeout=timeout, env=env)
     if up.returncode != 0:
         raise RuntimeError(f"member {cmd.member} compose up failed: {up.stderr[-400:]}")
     running = run(
@@ -195,6 +198,34 @@ def redeploy_member(
     if running.returncode != 0 or seen != image_id:
         raise RuntimeError(f"member {cmd.member} runs {seen}, not the built {image_id}")
     return {"member": cmd.member, "image_digest": image_id}
+
+
+def _drain_stop_seconds(
+    container: str,
+    compose_file: Path,
+    run: Callable[..., subprocess.CompletedProcess[str]],
+) -> int | None:
+    """Return the stop timeout the running member's stored drain bound needs.
+
+    OMN-27109. ``None`` (no record, or the member could not be asked) leaves the
+    compose file's ``stop_grace_period`` in force.
+    """
+    drain = importlib.import_module(
+        "omnibase_infra.handlers.handler_recreate_stop_drain"
+    ).HandlerRecreateStopDrain()
+    seconds = drain.read_container_drain_seconds(
+        container, run=run, timeout=DOCKER_SECONDS
+    )
+    if seconds is None:
+        return None
+    stop: int = drain.drain_stop_timeout(
+        [],
+        seconds,
+        lane="dev",
+        execution=importlib.import_module("deploy_agent.executor"),
+        compose_files=(str(compose_file),),
+    )
+    return stop
 
 
 def _legacy_member_ids(

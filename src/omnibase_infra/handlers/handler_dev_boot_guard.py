@@ -13,6 +13,7 @@ from __future__ import annotations
 import contextlib
 import copy
 import hashlib
+import importlib
 import importlib.util
 import json
 import logging
@@ -1176,6 +1177,23 @@ def _presence_of(container: str, fields: Sequence[str]) -> tuple[str, str]:
     return "running", f"{container} is {state}"
 
 
+def _drain_stop_seconds(step: list[str], *, execution: ModuleType) -> int | None:
+    """The stop timeout the stored drain bound needs for ``step`` (OMN-27109).
+
+    A boundary that cannot name the lane's runtime container cannot ask it, so
+    the declared stop grace stays in force.
+    """
+    if not hasattr(execution, "_health_target_container"):
+        return None
+    drain = importlib.import_module(
+        "omnibase_infra.handlers.handler_recreate_stop_drain"
+    )
+    stop: int | None = drain.HandlerRecreateStopDrain().stop_seconds(
+        step, lane=execution.EnumRuntimeLane.DEV, execution=execution
+    )
+    return stop
+
+
 def restart_if_wedged(container: str, timeout: int, *, execution: ModuleType) -> bool:
     """``docker restart`` one container the presence read calls wedged (OMN-25106).
 
@@ -1193,7 +1211,13 @@ def restart_if_wedged(container: str, timeout: int, *, execution: ModuleType) ->
         )
         if read.returncode != 0 or not _is_wedged(read.stdout.split()):
             return False
-        restarted = execution._run(["docker", "restart", container], timeout=timeout)
+        # OMN-27109: a wedged runtime may still hold runs, so it gets its drain.
+        stop = _drain_stop_seconds([], execution=execution)
+        command = ["docker", "restart", container]
+        if stop is not None:
+            command[2:2] = ["--time", str(stop)]
+            timeout += stop
+        restarted = execution._run(command, timeout=timeout)
     except (OSError, execution.subprocess.TimeoutExpired):
         return False
     return bool(restarted.returncode == 0)
@@ -1893,28 +1917,33 @@ class HandlerDevBootGuard:
             self.execution._tag_image(image_id, retained)
         path = self.root / "recovery-compose.json"
         self.execution._atomic_write_private_json(path, self.point.current.compose)
-        _checked(
-            [
-                "docker",
-                "compose",
-                "-f",
-                str(path),
-                "-p",
-                self.point.current.project,
-                "--profile",
-                "runtime",
-                "up",
-                "-d",
-                "--no-deps",
-                "--no-build",
-                "--pull",
-                "never",
-                "--force-recreate",
-                *self.services,
-            ],
-            self.execution.VERIFY_RECREATE_TIMEOUT_SECONDS,
-            execution=self.execution,
-        )
+        command = [
+            "docker",
+            "compose",
+            "-f",
+            str(path),
+            "-p",
+            self.point.current.project,
+            "--profile",
+            "runtime",
+            "up",
+            "-d",
+            "--no-deps",
+            "--no-build",
+            "--pull",
+            "never",
+            "--force-recreate",
+            *self.services,
+        ]
+        timeout = self.execution.VERIFY_RECREATE_TIMEOUT_SECONDS
+        # OMN-27109: the restore replaces running runtimes, so they drain first.
+        stop = _drain_stop_seconds(command, execution=self.execution)
+        if stop is not None:
+            at = command.index("-d") + 1
+            command[at:at] = ["--timeout", str(stop)]
+            logger.info("compose up stop timeout %ds for the stored drain bound", stop)
+            timeout += stop
+        _checked(command, timeout, execution=self.execution)
         self.wait()
         self.verify_recovery(
             # Recovery has its own incident outcome. Updating the original

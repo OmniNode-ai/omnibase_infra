@@ -76,13 +76,18 @@ async def test_inmemory_ungrouped_readers_do_not_share_a_subscription() -> None:
     await bus.close()
 
 
+async def _no_record() -> None:
+    """Wait like an empty topic. A lambda's coroutine is returned, never awaited."""
+    await asyncio.Event().wait()
+
+
 def _consumer(partitions: set[TopicPartition]) -> MagicMock:
     consumer = MagicMock(spec=AIOKafkaConsumer)
     consumer.start = AsyncMock()
     consumer.stop = AsyncMock()
     consumer.assignment.return_value = partitions
     consumer.position = AsyncMock(return_value=0)
-    consumer.getone = AsyncMock(side_effect=lambda: asyncio.Event().wait())
+    consumer.getone = AsyncMock(side_effect=_no_record)
     return consumer
 
 

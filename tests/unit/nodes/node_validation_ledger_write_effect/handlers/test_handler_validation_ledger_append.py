@@ -253,6 +253,21 @@ class TestHandlerValidationLedgerAppendDuplicateDetection:
 
     @pytest.mark.asyncio
     @pytest.mark.unit
+    async def test_a_position_held_by_another_event_is_an_error(self) -> None:
+        """The insert writes nothing and the position holds other bytes (OMN-28425)."""
+        handler, db_handler = make_handler_with_mock_db()
+        db_handler.execute = AsyncMock(
+            side_effect=[
+                make_db_result(rows=[]),
+                make_db_result(rows=[{"held_by_another": 1}]),
+            ]
+        )
+
+        with pytest.raises(RuntimeHostError, match="another record holds its broker"):
+            await handler.append(make_minimal_payload())
+
+    @pytest.mark.asyncio
+    @pytest.mark.unit
     async def test_duplicate_preserves_kafka_position(self) -> None:
         """Duplicate result carries original kafka_topic/partition/offset for tracing."""
         handler, db_handler = make_handler_with_mock_db()
