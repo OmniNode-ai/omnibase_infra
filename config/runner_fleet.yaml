@@ -199,7 +199,12 @@ hosts:
       - runner_name_prefix: omnipc2-ci-runner
         expected_count: 16
         # OMN-19998: `omnibase-ci-multiarch` is in this pool's RUNNER_LABELS too.
-        classes: [action, action-multiarch]
+        # OMN-28129: class and label `lab-kube` -- kubectl and a readable lab-ci-reader kubeconfig. A job that reads the lab cluster
+        # asks for it. C12 runs passed only here (6 of 6, 2026-12-21); the compose `KUBECONFIG` line alone does not
+        # mean the host has the file. Add it to another pool only after a job that reads the cluster passes there.
+        # An already registered pool gains it with `deploy-runners.sh --relabel=lab-kube --host=<this row's host>
+        # --pool=<this pool's prefix>`.
+        classes: [action, action-multiarch, lab-kube]
       - runner_name_prefix: omnipc2-customer-plane-runner
         expected_count: 1
         classes: [customer-plane]
