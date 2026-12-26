@@ -1,0 +1,75 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+name: "node_registry_generation_commit_compute"
+contract_name: "node_registry_generation_commit_compute"
+node_name: "node_registry_generation_commit_compute"
+contract_version:
+  major: 1
+  minor: 0
+  patch: 0
+node_version:
+  major: 1
+  minor: 0
+  patch: 0
+node_type: "COMPUTE_GENERIC"
+runtime_profiles: [main]
+descriptor:
+  node_archetype: compute
+description: >
+  Applies one generation event (claim, node announcement, roster commit) to one announcer's registry state. An announcement is only staged; visible rows change in one step when a roster commit of the claimed generation carries a digest matching the staged rows. A late announcement of an older generation, a partial boot and a mismatched digest leave the visible rows unchanged (OMN-26842).
+
+input_model:
+  name: "ModelRegistryGenerationRequest"
+  module: "omnibase_infra.models.registration.model_registry_generation_request"
+  description: "One announcer's state and one event."
+output_model:
+  name: "ModelRegistryGenerationResult"
+  module: "omnibase_infra.models.registration.model_registry_generation_result"
+  description: "The next state and what the event did."
+capabilities:
+  - name: "registry.generation.apply"
+    description: "Apply one generation event to one announcer state"
+handler_routing:
+  routing_strategy: "operation_match"
+  handlers:
+    - operation: "registry.generation.apply"
+      handler:
+        name: "HandlerRegistryGenerationCommit"
+        module: "omnibase_infra.handlers.registry_generation_commit.handler_registry_generation_commit"
+      description: "Apply one generation event"
+      supported_operations:
+        - "registry.generation.apply"
+      input_model:
+        name: "ModelRegistryGenerationRequest"
+        module: "omnibase_infra.models.registration.model_registry_generation_request"
+        description: "State and event."
+error_handling:
+  retry_policy:
+    max_retries: 0
+    initial_delay_ms: 0
+    max_delay_ms: 0
+    exponential_base: 1
+    retry_on: []
+  error_types:
+    - name: "ValueError"
+      description: "the request does not validate"
+      recoverable: false
+health_check:
+  enabled: true
+  endpoint: "/health"
+  interval_seconds: 60
+  checks:
+    - name: "registry_generation_commit_handler_loaded"
+      type: "handler"
+      critical: true
+metadata:
+  description: "Generation claim, staged roster and commit transition (OMN-26842)"
+  author: "OmniNode Team"
+  license: "MIT"
+  created: "2026-12-26"
+  tags:
+    - compute
+    - registry
+    - mcp
+  related_tickets:
+    - "OMN-26842"
