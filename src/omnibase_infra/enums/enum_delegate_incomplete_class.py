@@ -3,8 +3,8 @@
 """How a delegation that left no terminal ended, as its receipt reports it (OMN-17427).
 
 ``onex delegate`` writes ``receipt.json`` for every way a run can end. Most
-write a terminal; these five are the ones that end without one, and the
-receipt's ``terminal_class`` says which.
+write a terminal; the classes below are the ways a run ends without one, and
+the receipt's ``terminal_class`` says which.
 
 .. versionadded:: OMN-17427
 """
@@ -47,3 +47,7 @@ class EnumDelegateIncompleteClass(str, Enum):
 
     FAILED = "failed"
     """The run ended and its receipt holds no terminal payload to write from."""
+
+    CLIENT_ENDED = "client_ended"
+    """The client process ended before recording, and a later run closed its
+    in-flight receipt (OMN-18925)."""

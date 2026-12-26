@@ -1,9 +1,9 @@
 schema_version: "1.0.0"
 ticket_id: OMN-18925
-title: A delegate run that ends early says why, the wait it sat through and the process it ran under
+title: A delegate run that ends early says why, also when the client could record nothing
 summary: >-
-  The receipt of an interrupted delegate run named only the signal. It now also holds the parent process id, the process group and the unit of the process, read as the signal arrives. The sender's own process id is not recorded. A wait that ends with no terminal now names the seconds waited in its reason (AC15). The other criteria of this epic are not bound here.
-delivers: [AC15]
+  A client ended by SIGKILL left its receipt reading in_flight. The next delegate run on the same state root now closes such a receipt as client ended before recording, names the seconds since dispatch and takes the outcome from workflow_result.json when that file exists (AC21). The earlier bindings for AC15 and AC16 stay. The other criteria of this epic are not bound here.
+delivers: [AC21]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -20,7 +20,17 @@ requirements:
       - id: AC15
         statement: >-
           AC15: a delegate run whose wait ends with no terminal names in its receipt reason the number of seconds it waited -- falsifier: a unit test of the resolver with a wait of 300 s fails when the reason text holds no 300
+  - id: req-omn18925-stale-receipt
+    statement: A receipt left open by an ended client is closed.
+    acceptance:
+      - id: AC21
+        statement: >-
+          AC21: a delegate receipt left in_flight after its client process ended is closed by the next delegate run on the same host as 'client ended before recording', naming the seconds since dispatch and taking the outcome from workflow_result.json when that file exists -- falsifier: a unit test that writes a stale in_flight receipt and runs the closing step fails while the receipt still reads in_flight
 evidence_requirements:
+  - kind: tests
+    description: Writes a stale in_flight receipt and runs the closing step.
+    command: >-
+      uv run --frozen pytest tests/unit/cli/test_delegate_stale_receipt_omn18925.py -q -p no:cacheprovider
   - kind: tests
     description: A reply timeout after 300 s names 300 s in its reason.
     command: >-
@@ -73,4 +83,24 @@ dod_evidence:
       - check_type: command
         check_value: >-
           bash -o pipefail -c 'kubectl -n "${RUNTIME_NAMESPACE:?}" exec deploy/omninode-runtime -- python -c "from omnibase_infra.cli.delegate_terminal_resolver import reply_timeout_error as f; assert \"300 s\" in str(f(dict(duration_ms=300000)))"'
+        cwd: .
+  - id: dod-omn18925-stale-receipt
+    description: Red at the merge base (there is no closing step), green on this head.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC21]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/cli/test_delegate_stale_receipt_omn18925.py -q -p no:cacheprovider
+        cwd: .
+  - id: dod-omn18925-stale-receipt-deployed
+    description: >-
+      The lab dev runtime's installed package has the closing step. It fails on every image built without this change.
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: >-
+          bash -o pipefail -c 'kubectl -n "${RUNTIME_NAMESPACE:?}" exec deploy/omninode-runtime -- python -c "from omnibase_infra.handlers.store_delegate_stale_receipt import close_stale_receipts"'
         cwd: .
