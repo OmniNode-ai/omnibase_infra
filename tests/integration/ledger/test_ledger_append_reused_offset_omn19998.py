@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
 # SPDX-License-Identifier: MIT
-"""A record that cannot be stored is an error, never a duplicate (OMN-19998).
+"""A record that cannot be stored is an error, never a duplicate (OMN-28425).
 
 A broker that loses its log issues offsets from zero again while the ledger
 keeps its rows. Such a record was discarded and reported as a duplicate, with

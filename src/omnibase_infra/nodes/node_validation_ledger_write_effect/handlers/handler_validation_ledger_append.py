@@ -21,7 +21,7 @@ Idempotency:
     target, so it works with either unique key (migrations 045 and 119). The
     same position with the same bytes is a duplicate, not an error. The same
     position with other bytes (a broker that lost its log) cannot be stored
-    while the position key is in force, so append() raises (OMN-19998).
+    while the position key is in force, so append() raises (OMN-28425).
 
 Design Decision - Composition with HandlerDb:
     This handler delegates SQL execution to HandlerDb rather than using

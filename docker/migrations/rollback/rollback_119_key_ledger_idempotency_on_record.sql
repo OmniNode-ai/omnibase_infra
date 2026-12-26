@@ -1,7 +1,7 @@
 -- =============================================================================
 -- ROLLBACK: 119_key_ledger_idempotency_on_record
 -- =============================================================================
--- Ticket: OMN-19998
+-- Ticket: OMN-28425
 --
 -- Drops the second key. No row is touched: while this half is in force the
 -- position keys of migrations 044 and 045 are too, so every stored row already
