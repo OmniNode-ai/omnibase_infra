@@ -6,6 +6,7 @@ summary: >-
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
+delivers: [AC4]
 requirements:
   - id: req-omn24508-stage-sweep
     statement: >-
@@ -20,6 +21,9 @@ requirements:
       - id: AC3
         statement: >-
           AC3: integrated: on h051 the dispatch venv holds no .atomic-stage folder after the installer's next good install, and held nine before -- falsifier: ls -d on the dispatch venv's .atomic-stage.* before and after
+      - id: AC4
+        statement: >-
+          AC4: isolated: after an install passes its readback, finalize also removes the earlier stage folders whose journal shows a finished commit, so only the folder of a commit that did not finish is kept -- falsifier: uv run pytest tests/scripts/test_venv_atomic_stage_sweep.py -q -k finished_journal_removed_after_verified_install fails at the merge base and passes on the change
 evidence_requirements:
   - kind: tests
     description: >-
@@ -66,3 +70,21 @@ dod_evidence:
         check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/scripts/test_venv_atomic_stage_sweep.py -q -n 0 -p no:cacheprovider -k "runtime_cli"
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac: [AC3]
+  - id: dod-omn24508-ac4-finished-journal-removed
+    description: >-
+      The ticket's falsifier for AC4. On the engine at the merge base finalize keeps the finished journaled stages, so the case fails.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/scripts/test_venv_atomic_stage_sweep.py -q -n 0 -p no:cacheprovider -k "finished_journal_removed_after_verified_install"
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC4]
+  - id: dod-omn24508-ac4-deploy-probe
+    description: >-
+      Deploy probe. The engine file GitHub serves at the checked-out commit judges whether a journaled commit finished. A tree without the change exits nonzero.
+    source: manual
+    checks:
+      - check_type: command
+        check_value: "gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/venv_atomic_install/atomic_venv_install.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -c 'def _commit_finished' | grep -qx 1"
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC4]
