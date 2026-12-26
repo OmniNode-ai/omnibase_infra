@@ -33,6 +33,8 @@ dod_evidence:
       - label: AC3
         criterion_hash: a506abd133f6df26eb5f926852c8376dbbb72a62b3c094d7786241926188bb91
         proposed_by: lane=q-c12label28129-0920
+        accepted_by: lane=bringin-1445
+        accepted_at: '2026-12-26T15:10:11Z'
     checks:
       - check_type: "test_passes"
         check_value: "uv run pytest tests/ci/test_runner_lab_kube_label_omn28129.py -q --no-cov -p no:randomly"
