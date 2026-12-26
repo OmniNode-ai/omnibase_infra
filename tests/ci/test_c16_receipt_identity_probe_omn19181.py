@@ -776,7 +776,6 @@ def test_an_unset_credential_is_read_from_the_dev_store_by_key_and_never_printed
     from omnibase_infra.handlers import c16_credential_store as store
 
     monkeypatch.delenv("OMN27508_TEST_UNSET", raising=False)
-    monkeypatch.setenv("HOME", str(tmp_path))
     (tmp_path / ".omnibase").mkdir()
     (tmp_path / ".omnibase" / ".env").write_text(_STORE_IDENTITY, encoding="utf-8")
     seen: dict[str, Any] = {}
@@ -795,7 +794,15 @@ def test_an_unset_credential_is_read_from_the_dev_store_by_key_and_never_printed
         raise probe.ProbeInputError("stop after the credential resolved")
 
     monkeypatch.setattr(probe, "observe_live", stop)
-    code = probe.main(_live_args(tmp_path, "--credential-store-key", "STORE_KEY_NAME"))
+    code = probe.main(
+        _live_args(
+            tmp_path,
+            "--credential-store-key",
+            "STORE_KEY_NAME",
+            "--credential-identity-file",
+            str(tmp_path / ".omnibase" / ".env"),
+        )
+    )
     captured = capsys.readouterr()
     assert code == probe.EXIT_INPUT
     assert seen["folder"] == "/shared/env"
@@ -813,7 +820,6 @@ def test_an_unreadable_store_key_exits_2_naming_env_var_key_and_folder(
     from omnibase_infra.handlers import c16_credential_store as store
 
     monkeypatch.delenv("OMN27508_TEST_UNSET", raising=False)
-    monkeypatch.setenv("HOME", str(tmp_path))
     (tmp_path / ".omnibase").mkdir()
     (tmp_path / ".omnibase" / ".env").write_text(_STORE_IDENTITY, encoding="utf-8")
 
@@ -821,7 +827,15 @@ def test_an_unreadable_store_key_exits_2_naming_env_var_key_and_folder(
         raise store.HostStoreError("/shared/env does not answer for: STORE_KEY_NAME")
 
     monkeypatch.setattr(store, "read_host_store", refuse)
-    code = probe.main(_live_args(tmp_path, "--credential-store-key", "STORE_KEY_NAME"))
+    code = probe.main(
+        _live_args(
+            tmp_path,
+            "--credential-store-key",
+            "STORE_KEY_NAME",
+            "--credential-identity-file",
+            str(tmp_path / ".omnibase" / ".env"),
+        )
+    )
     err = capsys.readouterr().err
     assert code == probe.EXIT_INPUT == 2
     for named in ("OMN27508_TEST_UNSET", "STORE_KEY_NAME", "/shared/env"):
