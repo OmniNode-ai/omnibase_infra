@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+# OMN-19415: which settings store record holds each service's database
+# connection limit. No limit value lives here: the values are the store's.
+#
+# The record is the overlay named by store_overlay. Its document is
+# {"services": {<service>: {"pool_max_size": <n>, "rollout_copies": <n>}}}:
+# pool_max_size bounds every pool the service opens, and rollout_copies is the
+# number of copies a rollout runs at once.
+#
+# `pools` names each pool the service opens from this repository and how many
+# of it one process opens. state_io opens one per contract that declares it.
+store_overlay: database_connection_limits
+services:
+  omninode-runtime:
+    runtime_profile: main
+    pools:
+      db_handler: 1
+      state_io: 7
+      contract_dependency: 1
+# Services that open the shared database and do not yet read a stored limit.
+undeclared:
+  - runtime-effects
+  - runtime-worker
+  - runtime profiles projection-api and tenant-projection
+  - the consumer services under docker/catalog/services
+  - inside omninode-runtime, the registration, DLQ plugin, DLQ tracking, idempotency store, baselines compute and savings correlation pools
+  - the pools that omnimarket handlers open inside omninode-runtime

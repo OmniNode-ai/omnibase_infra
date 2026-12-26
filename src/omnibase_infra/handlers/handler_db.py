@@ -100,6 +100,7 @@ from omnibase_infra.handlers.models import (
     ModelDbQueryResponse,
 )
 from omnibase_infra.mixins import MixinAsyncCircuitBreaker, MixinEnvelopeExtraction
+from omnibase_infra.models import model_db_pool_limit as db_limit
 from omnibase_infra.utils.util_env_parsing import parse_env_float, parse_env_int
 
 logger = logging.getLogger(__name__)
@@ -140,15 +141,8 @@ except (ImportError, ValueError):
 
 # MVP pool size fixed at 5 connections.
 # Note: Recommended range is 10-20 for production workloads.
-# Configurable pool size deferred to Beta release.
-_DEFAULT_POOL_SIZE: int = parse_env_int(
-    "ONEX_DB_POOL_SIZE",
-    5,
-    min_value=1,
-    max_value=100,
-    transport_type=EnumInfraTransportType.DATABASE,
-    service_name="db_handler",
-)
+# A stored limit replaces it (OMN-19415).
+_DEFAULT_POOL_SIZE: int = 5
 
 # Handler ID for ModelHandlerOutput
 HANDLER_ID_DB: str = "db-handler"
@@ -379,6 +373,11 @@ class HandlerDb(MixinAsyncCircuitBreaker, MixinEnvelopeExtraction):
         timeout_raw = config.get("timeout", _DEFAULT_TIMEOUT_SECONDS)
         if isinstance(timeout_raw, int | float):
             self._timeout = float(timeout_raw)
+
+        # Outside the try: a refused limit keeps its sum and server limit.
+        self._pool_size = await db_limit.resolve_pool_max_size(
+            "db_handler", self._pool_size, dsn=dsn
+        )
 
         try:
             self._pool = await asyncpg.create_pool(

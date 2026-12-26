@@ -35,6 +35,7 @@ from omnibase_infra.errors import (
     ModelInfraErrorContext,
     ProtocolConfigurationError,
 )
+from omnibase_infra.models.model_db_pool_limit import open_limited_pool
 from omnibase_infra.runtime.models.model_http_client_config import (
     ModelHttpClientConfig,
 )
@@ -367,8 +368,7 @@ class DependencyMaterializer:
                 if self._config is not None
                 else ModelPostgresPoolConfig.from_env()
             )
-            provider = ProviderPostgresPool(pg_config)
-            resource = await provider.create()
+            resource = await open_limited_pool("contract_dependency", pg_config)
             self._close_funcs[resource_type] = ProviderPostgresPool.close
             return resource
 

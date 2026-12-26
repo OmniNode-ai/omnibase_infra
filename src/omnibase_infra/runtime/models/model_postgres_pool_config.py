@@ -121,7 +121,8 @@ class ModelPostgresPoolConfig(BaseModel):
         """Create config from a ``*_DB_URL`` environment variable.
 
         Parses the DSN to extract host, port, user, password, and database.
-        Pool-size overrides are still read from ``POSTGRES_POOL_*`` env vars.
+        Pool sizes are not read from the process: a service's limit is the
+        settings store's (OMN-19415).
         SSL is read from ``POSTGRES_SSL_MODE`` / ``POSTGRES_SSL_CA_FILE``;
         both default to empty string (no SSL override — see ``ssl_mode``
         field docs), so this is opt-in and does not affect existing deploys.
@@ -145,23 +146,8 @@ class ModelPostgresPoolConfig(BaseModel):
             )
             raise ValueError(msg)
 
-        min_size_raw = os.getenv("POSTGRES_POOL_MIN_SIZE", "2")
-        max_size_raw = os.getenv("POSTGRES_POOL_MAX_SIZE", "10")
-        try:
-            min_size = int(min_size_raw)
-        except ValueError as e:
-            msg = f"POSTGRES_POOL_MIN_SIZE must be an integer, got '{min_size_raw}'"
-            raise ValueError(msg) from e
-        try:
-            max_size = int(max_size_raw)
-        except ValueError as e:
-            msg = f"POSTGRES_POOL_MAX_SIZE must be an integer, got '{max_size_raw}'"
-            raise ValueError(msg) from e
-
         return cls.from_dsn(
             db_url,
-            min_size=min_size,
-            max_size=max_size,
             ssl_mode=os.getenv("POSTGRES_SSL_MODE", "").strip(),
             ssl_ca_file=os.getenv("POSTGRES_SSL_CA_FILE", "").strip(),
         )
