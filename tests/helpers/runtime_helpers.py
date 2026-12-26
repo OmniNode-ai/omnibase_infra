@@ -21,9 +21,15 @@ Usage::
 
 from __future__ import annotations
 
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
+from omnibase_infra.handlers.handler_runtime_introspection_startup import (
+    HandlerRuntimeIntrospectionStartup,
+)
 from omnibase_infra.protocols.protocol_container_aware import ProtocolContainerAware
+from omnibase_infra.runtime.handler_plugin_loader import HandlerPluginLoader
+from omnibase_infra.runtime.handler_pool import HandlerPool
 
 
 def make_runtime_config(**overrides: object) -> dict[str, object]:
@@ -127,3 +133,12 @@ def seed_mock_handlers(
     # mock handlers for testing.  See RuntimeHostProcess.start() for the
     # fail-fast validation that requires this.
     process._handlers = {"mock": mock_handler}  # type: ignore[attr-defined]
+
+
+def injected_host_parts() -> dict[str, Any]:
+    """The parts a caller of ``RuntimeHostProcess`` supplies (OMN-28534)."""
+    return {
+        "plugin_loader_factory": HandlerPluginLoader,
+        "handler_pool_factory": HandlerPool,
+        "introspection_startup": HandlerRuntimeIntrospectionStartup(),
+    }

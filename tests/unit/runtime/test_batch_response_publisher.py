@@ -31,6 +31,7 @@ from omnibase_infra.runtime.models.model_batch_publisher_config import (
     MIN_FLUSH_INTERVAL_MS,
     ModelBatchPublisherConfig,
 )
+from tests.helpers.runtime_helpers import injected_host_parts
 
 # =============================================================================
 # Fixtures
@@ -469,7 +470,9 @@ class TestRuntimeHostProcessIntegration:
 
         bus = EventBusInmemory()
         config = make_runtime_config()
-        process = RuntimeHostProcess(event_bus=bus, config=config)
+        process = RuntimeHostProcess(
+            **injected_host_parts(), event_bus=bus, config=config
+        )
         assert process.batch_publisher is None
         assert process.batch_response_enabled is False
 
@@ -487,7 +490,9 @@ class TestRuntimeHostProcessIntegration:
             batch_response_size=5,
             batch_flush_interval_ms=200,
         )
-        process = RuntimeHostProcess(event_bus=bus, config=config)
+        process = RuntimeHostProcess(
+            **injected_host_parts(), event_bus=bus, config=config
+        )
         assert process.batch_publisher is not None
         assert process.batch_response_enabled is True
         assert process.batch_publisher.config.batch_size == 5
@@ -503,7 +508,9 @@ class TestRuntimeHostProcessIntegration:
 
         bus = EventBusInmemory()
         config = make_runtime_config(batch_response_enabled="true")
-        process = RuntimeHostProcess(event_bus=bus, config=config)
+        process = RuntimeHostProcess(
+            **injected_host_parts(), event_bus=bus, config=config
+        )
         assert process.batch_response_enabled is True
 
     @pytest.mark.asyncio
@@ -522,7 +529,9 @@ class TestRuntimeHostProcessIntegration:
 
         bus = EventBusInmemory()
         config = make_runtime_config(batch_response_enabled=True)
-        process = RuntimeHostProcess(event_bus=bus, config=config)
+        process = RuntimeHostProcess(
+            **injected_host_parts(), event_bus=bus, config=config
+        )
 
         # Seed mock handlers to pass the no-handlers check
         seed_mock_handlers(process)

@@ -19,7 +19,11 @@ from omnibase_infra.event_bus.event_bus_inmemory import EventBusInmemory
 from omnibase_infra.models.runtime import ModelRuntimeIntrospectionConfig
 from omnibase_infra.runtime.runtime_host_process import RuntimeHostProcess
 from omnibase_infra.services.service_node_introspection import ServiceNodeIntrospection
-from tests.helpers.runtime_helpers import make_runtime_config, seed_mock_handlers
+from tests.helpers.runtime_helpers import (
+    injected_host_parts,
+    make_runtime_config,
+    seed_mock_handlers,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -69,6 +73,7 @@ async def test_runtime_start_warms_before_the_introspection_step(
 
     bus = _KafkaLikeBus(AsyncMock(side_effect=_partitions), order)
     process = RuntimeHostProcess(
+        **injected_host_parts(),
         event_bus=bus,
         config=make_runtime_config(),
         introspection_service=_service(bus),

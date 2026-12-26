@@ -21,7 +21,11 @@ from omnibase_infra.runtime.runtime_host_process import RuntimeHostProcess
 from omnibase_infra.runtime.service_dispatch_result_applier import (
     DispatchResultApplier,
 )
-from tests.helpers.runtime_helpers import make_runtime_config, seed_mock_handlers
+from tests.helpers.runtime_helpers import (
+    injected_host_parts,
+    make_runtime_config,
+    seed_mock_handlers,
+)
 
 
 def _make_registry(
@@ -101,6 +105,7 @@ class TestHealthCheckPublishedEventsMapWiring:
         )
         bus = EventBusInmemory()
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             container=container,
             event_bus=bus,
             config=make_runtime_config(),
@@ -126,6 +131,7 @@ class TestHealthCheckPublishedEventsMapWiring:
         container = _make_container_with_applier(output_topic_map={})
         bus = EventBusInmemory()
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             container=container,
             event_bus=bus,
             config=make_runtime_config(),
@@ -153,6 +159,7 @@ class TestHealthCheckPublishedEventsMapWiring:
         container = _make_container_without_applier()
         bus = EventBusInmemory()
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             container=container,
             event_bus=bus,
             config=make_runtime_config(),
@@ -171,6 +178,7 @@ class TestHealthCheckPublishedEventsMapWiring:
         """health_check() returns empty components when no container is provided."""
         bus = EventBusInmemory()
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=bus,
             config=make_runtime_config(),
         )

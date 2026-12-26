@@ -28,7 +28,11 @@ from omnibase_infra.models.model_event_bus_recovery_config import (
 )
 from omnibase_infra.runtime.runtime_host_process import RuntimeHostProcess
 from omnibase_infra.services.health_checker import ServiceHealth
-from tests.helpers.runtime_helpers import make_runtime_config, seed_mock_handlers
+from tests.helpers.runtime_helpers import (
+    injected_host_parts,
+    make_runtime_config,
+    seed_mock_handlers,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -395,6 +399,7 @@ async def test_runtime_serves_unready_to_clients_while_the_broker_is_lost(
     monkeypatch.setattr(EventBusKafka, "start", start_kafka)
     monkeypatch.setattr(bus, "_sleep_before_retry", wait)
     process = RuntimeHostProcess(
+        **injected_host_parts(),
         container=MagicMock(service_registry=None),
         event_bus=bus,
         config=make_runtime_config(),
