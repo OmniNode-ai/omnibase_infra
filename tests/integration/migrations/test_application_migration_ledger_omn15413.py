@@ -568,6 +568,7 @@ def _synthetic_migration_tree(tmp_path: Path) -> tuple[Path, str, str]:
     ledger_dir.mkdir(parents=True)
     node_dir.mkdir(parents=True)
     shutil.copy2(BOOTSTRAP, ledger_dir / "bootstrap.sql")
+    shutil.copy2(LEDGER_DIR / "cloud-history-export.sql", ledger_dir)
 
     (migrations_dir / "000_db_metadata.sql").write_text(
         """

@@ -14,9 +14,6 @@
 # checks the sentinel flag. It replaces the docker-entrypoint-initdb.d-only
 # mechanism for keeping warm Postgres volumes up-to-date with new migrations.
 #
-# Ticket: OMN-4175 (Forward migration runner for warm Postgres volumes)
-# Ticket: OMN-13062 (migration-gate vacuity fix — retro A-10)
-#
 # ---------------------------------------------------------------------------
 # Sentinel discipline (OMN-13062)
 # ---------------------------------------------------------------------------
@@ -64,6 +61,11 @@
 # every compose lane applied the gated migrations unattended. See
 # FENCED_NODE_MIGRATION_IDS below for the semantics and the seam.
 #
+# Read-only check (OMN-28271), run before a new runtime image takes a member:
+#   run-forward-migrations.sh --check-pending [--left-out <step id>]...
+# It applies nothing and prints every bundle step the two databases have not applied.
+# Exit 0: none, or each is named with --left-out. 1: refused. 2: could not check.
+#
 # Environment:
 #   POSTGRES_USER     (default: postgres)
 #   POSTGRES_PASSWORD (required)
@@ -103,6 +105,22 @@
 #     runs after this runner).
 
 set -e
+
+# An argument this runner does not know must never fall through to applying.
+CHECK_PENDING=0
+LEFT_OUT_IDS=""
+if [ "$#" -gt 0 ]; then
+  usage="usage: run-forward-migrations.sh [--check-pending [--left-out <step id>]...]"
+  [ "$1" = "--check-pending" ] || { echo "$usage" >&2; exit 2; }
+  CHECK_PENDING=1
+  shift
+  while [ "$#" -gt 0 ]; do
+    [ "$1" = "--left-out" ] && [ "$#" -ge 2 ] || { echo "$usage" >&2; exit 2; }
+    LEFT_OUT_IDS="${LEFT_OUT_IDS}
+$2"
+    shift 2
+  done
+fi
 
 PGUSER="${POSTGRES_USER:-postgres}"
 PGHOST="${POSTGRES_HOST:-postgres}"
@@ -462,6 +480,7 @@ VERIFIED_CROSS_SOURCE_ADOPTIONS="${MIGRATIONS_DIR}/_ledger/verified-cross-source
 # scripts/migrations/verify_migration_checksum_adoption.py --emit-adoptions.
 VERIFIED_CANONICAL_ADOPTIONS="${MIGRATIONS_DIR}/_ledger/verified-canonical-adoptions.tsv"
 CLOUD_MIGRATION_ALIASES="${MIGRATIONS_DIR}/_ledger/cloud-migration-aliases.tsv"
+CLOUD_HISTORY_EXPORT="${MIGRATIONS_DIR}/_ledger/cloud-history-export.sql"
 
 export PGPASSWORD="${POSTGRES_PASSWORD}"
 
@@ -861,6 +880,85 @@ is_lane_released_node_migration() {
   printf '%s\n' "${LANE_RELEASED_NODE_MIGRATION_IDS}" | grep -Fxq "${candidate}"
 }
 # ---- END operator fence — node migration ids (OMN-15336) ----
+
+# ---- BEGIN read-only pending-steps check (OMN-28271) ----
+# Reads both ledger layouts a lane holds: this runner's (public.schema_migrations
+# by migration_id, platform_catalog.schema_migrations) and the cluster migrate
+# Job's (public.schema_migrations by version, public.node_schema_migrations). A
+# step held by the operator fence is not applied either, so it is listed too.
+pending_query() {
+  psql -X -qAt -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$1" -v ON_ERROR_STOP=1 -c "$2" || {
+    echo "[forward-migration] CANNOT CHECK: the query on database $1 failed" >&2
+    exit 2
+  }
+}
+
+pending_report() {
+  _pr_database="$1"
+  _pr_step="$2"
+  _pr_applied="$3"
+  if printf '%s\n' "$_pr_applied" | grep -Fxq "$_pr_step"; then
+    return 0
+  fi
+  _pr_note=""
+  if is_fenced_node_migration "$_pr_step" && ! is_lane_released_node_migration "$_pr_step"; then
+    _pr_note=" (held by the operator fence)"
+  fi
+  if printf '%s\n' "$LEFT_OUT_IDS" | grep -Fxq "$_pr_step"; then
+    echo "LEFT-OUT ${_pr_database} ${_pr_step}${_pr_note}"
+  else
+    echo "MISSING ${_pr_database} ${_pr_step}${_pr_note}"
+    PENDING_REFUSED=$((PENDING_REFUSED + 1))
+  fi
+}
+
+if [ "$CHECK_PENDING" -eq 1 ]; then
+  # The server refuses any write from the sessions opened below.
+  export PGOPTIONS="${PGOPTIONS:-} -c default_transaction_read_only=on"
+  # An unmatched glob stays literal: a bundle with no step must not read as a pass.
+  for flat_first in "${MIGRATIONS_DIR}"/*.sql; do break; done
+  for node_first in "${NODE_MIGRATIONS_DIR}"/*/*.sql; do break; done
+  if [ ! -f "$flat_first" ] || [ ! -f "$node_first" ]; then
+    echo "[forward-migration] CANNOT CHECK: ${MIGRATIONS_DIR} does not hold both flat and node steps" >&2
+    exit 2
+  fi
+
+  flat_column="$(pending_query "$PGDB" "SELECT attname FROM pg_attribute WHERE attrelid = to_regclass('public.schema_migrations') AND attname IN ('migration_id', 'version') AND NOT attisdropped ORDER BY attname LIMIT 1")"
+  flat_applied=""
+  case "$flat_column" in
+    migration_id) flat_applied="$(pending_query "$PGDB" "SELECT migration_id FROM public.schema_migrations")" ;;
+    version) flat_applied="$(pending_query "$PGDB" "SELECT 'docker/' || version FROM public.schema_migrations")" ;;
+  esac
+
+  node_applied=""
+  for node_ledger in platform_catalog.schema_migrations public.node_schema_migrations; do
+    ledger_present="$(pending_query "$NODE_PGDB" "SELECT to_regclass('${node_ledger}') IS NOT NULL")"
+    [ "$ledger_present" = "t" ] || continue
+    ledger_filter=""
+    # A legacy attestation is not an applied file; this runner refuses it too.
+    [ "$node_ledger" != "platform_catalog.schema_migrations" ] || ledger_filter="WHERE checksum_kind = 'content_sha256'"
+    ledger_rows="$(pending_query "$NODE_PGDB" "SELECT version FROM ${node_ledger} ${ledger_filter}")"
+    node_applied="${node_applied}
+${ledger_rows}"
+  done
+
+  PENDING_REFUSED=0
+  for migration_file in "${MIGRATIONS_DIR}"/*.sql; do
+    pending_report "$PGDB" "docker/$(basename "$migration_file")" "$flat_applied"
+  done
+  for migration_file in "${NODE_MIGRATIONS_DIR}"/*/*.sql; do
+    node_name="$(basename "$(dirname "$migration_file")")"
+    pending_report "$NODE_PGDB" "node:${node_name}:$(basename "$migration_file")" "$node_applied"
+  done
+
+  if [ "$PENDING_REFUSED" -gt 0 ]; then
+    echo "[forward-migration] REFUSED: ${PENDING_REFUSED} step(s) not applied and not named as left out. Nothing was changed." >&2
+    exit 1
+  fi
+  echo "[forward-migration] PASS: every step of the bundle is applied or named as left out. Nothing was changed."
+  exit 0
+fi
+# ---- END read-only pending-steps check (OMN-28271) ----
 
 # ---------------------------------------------------------------------------
 # 0. Wait for Postgres to be ready (first-boot initdb race guard, OMN-13062)
@@ -1549,6 +1647,7 @@ import_cloud_history() {
   fi
   stage_file="$(mktemp)"
   validate_client_file_path "$CLOUD_MIGRATION_ALIASES"
+  validate_client_file_path "$CLOUD_HISTORY_EXPORT"
   psql -X -q -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$cloud_database" \
     -v ON_ERROR_STOP=1 \
     -c "CREATE TEMP TABLE onex_cloud_migration_alias (
@@ -1567,168 +1666,7 @@ import_cloud_history() {
         )" \
     -c "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY" \
     -c "\copy onex_cloud_migration_alias FROM '${CLOUD_MIGRATION_ALIASES}' WITH (FORMAT text, DELIMITER E'\t')" \
-    -f - <<'EOSQL' >"$stage_file"
-DO $cloud_history_export$
-DECLARE
-  schema_columns TEXT;
-  log_columns TEXT;
-  -- OMN-18553: the two alias refusals below used to name nothing, so finding
-  -- out WHICH rows they refused meant probing the live database by hand. These
-  -- carry the offending names into the message instead.
-  unresolved_aliases TEXT;
-  unimportable_aliases TEXT;
-BEGIN
-  SELECT coalesce(string_agg(column_name, ',' ORDER BY column_name), '')
-  INTO schema_columns
-  FROM information_schema.columns
-  WHERE table_schema = 'public' AND table_name = 'schema_migrations';
-  SELECT coalesce(string_agg(column_name, ',' ORDER BY column_name), '')
-  INTO log_columns
-  FROM information_schema.columns
-  WHERE table_schema = 'public' AND table_name = 'migrations_log';
-
-  IF schema_columns = '' THEN
-    IF log_columns <> '' THEN
-      RAISE EXCEPTION
-        'cloud migrations_log is audit-only: applied-set ledger is absent';
-    END IF;
-    RETURN;
-  END IF;
-  IF schema_columns <> 'applied_at,checksum,version' OR EXISTS (
-    SELECT 1
-    FROM information_schema.columns
-    WHERE table_schema = 'public' AND table_name = 'schema_migrations'
-      AND (
-        (column_name = 'version'
-          AND (udt_name <> 'text' OR is_nullable <> 'NO'))
-        OR (column_name = 'checksum' AND udt_name <> 'text')
-        OR (column_name = 'applied_at'
-          AND (udt_name <> 'timestamptz' OR is_nullable <> 'NO'))
-      )
-  ) THEN
-    RAISE EXCEPTION
-      'unknown cloud applied-set ledger shape: public.schema_migrations (%)',
-      schema_columns;
-  END IF;
-
-  IF log_columns <> '' AND (
-    NOT ('migration_name' = ANY (string_to_array(log_columns, ',')))
-    OR NOT ('direction' = ANY (string_to_array(log_columns, ',')))
-    OR NOT ('executed_at' = ANY (string_to_array(log_columns, ',')))
-    OR EXISTS (
-      SELECT 1
-      FROM information_schema.columns
-      WHERE table_schema = 'public' AND table_name = 'migrations_log'
-        AND (
-          (column_name IN ('migration_name', 'direction')
-            AND (udt_name <> 'text' OR is_nullable <> 'NO'))
-          OR (column_name = 'executed_at'
-            AND (udt_name <> 'timestamptz' OR is_nullable <> 'NO'))
-        )
-    )
-  ) THEN
-    RAISE EXCEPTION
-      'unknown cloud audit ledger shape: public.migrations_log (%)', log_columns;
-  END IF;
-
-  IF log_columns = '' THEN
-    INSERT INTO onex_cloud_migration_export
-    SELECT
-      'omninode-cloud',
-      'service:onex_api',
-      'legacy_unclassified',
-      applied.version,
-      CASE
-        WHEN applied.checksum ~ '^[0-9a-f]{64}$' THEN applied.checksum
-        ELSE encode(sha256(convert_to(
-          'omninode-cloud|legacy_unclassified|' || applied.version || '|' ||
-          coalesce(applied.checksum, '<NULL>'), 'UTF8'
-        )), 'hex')
-      END,
-      CASE
-        WHEN applied.checksum ~ '^[0-9a-f]{64}$' THEN 'content_sha256'
-        ELSE 'legacy_attestation'
-      END,
-      applied.applied_at,
-      format(
-        'legacy:%s:public.schema_migrations:version:%s:raw-checksum=%s',
-        current_database(), applied.version, coalesce(applied.checksum, '<NULL>')
-      )
-    FROM public.schema_migrations applied
-    ORDER BY applied.version;
-    RETURN;
-  END IF;
-
-  IF EXISTS (
-    SELECT 1 FROM public.migrations_log
-    WHERE direction IS NULL OR direction NOT IN ('forward', 'rollback')
-  ) THEN
-    RAISE EXCEPTION 'unknown cloud migrations_log direction';
-  END IF;
-  SELECT string_agg(DISTINCT log.migration_name, ', ' ORDER BY log.migration_name)
-    INTO unresolved_aliases
-    FROM public.migrations_log log
-    LEFT JOIN onex_cloud_migration_alias alias
-      ON alias.migration_name = log.migration_name
-   WHERE alias.migration_name IS NULL;
-  IF unresolved_aliases IS NOT NULL THEN
-    RAISE EXCEPTION
-      'unknown cloud migrations_log alias: %. Declare each in docker/migrations/forward/_ledger/cloud-migration-aliases.tsv as "<name>	ab<runner_version>.sql" (OMN-18553)',
-      unresolved_aliases;
-  END IF;
-  SELECT string_agg(DISTINCT log.migration_name, ', ' ORDER BY log.migration_name)
-    INTO unimportable_aliases
-    FROM public.migrations_log log
-    JOIN onex_cloud_migration_alias alias
-      ON alias.migration_name = log.migration_name
-    LEFT JOIN public.schema_migrations applied
-      ON applied.version = alias.runner_version
-   WHERE applied.version IS NULL;
-  IF unimportable_aliases IS NOT NULL THEN
-    RAISE EXCEPTION
-      'cloud migrations_log is audit-only: log-only alias cannot be imported as applied: % (OMN-18553)',
-      unimportable_aliases;
-  END IF;
-
-  INSERT INTO onex_cloud_migration_export
-  SELECT
-    'omninode-cloud',
-    'service:onex_api',
-    'legacy_unclassified',
-    applied.version,
-    CASE
-      WHEN applied.checksum ~ '^[0-9a-f]{64}$' THEN applied.checksum
-      ELSE encode(sha256(convert_to(
-        'omninode-cloud|legacy_unclassified|' || applied.version || '|' ||
-        coalesce(applied.checksum, '<NULL>'), 'UTF8'
-      )), 'hex')
-    END,
-    CASE
-      WHEN applied.checksum ~ '^[0-9a-f]{64}$' THEN 'content_sha256'
-      ELSE 'legacy_attestation'
-    END,
-    applied.applied_at,
-    format(
-      'legacy:%s:public.schema_migrations:version:%s:raw-checksum=%s%s',
-      current_database(), applied.version, coalesce(applied.checksum, '<NULL>'),
-      CASE WHEN bool_or(log.migration_name IS NOT NULL)
-        THEN ';migrations_log:' || max(log.migration_name)
-        ELSE ''
-      END
-    )
-  FROM public.schema_migrations applied
-  LEFT JOIN onex_cloud_migration_alias alias
-    ON alias.runner_version = applied.version
-  LEFT JOIN public.migrations_log log
-    ON log.migration_name = alias.migration_name
-  GROUP BY applied.version, applied.checksum, applied.applied_at
-  ORDER BY applied.version;
-END
-$cloud_history_export$;
-
-COPY onex_cloud_migration_export TO STDOUT WITH (FORMAT csv);
-COMMIT;
-EOSQL
+    -f "$CLOUD_HISTORY_EXPORT" >"$stage_file"
   import_ledger_stage "$target_database" "$stage_file"
   rm -f "$stage_file"
 }
