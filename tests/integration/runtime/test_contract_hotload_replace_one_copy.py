@@ -20,8 +20,13 @@ from uuid import uuid4
 import pytest
 import yaml
 
+from omnibase_core.container import ModelONEXContainer
 from omnibase_core.models.events.model_event_envelope import ModelEventEnvelope
 from omnibase_infra.event_bus.event_bus_inmemory import EventBusInmemory
+from omnibase_infra.handlers.contract_result_appliers import (
+    ResultApplierDerivation,
+    StartupWiringInputs,
+)
 from omnibase_infra.handlers.contract_sent_wiring import parse_as_startup
 from omnibase_infra.handlers.handler_ticket_contract_compose import (
     HandlerTicketContractCompose,
@@ -843,3 +848,61 @@ def test_no_database_needed_kept_contract_text_is_never_partial(
 
     assert seen == [(text, text)]
     assert [item.name for item in path.parent.iterdir()] == [path.name]
+
+
+@pytest.mark.parametrize("shutdown_raises", [False, True])
+async def test_no_database_needed_started_effect_handler_is_shut_down_once(
+    runtime: _Runtime, shutdown_raises: bool
+) -> None:
+    """An effect handler started for a sent contract is not left by a failed load."""
+    calls: list[str] = []
+
+    class _Effect:
+        async def initialize(self, config: dict[str, object]) -> None:
+            calls.append("initialize")
+
+        async def handle(self, envelope: object) -> None:
+            return None
+
+        async def shutdown(self) -> None:
+            calls.append("shutdown")
+            if shutdown_raises:
+                raise RuntimeError("shutdown refused")
+
+    data, second = _two_topics("effect")
+    data.pop("published_events", None)
+    data["intent_consumption"] = {"intent_routing_table": {"sent.effect": data["name"]}}
+    runtime.host._sent_wiring_inputs = None
+    inputs = StartupWiringInputs(
+        derivation=ResultApplierDerivation(
+            event_bus=runtime.bus,
+            container=ModelONEXContainer(),
+            database_dsn="unused",
+            output_topic=data["event_bus"]["publish_topics"][0],
+            correlation_id=uuid4(),
+            is_raw_event_projection=lambda contract: True,
+            build_effect_handler=lambda ref: _Effect(),
+        )
+    )
+    subscribe = runtime.bus.subscribe
+
+    async def _refuse_second(*args: object, **kwargs: object):
+        if kwargs["topic"] == second:
+            raise RuntimeError("subscribe refused")
+        return await subscribe(*args, **kwargs)
+
+    runtime.bus.subscribe = _refuse_second
+    assert runtime.cache(data)
+    result = await runtime.source.materialize_cached_contract(
+        node_name=str(data["name"]),
+        dispatch_engine=runtime.engine,
+        event_bus=runtime.bus,
+        environment="test",
+        startup_inputs=inputs,
+    )
+    runtime.bus.subscribe = subscribe
+
+    assert result.status is EnumMaterializationStatus.REJECTED
+    assert calls == ["initialize", "shutdown"]
+    assert await _answers_after_failure_and_retry(runtime, "effect") == (0, 1)
+    assert calls == ["initialize", "shutdown"]

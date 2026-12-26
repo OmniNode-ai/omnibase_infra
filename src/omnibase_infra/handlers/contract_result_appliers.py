@@ -106,6 +106,7 @@ class ResultApplierDerivation:
         contracts: Iterable[ModelDiscoveredContract],
         appliers: dict[str, ProtocolDispatchResultApplier],
         effect_contracts: Iterable[ModelDiscoveredContract],
+        started: list[ProtocolIntentEffectHandler] | None = None,
     ) -> None:
         """Derive appliers for audit/projection consumers that emit intents.
 
@@ -168,6 +169,8 @@ class ResultApplierDerivation:
                     )
                 effect_handler = self.build_effect_handler(ref)
                 await effect_handler.initialize({})
+                if started is not None:
+                    started.append(effect_handler)
                 executor.register_handler(
                     intent_type, IntentEffectDispatchBridge(effect_handler)
                 )
@@ -201,7 +204,9 @@ class StartupWiringInputs:
     effect_contracts: tuple[ModelDiscoveredContract, ...] = ()
 
     async def appliers_for(
-        self, contract: ModelDiscoveredContract
+        self,
+        contract: ModelDiscoveredContract,
+        started: list[ProtocolIntentEffectHandler] | None = None,
     ) -> dict[str, ProtocolDispatchResultApplier]:
         """Return start-up's appliers, with the one a sent contract derives."""
         appliers = dict(self.result_appliers)
@@ -210,6 +215,6 @@ class StartupWiringInputs:
         placeholders = set(self.placeholders)
         self.derivation.from_published_events((contract,), appliers, placeholders)
         await self.derivation.from_intent_routing(
-            (contract,), appliers, (*self.effect_contracts, contract)
+            (contract,), appliers, (*self.effect_contracts, contract), started
         )
         return appliers

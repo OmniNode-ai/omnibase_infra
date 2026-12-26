@@ -7,7 +7,8 @@ into the dispatch engine exactly as one found on disk at start-up, whether or
 not it declares a database. A node contract is read by the parser start-up
 uses. A first wire that fails switches off every callback it subscribed, so
 none can answer again whatever its stop does, and then releases every
-dispatcher, route and subscription it added.
+dispatcher, route and subscription it added, and shuts down an effect handler
+started for it.
 """
 
 from __future__ import annotations
@@ -27,7 +28,10 @@ from typing import TYPE_CHECKING, cast, get_args
 from uuid import UUID, uuid4
 
 from omnibase_core.models.primitives.model_semver import ModelSemVer
-from omnibase_infra.handlers.contract_result_appliers import StartupWiringInputs
+from omnibase_infra.handlers.contract_result_appliers import (
+    ProtocolIntentEffectHandler,
+    StartupWiringInputs,
+)
 from omnibase_infra.models.event_bus.model_shutdown_drain_setting import (
     ModelShutdownDrainSetting,
 )
@@ -303,7 +307,7 @@ class _WireLedger:
 
 
 # Stops still running after their limit, held until they end.
-_late_stops: set[asyncio.Future[None]] = set()
+_late_stops: set[asyncio.Task[None]] = set()
 
 
 _ledger: ContextVar[_WireLedger | None] = ContextVar(
@@ -369,11 +373,53 @@ async def _stop_limit_seconds(event_bus: object | None) -> float:
     return configured if isinstance(configured, float) else 0.0
 
 
-def _late_stop_ended(stopping: asyncio.Future[None]) -> None:
+async def _ended_badly(
+    waited: Mapping[asyncio.Task[None], str], limit: float
+) -> list[tuple[str, str]]:
+    """Wait up to the limit; name what did not end well, and how."""
+    if waited:
+        await asyncio.wait(waited, timeout=limit)
+    bad: list[tuple[str, str]] = []
+    for future, name in waited.items():
+        if not future.done():
+            _late_stops.add(future)
+            future.add_done_callback(_late_stop_ended)
+            bad.append((name, f"still running after {limit}s"))
+        elif future.cancelled():
+            bad.append((name, "cancelled"))
+        elif (error := future.exception()) is not None:
+            bad.append((name, sanitize_error_message(cast("Exception", error))))
+    return bad
+
+
+async def _shut_down_started(
+    contract_name: str,
+    started: list[ProtocolIntentEffectHandler],
+    event_bus: object | None,
+) -> None:
+    """Shut down, once each, the effect handlers a failed load had started."""
+    stopping = {
+        asyncio.ensure_future(cast("Callable[[], Awaitable[None]]", stop)()): (
+            type(handler).__name__
+        )
+        for handler in started
+        if callable(stop := getattr(handler, "shutdown", None))
+    }
+    limit = await _stop_limit_seconds(event_bus)
+    for name, outcome in await _ended_badly(stopping, limit):
+        logger.error(
+            "Handler of sent contract %s not shut down: handler=%s %s",
+            contract_name,
+            name,
+            outcome,
+        )
+
+
+def _late_stop_ended(stopping: asyncio.Task[None]) -> None:
     """Forget a stop that outlived its limit, reading how it ended."""
     _late_stops.discard(stopping)
     if not stopping.cancelled() and stopping.exception() is not None:
-        logger.warning("A late subscription stop raised; its callback is off")
+        logger.warning("A late subscription stop or handler shutdown raised")
 
 
 async def _release(
@@ -403,19 +449,7 @@ async def _release(
             for topic, subscription in ledger.subscriptions
             if callable(stop := getattr(subscription, "stop", subscription))
         }
-        if stops:
-            await asyncio.wait(stops, timeout=limit)
-        for stopping, topic in stops.items():
-            if not stopping.done():
-                _late_stops.add(stopping)
-                stopping.add_done_callback(_late_stop_ended)
-                outcome = f"still running after {limit}s"
-            elif stopping.cancelled():
-                outcome = "cancelled"
-            elif (error := stopping.exception()) is not None:
-                outcome = sanitize_error_message(cast("Exception", error))
-            else:
-                continue
+        for topic, outcome in await _ended_badly(stops, limit):
             unstopped.append(topic)
             logger.error(
                 "Subscription of sent contract %s switched off but not stopped: "
@@ -567,10 +601,11 @@ async def activate_sent_contract(
         return reservation
     ready = False
     unstopped: list[str] = []
+    started: list[ProtocolIntentEffectHandler] = []
 
     async def _wire() -> ModelContractWiringResult:
         inputs = startup_inputs or StartupWiringInputs()
-        appliers = await inputs.appliers_for(contract)
+        appliers = await inputs.appliers_for(contract, started)
         return await wire_releasing_on_failure(
             name,
             dispatch_engine,
@@ -620,10 +655,14 @@ async def activate_sent_contract(
             reason = refusal_reason(contract)
             detail = result.reason
     finally:
-        with lock:
-            pending.discard(reservation)
-            if not ready:
-                reserved.discard(reservation)
+        try:
+            if not ready and started:
+                await _shut_down_started(name, started, event_bus)
+        finally:
+            with lock:
+                pending.discard(reservation)
+                if not ready:
+                    reserved.discard(reservation)
     if unstopped:
         detail += (
             f"; subscriptions switched off but not stopped: {', '.join(unstopped)}"
