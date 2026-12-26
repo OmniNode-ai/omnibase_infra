@@ -28,6 +28,11 @@ After=docker.service
 [Service]
 Type=oneshot
 
+# A oneshot unit has NO start limit by default, so one hung step leaves it
+# `activating` for good and the hourly timer starts nothing (OMN-26097). Under the
+# one-hour timer period; the passes' normal run time has not been measured.
+TimeoutStartSec=45min
+
 # The installer renders the selected registry root into this default.
 Environment="OMNI_HOME=%h/Code/omni_home"
 Environment="PATH=/usr/local/bin:/usr/bin:/bin"
@@ -68,13 +73,17 @@ ExecStart=/bin/bash "${OMNI_HOME}/omnibase_infra/scripts/disk-gc.sh" --execute
 ExecStart=/bin/bash "${OMNI_HOME}/omnibase_infra/scripts/docker-volume-gc.sh" --execute
 
 # 4. Watermark alert ratchet (non-zero exit on breach is expected; do not fail the unit).
-ExecStart=-/bin/bash "${OMNI_HOME}/omnibase_infra/scripts/disk-watermark-check.sh" --mount /data
+#    The broker login is passed by reference (OMN-26097): rpk reads RPK_USER / RPK_PASS /
+#    RPK_SASL_MECHANISM from the environment, filled here from the names the EnvironmentFile
+#    above is expected to carry, as lane-census-check.sh uses them. No value is in this file
+#    or on a command line.
+ExecStart=-/bin/bash -c 'if [[ -n "$$DEV_KAFKA_SASL_USERNAME" ]]; then export RPK_USER="$$DEV_KAFKA_SASL_USERNAME" RPK_PASS="$$DEV_KAFKA_SASL_PASSWORD" RPK_SASL_MECHANISM=SCRAM-SHA-256; fi; exec /bin/bash "$$@"' watermark "${OMNI_HOME}/omnibase_infra/scripts/disk-watermark-check.sh" --mount /data
 
 # 5. The same ratchet on /scratch, the CI runner scratch disk where a host has one (every
 #    runner's TMPDIR and job workspace), bytes and inodes (OMN-17427). On 2026-10-21 one reached
 #    100% of its inodes at 77% of its bytes and no alarm fired, because nothing watched it.
 #    --mount-optional makes this a quiet no-op on a host without /scratch.
-ExecStart=-/bin/bash "${OMNI_HOME}/omnibase_infra/scripts/disk-watermark-check.sh" --mount /scratch --mount-optional
+ExecStart=-/bin/bash -c 'if [[ -n "$$DEV_KAFKA_SASL_USERNAME" ]]; then export RPK_USER="$$DEV_KAFKA_SASL_USERNAME" RPK_PASS="$$DEV_KAFKA_SASL_PASSWORD" RPK_SASL_MECHANISM=SCRAM-SHA-256; fi; exec /bin/bash "$$@"' watermark "${OMNI_HOME}/omnibase_infra/scripts/disk-watermark-check.sh" --mount /scratch --mount-optional
 
 StandardOutput=journal
 StandardError=journal

@@ -482,6 +482,13 @@ jobs:
           set -euo pipefail
           cd omninode_infra
 
+          # OMN-27588. The values below go into a copy of the commit, never into
+          # this checkout: the manifests' own renderer refuses a git checkout, so
+          # that a filled file can never be one `git add` away from a push.
+          TREE="$(mktemp -d "${RUNNER_TEMP}/render-tree.XXXXXX")"
+          git archive HEAD k8s | tar -x -C "${TREE}"
+          cd "${TREE}"
+
           # Materialise the CI-only Secret values. --forbid-github-secrets makes
           # "no real staging credential reaches a throwaway cluster"
           # (OMN-17534 AC-5) a hard error rather than a convention: every value
@@ -496,7 +503,7 @@ jobs:
           # containers (14 Deployments, both CronJobs, the seed Job), which
           # omninode_infra's tests/k8s/test_onex_lab_overlay_omn17533.py proves
           # rather than assumes.
-          python3 ../omnibase_infra/scripts/ci/boot_gate.py pin-image \
+          python3 "${GITHUB_WORKSPACE}/omnibase_infra/scripts/ci/boot_gate.py" pin-image \
             --kustomization "${LAB_OVERLAY}/kustomization.yaml" \
             --name "${IMAGE_REF%@*}" \
             --digest "${IMAGE_DIGEST}"
