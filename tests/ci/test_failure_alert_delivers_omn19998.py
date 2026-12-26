@@ -11,6 +11,7 @@ answer.
 
 from __future__ import annotations
 
+import json
 import os
 import stat
 import subprocess
@@ -23,8 +24,6 @@ pytestmark = pytest.mark.unit
 
 _WORKFLOWS = Path(__file__).resolve().parents[2] / ".github" / "workflows"
 _ALERTING = ("nightly-integration.yml", "dep-provenance-lineage-live-canary.yml")
-# The body of run 51723566291, job 159920465311.
-_REFUSED = '{"ok":false,"error":"channel_not_found"}'
 
 
 def _step(workflow_file: str) -> dict[str, object]:
@@ -52,9 +51,16 @@ def _run(
 _STORED = {"SLACK_BOT_TOKEN": "stand-in", "SLACK_CHANNEL_ID": "C0STANDIN"}
 
 
+@pytest.mark.live_contact(
+    "tests/ci/fixtures/ci_live_contact/slack_refused_post_omn19998.json"
+)
 @pytest.mark.parametrize("workflow_file", _ALERTING)
-def test_refused_post_fails_the_step(tmp_path: Path, workflow_file: str) -> None:
-    done = _run(tmp_path, workflow_file, _REFUSED, **_STORED)
+def test_refused_post_fails_the_step(
+    tmp_path: Path, workflow_file: str, recorded_response: dict[str, object]
+) -> None:
+    answer = json.dumps(recorded_response["response"])
+
+    done = _run(tmp_path, workflow_file, answer, **_STORED)
 
     assert done.returncode != 0
     assert "channel_not_found" in done.stdout + done.stderr
