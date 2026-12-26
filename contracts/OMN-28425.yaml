@@ -57,7 +57,7 @@ dod_evidence:
     description: The running runtime asks who holds a position it could not write to. It fails on every image built without this change, and it is the evidence for AC4 after a deploy.
     source: manual
     execution_scope: local_done_gate
-    binds_ac: []
+    binds_ac: [AC4]
     checks:
       - check_type: command
         check_value: >-
