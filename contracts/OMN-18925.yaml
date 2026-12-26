@@ -14,6 +14,12 @@ requirements:
       - id: AC16
         statement: >-
           AC16: a delegate run ended by a signal records in its receipt the signal, its parent process id and its process group and unit, so the sender can be traced -- falsifier: a unit test that signals a run fails when the receipt lacks them
+  - id: req-omn18925-reply-timeout-wait
+    statement: A wait that ends with no terminal says how long it was.
+    acceptance:
+      - id: AC15
+        statement: >-
+          AC15: a delegate run whose wait ends with no terminal names in its receipt reason the number of seconds it waited -- falsifier: a unit test of the resolver with a wait of 300 s fails when the reason text holds no 300
   - id: req-omn18925-stale-receipt
     statement: A receipt left open by an ended client is closed.
     acceptance:
@@ -25,6 +31,10 @@ evidence_requirements:
     description: Writes a stale in_flight receipt and runs the closing step.
     command: >-
       uv run --frozen pytest tests/unit/cli/test_delegate_stale_receipt_omn18925.py -q -p no:cacheprovider
+  - kind: tests
+    description: A reply timeout after 300 s names 300 s in its reason.
+    command: >-
+      uv run --frozen pytest tests/unit/cli/test_delegate_reply_timeout_wait_omn18925.py -q -p no:cacheprovider
   - kind: tests
     description: Signals a run and reads the signal and process facts in its receipt.
     command: >-
@@ -53,6 +63,26 @@ dod_evidence:
       - check_type: command
         check_value: >-
           bash -o pipefail -c 'kubectl -n "${RUNTIME_NAMESPACE:?}" exec deploy/omninode-runtime -- python -c "from omnibase_infra.handlers.store_delegate_run_control import DelegateCallerInterruptedError as E; assert \"parent_pid\" in E(15).process_facts"'
+        cwd: .
+  - id: dod-omn18925-reply-timeout-wait
+    description: Red at the merge base (the reason holds no number), green on this head.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC15]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/cli/test_delegate_reply_timeout_wait_omn18925.py -q -p no:cacheprovider
+        cwd: .
+  - id: dod-omn18925-reply-timeout-wait-deployed
+    description: >-
+      The lab dev runtime's installed package names the seconds waited in a reply timeout reason. It fails on every image built without this change.
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: >-
+          bash -o pipefail -c 'kubectl -n "${RUNTIME_NAMESPACE:?}" exec deploy/omninode-runtime -- python -c "from omnibase_infra.cli.delegate_terminal_resolver import reply_timeout_error as f; assert \"300 s\" in str(f(dict(duration_ms=300000)))"'
         cwd: .
   - id: dod-omn18925-stale-receipt
     description: Red at the merge base (there is no closing step), green on this head.
