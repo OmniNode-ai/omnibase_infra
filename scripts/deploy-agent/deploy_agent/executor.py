@@ -5705,9 +5705,6 @@ class DeployExecutor:
             )
         else:
             try:
-                # OMN-22006: one service per `up`, each running before the next
-                # is touched; compose recreates only a service whose config hash
-                # or image id moved, so no two runtimes are ever stopped together.
                 prefix = cmd[: -len(requested_services)]
                 steps = [prefix + [x] for x in requested_services] if rolling else [cmd]
                 result, roll_error = load_dev_boot_guard(_STOP).run_compose_up_steps(
@@ -6809,12 +6806,12 @@ class DeployExecutor:
         )
         removed: list[str] = []
         try:
-            result = run_compose_recreate(
+            result = load_dev_boot_guard(_STOP).run_recreate(
                 argv,
                 timeout=VERIFY_RECREATE_TIMEOUT_SECONDS,
                 lane=lane,
                 services=[service],
-                env=_compose_env(),
+                execution=sys.modules[__name__],
                 removed=removed,
             )
         except subprocess.TimeoutExpired:
