@@ -266,7 +266,8 @@ def inmemory_mount_args(image_stamp: list[str], host_dir: Path) -> list[str]:
         edited if line.partition("  ")[2] == f"./{baked.name}" else line
         for line in image_stamp
     ]
-    assert stamp.count(edited) == 1, f"image stamp does not list {baked.name}"
+    # The image stamps the tree twice, so a file may have two lines.
+    assert edited in stamp, f"image stamp does not list {baked.name}"
     host_stamp = host_dir / "contracts_runtime.sha256"
     host_stamp.write_text("\n".join(stamp) + "\n", encoding="utf-8")
 

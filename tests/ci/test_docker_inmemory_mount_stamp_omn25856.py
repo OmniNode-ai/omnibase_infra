@@ -25,12 +25,13 @@ pytestmark = pytest.mark.unit
 
 
 def _image_stamp(runtime_dir: Path) -> list[str]:
-    """The lines the Dockerfile's ``find | sort | xargs sha256sum`` writes."""
-    return [
+    """The Dockerfile's two ``sha256sum`` passes: one file, two lines."""
+    lines = [
         f"{hashlib.sha256(p.read_bytes()).hexdigest()}  ./{p.relative_to(runtime_dir).as_posix()}"
         for p in sorted(runtime_dir.rglob("*"))
         if p.is_file()
     ]
+    return lines + lines
 
 
 def test_the_inmemory_mount_boots_past_the_contracts_guard(tmp_path: Path) -> None:
