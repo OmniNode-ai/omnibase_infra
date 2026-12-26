@@ -32,6 +32,8 @@ from urllib.parse import quote
 
 import yaml
 
+from omnibase_infra.models.model_gh_paged_json_policy import ModelGhPagedJsonPolicy
+
 ORG = "OmniNode-ai"
 DEFAULT_POLICY = Path("config/runner_routing_policy.yaml")
 PUBLIC_PR_RUNNER_VARIABLE = "OMNI_PUBLIC_PR_RUNS_ON_JSON"
@@ -653,15 +655,14 @@ def _live_repository_visibility(org: str = ORG) -> list[tuple[str, bool]]:
         [
             "api",
             "--paginate",
-            "--slurp",
             f"orgs/{quote(org, safe='')}/repos?type=all&per_page=100",
         ]
     )
     if result.returncode != 0:
         raise _read_failed("REST repository inventory", result)
     try:
-        pages = json.loads(result.stdout)
-        if not isinstance(pages, list) or not pages:
+        pages = ModelGhPagedJsonPolicy().documents(result.stdout)
+        if not any(pages):
             raise ValueError("missing pages")
         values = []
         for page in pages:

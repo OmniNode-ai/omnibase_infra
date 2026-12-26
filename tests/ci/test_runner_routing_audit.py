@@ -99,17 +99,14 @@ def test_repository_inventory_uses_paginated_rest_not_graphql(monkeypatch) -> No
 
     def read(args, timeout=20):
         calls.append(args)
-        return _GhResult(
-            json.dumps(
-                [
-                    [{"name": "private", "private": True, "archived": False}],
-                    [
-                        {"name": "public", "private": False, "archived": False},
-                        {"name": "retired", "private": True, "archived": True},
-                    ],
-                ]
-            )
-        )
+        pages = [
+            [{"name": "private", "private": True, "archived": False}],
+            [
+                {"name": "public", "private": False, "archived": False},
+                {"name": "retired", "private": True, "archived": True},
+            ],
+        ]
+        return _GhResult("".join(json.dumps(page) for page in pages))
 
     monkeypatch.setattr(module, "_run_gh", read)
     assert module._live_repository_visibility() == [
@@ -117,7 +114,7 @@ def test_repository_inventory_uses_paginated_rest_not_graphql(monkeypatch) -> No
         ("public", False),
     ]
     assert calls == [
-        ["api", "--paginate", "--slurp", "orgs/OmniNode-ai/repos?type=all&per_page=100"]
+        ["api", "--paginate", "orgs/OmniNode-ai/repos?type=all&per_page=100"]
     ]
 
 

@@ -101,9 +101,8 @@
 #   --token-file before SSH or registry access. --dry-run plans locally.
 #   --limit counts verified recreates. --skip-build requires the bound image
 #   to exist on the host. Unreadable and busy runners stay untouched.
-#   RUNNER_REGISTRY_SNAPSHOT=<file> (OMN-24139): read the org runner registry from that
-#   file (gh api --paginate --slurp /orgs/<org>/actions/runners?per_page=100) instead of
-#   gh, for a lab host whose GitHub shim refuses the raw read. A stale file refuses.
+#   RUNNER_REGISTRY_SNAPSHOT=<file> (OMN-24139): a saved `gh api --paginate` of
+#   /orgs/<org>/actions/runners?per_page=100, for a host whose shim refuses gh. Stale refuses.
 #
 # --add=<service>[,...] mode (additive stand-up of declared NON-pool services):
 #   1. Rsync runner artifacts to host (the compose file must reach the host

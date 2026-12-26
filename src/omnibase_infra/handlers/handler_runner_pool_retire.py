@@ -12,6 +12,7 @@ import shlex
 from typing import cast
 
 from omnibase_infra.enums import EnumHandlerType, EnumHandlerTypeCategory
+from omnibase_infra.models.model_gh_paged_json_policy import ModelGhPagedJsonPolicy
 from omnibase_infra.models.model_runner_drain_policy import ModelRunnerDrainPolicy
 from omnibase_infra.models.model_runner_error_line_policy import (
     ModelRunnerErrorLinePolicy,
@@ -243,7 +244,6 @@ class HandlerRunnerPoolRetire:
             "gh",
             "api",
             "--paginate",
-            "--slurp",
             "-H",
             "Cache-Control: no-cache",
             f"/orgs/{org}/actions/runners?per_page=100",
@@ -256,8 +256,8 @@ class HandlerRunnerPoolRetire:
         try:
             rows = [
                 row
-                for page in json.loads(response)
-                for row in page["runners"]
+                for page in ModelGhPagedJsonPolicy().pages(response, "runners")
+                for row in cast("list[dict[str, object]]", page["runners"])
                 if row["name"] == name
             ]
             if len(rows) > 1:
@@ -265,7 +265,7 @@ class HandlerRunnerPoolRetire:
             if rows:
                 busy = rows[0].get("busy")
                 return (
-                    int(rows[0]["id"]),
+                    int(cast("int", rows[0]["id"])),
                     str(rows[0].get("status")),
                     busy if isinstance(busy, bool) else None,
                 )

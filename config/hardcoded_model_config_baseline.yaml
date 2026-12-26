@@ -789,9 +789,6 @@ entries:
     family: O
     content_sha1: 9b13d987cd3c8371d220170bd0594e9837ccb968
   - path: scripts/audit-runner-routing.py
-    family: B
-    content_sha1: 19567579eb3f446de5eca67d0205d53985473042
-  - path: scripts/audit-runner-routing.py
     family: G
     content_sha1: 33f9d6f9ac731e8f7274edcee776002c518a4df4
   - path: scripts/audit-runner-routing.py
