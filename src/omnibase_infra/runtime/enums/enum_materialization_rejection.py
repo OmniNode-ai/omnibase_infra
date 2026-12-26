@@ -15,6 +15,4 @@ class EnumMaterializationRejection(str, Enum):
     PROFILE_MISMATCH = "profile_mismatch"
     HANDLER_ALLOWLIST = "handler_allowlist"
     PARSE_FAILURE = "parse_failure"
-
-
-__all__ = ["EnumMaterializationRejection"]
+    NO_SUBSCRIPTIONS = "no_subscriptions"

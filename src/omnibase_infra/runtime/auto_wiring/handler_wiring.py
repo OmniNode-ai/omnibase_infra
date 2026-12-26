@@ -126,6 +126,9 @@ from omnibase_infra.handlers.boot_topic_provisioning import (
     provision_unattached_publish_topics,
 )
 from omnibase_infra.handlers.contract_dispatch_cost import attach_contract_dispatcher
+from omnibase_infra.handlers.contract_sent_wiring import (
+    subscribe_contract_topic,
+)
 from omnibase_infra.handlers.dispatch_run_line import bind_handling_module
 from omnibase_infra.handlers.entry_method_offload import invoke_entry_method, yield_each
 from omnibase_infra.handlers.handler_consume_bound import HandlerConsumeBound
@@ -11431,28 +11434,15 @@ async def _subscribe_contract_topics(
         # Strictly before ``subscribe``, which starts the consume loop (reads
         # the bound once) and joins the group (reads its offsets once).
         await preflight.handle(ModelContractSubscribePreflightRequest(topic=topic))
-        if auto_offset_reset is None:
-            await typed_bus.subscribe(
-                topic=topic,
-                node_identity=node_identity,
-                on_message=cb,
-            )
-        else:
-            from omnibase_infra.event_bus.event_bus_kafka import EventBusKafka
-            from omnibase_infra.event_bus.models import ModelEventMessage
-
-            if not isinstance(event_bus, EventBusKafka):
-                raise TypeError(
-                    f"contract '{contract.name}' needs auto_offset_reset="
-                    f"{auto_offset_reset!r} for a demand start, which only the "
-                    f"Kafka bus supports, not {type(event_bus).__name__} (OMN-18087)"
-                )
-            await event_bus.subscribe(
-                topic=topic,
-                node_identity=node_identity,
-                on_message=cast("Callable[[ModelEventMessage], Awaitable[None]]", cb),
-                auto_offset_reset=auto_offset_reset,
-            )
+        await subscribe_contract_topic(
+            typed_bus,
+            event_bus=event_bus,
+            topic=topic,
+            node_identity=node_identity,
+            on_message=cb,
+            auto_offset_reset=auto_offset_reset,
+            contract_name=contract.name,
+        )
         logger.info(
             "Auto-wired subscription: topic=%s consumer_group=%s node=%s",
             topic,

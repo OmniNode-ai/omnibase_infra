@@ -582,10 +582,9 @@ class TestControlGateOnMaterializes:
     """The same fixtures do materialize with the gate on: the falsifier.
 
     The two handler-shell payloads (the generation consumer's registration and
-    a boot announcement) each materialize through their own path. The ordinary
-    node contract fails the strict handler-shell parse (the plan's 1.1), so it
-    materializes in neither state; the gate-off test still publishes it so that
-    a future relaxed parse cannot slip it past the gate.
+    a boot announcement) each materialize through their own path. So does the
+    ordinary node contract, which is read by the parser start-up uses
+    (OMN-28534); the gate-off test publishes it too.
     """
 
     @pytest.mark.asyncio
@@ -630,5 +629,9 @@ class TestControlGateOnMaterializes:
             ),
         )
 
-        assert host.materialized == ["node_hotload_gate_shell"] * 2
+        assert host.materialized == [
+            "node_hotload_gate_shell",
+            "node_hotload_gate_shell",
+            "node_contract_registry_reducer",
+        ]
         await bus.close()
