@@ -140,6 +140,14 @@ dod_evidence:
         proposed_by: lane=q-runnertmp28167-0855
         accepted_by: lane=q-accept7010tmpfs-1124
         accepted_at: "2026-12-26T13:05:34Z"
+  - id: "dod-omn28167-ac38-accepted-rerun"
+    description: "AC38: the temp folder and memory limit test of the declared verify runner, bound as this change's own check beside the acceptance on dod-omn28167-ac38-criterion-pin. Fails without the merged fix."
+    source: manual
+    binds_ac: [AC38]
+    checks:
+      - check_type: test_passes
+        check_value: "uv run --frozen pytest tests/ci/test_omnipc2_verify_runner_omn19507.py::test_omnipc2_verify_runner_temp_files_are_in_memory_with_a_4g_limit -q --no-cov -n 0"
+        cwd: .
   - id: "dod-omn28167-integration-proof-verify-runner-tmp"
     description: "The live verify runner has a 4 GB tmpfs temp folder. Read over ssh from the host named by RUNNER_HOST; red until that runner is recreated with the new Compose."
     source: manual
