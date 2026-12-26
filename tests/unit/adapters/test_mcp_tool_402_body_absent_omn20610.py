@@ -2,10 +2,11 @@
 # SPDX-License-Identifier: MIT
 """No byte of a 402 response body reaches the MCP tool result (OMN-20610 AC2).
 
-The expected refusal is spelled here as a literal, not imported. The result has
-to equal it exactly, so no text derived from the server's response can ride in
-it. The imports also exist without the fix, so the same file runs, and fails,
-with the fix reverted.
+The expected refusal is spelled here as a literal, not imported. Each whole
+result has to equal its expected value, so no key and no text derived from the
+server's response can ride in it, whole or in part or re-encoded. A body that is
+not JSON is held to the same value. The imports also exist without the fix, so
+the same file runs, and fails, with the fix reverted.
 """
 
 from __future__ import annotations
@@ -26,7 +27,13 @@ from omnibase_infra.models.mcp.model_mcp_tool_definition import ModelMCPToolDefi
 pytestmark = [pytest.mark.unit]
 
 PAY_TO = "0xPAYTOSECRET1234567890abcdef"
-BODY = json.dumps({"x402Version": 2, "accepts": [{"payTo": PAY_TO}]}).encode()
+BODIES = [
+    pytest.param(
+        json.dumps({"x402Version": 2, "accepts": [{"payTo": PAY_TO}]}).encode(),
+        id="json",
+    ),
+    pytest.param(f"pay {PAY_TO} to continue".encode(), id="not-json"),
+]
 ENDPOINT = "http://tool.invalid/execute"
 REFUSAL = (
     "Payment required: the tool endpoint refused the call with HTTP 402. "
@@ -34,9 +41,9 @@ REFUSAL = (
 )
 
 
-def _execution() -> AdapterONEXToolExecution:
+def _execution(body: bytes) -> AdapterONEXToolExecution:
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(402, content=BODY)
+        return httpx.Response(402, content=body)
 
     return AdapterONEXToolExecution(
         container=MagicMock(),
@@ -44,8 +51,9 @@ def _execution() -> AdapterONEXToolExecution:
     )
 
 
-async def test_invoke_tool_text_is_only_the_fixed_sentence() -> None:
-    adapter = ONEXToMCPAdapter(node_executor=_execution())
+@pytest.mark.parametrize("body", BODIES)
+async def test_invoke_tool_result_is_only_the_fixed_refusal(body: bytes) -> None:
+    adapter = ONEXToMCPAdapter(node_executor=_execution(body))
     await adapter.register_node_as_tool(
         node_name="paid_tool",
         description="d",
@@ -57,17 +65,19 @@ async def test_invoke_tool_text_is_only_the_fixed_sentence() -> None:
 
     result = await adapter.invoke_tool("paid_tool", {}, uuid4())
 
-    assert PAY_TO not in json.dumps(result)
-    assert result["content"] == [{"type": "text", "text": REFUSAL}]
+    assert result == {
+        "content": [{"type": "text", "text": REFUSAL}],
+        "isError": True,
+    }
 
 
-async def test_execute_result_carries_no_response_body() -> None:
+@pytest.mark.parametrize("body", BODIES)
+async def test_execute_result_carries_no_response_body(body: bytes) -> None:
     # HandlerMCP returns this dict as the tool content on mcp.call_tool.
     tool = ModelMCPToolDefinition(
         name="paid_tool", description="d", endpoint=ENDPOINT, timeout_seconds=5
     )
 
-    result = await _execution().execute(tool, {}, uuid4())
+    result = await _execution(body).execute(tool, {}, uuid4())
 
-    assert PAY_TO not in json.dumps(result)
-    assert result["error"] == REFUSAL
+    assert result == {"success": False, "error": REFUSAL, "payment_refused": True}
