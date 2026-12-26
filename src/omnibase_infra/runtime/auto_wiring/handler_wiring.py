@@ -4411,13 +4411,7 @@ async def _route_projection_error_to_dlq(
         ModelPublishReceipt,
     )
     from omnibase_infra.event_bus.topic_constants import build_dlq_topic
-    from omnibase_infra.runtime.observability import (
-        record_active_dlq,
-        record_active_error,
-    )
-
-    # Counted first (OMN-16777), so a failed publish cannot erase the failure.
-    record_active_error()
+    from omnibase_infra.runtime.observability import record_active_dlq
 
     used_quarantine_fallback = not dlq_topics
     if used_quarantine_fallback:
@@ -4887,6 +4881,8 @@ def _make_projection_dispatch_callback(
     taking anything would otherwise vanish from the dimension that exists to
     notice exactly that.
     """
+    from omnibase_infra.runtime.observability import record_active_error
+
     sinks = sinks or ProjectionDispatchSinks()
     secret_resolver = sinks.secret_resolver
     event_bus = sinks.event_bus
@@ -5213,6 +5209,7 @@ def _make_projection_dispatch_callback(
                         result,
                     )
         except TypeError as exc:
+            record_active_error()
             logger.error(
                 "Projection handler TypeError (likely missing _db or _event_type): "
                 "handler=%s topic=%s error_type=%s",
@@ -5226,6 +5223,9 @@ def _make_projection_dispatch_callback(
             # DLQ'd-and-acked; the offset is withheld below.
             write_path_failure = exc
         except Exception as exc:  # noqa: BLE001
+            # Counted before the arms part (OMN-28425): a refused write raises and
+            # is never quarantined, so counting in the quarantine router missed it.
+            record_active_error(refused=not _is_projection_content_failure(exc))
             logger.error(
                 "Projection handler error: handler=%s topic=%s error_type=%s error=%s",
                 handler_name,

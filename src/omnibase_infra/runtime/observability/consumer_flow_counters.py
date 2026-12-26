@@ -131,11 +131,7 @@ class ConsumerFlowCounters:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._registered: dict[tuple[str, str], bool | None] = {}
-        self._messages_in: dict[tuple[str, str], int] = {}
-        self._messages_out: dict[tuple[str, str], int] = {}
-        self._messages_dlq: dict[tuple[str, str], int] = {}
-        self._handler_errors: dict[tuple[str, str], int] = {}
-        self._produced: dict[str, int] = {}
+        self._reset_unlocked()
         self._window_start: datetime | None = None
         self._window_sequence: int = 0
         self._carrier_node_id: UUID | None = None
@@ -184,9 +180,16 @@ class ConsumerFlowCounters:
         """Count envelopes routed to a DLQ or the platform quarantine sink."""
         self._bump(self._messages_dlq, (consumer_group, topic), count)
 
-    def record_error(self, consumer_group: str, topic: str, count: int = 1) -> None:
-        """Count dispatches whose handler raised."""
+    def record_error(
+        self, consumer_group: str, topic: str, count: int = 1, refused: bool = False
+    ) -> None:
+        """Count dispatches whose handler raised.
+
+        ``refused`` marks a projection write the write path refused (OMN-28425).
+        """
         self._bump(self._handler_errors, (consumer_group, topic), count)
+        if refused:
+            self._bump(self._refused_writes, (consumer_group, topic), count)
 
     def record_produced(self, topic: str, count: int = 1) -> None:
         """Count envelopes this process published TO ``topic``.
@@ -263,6 +266,7 @@ class ConsumerFlowCounters:
                     messages_out=self._messages_out.get((group, topic), 0),
                     messages_dlq=self._messages_dlq.get((group, topic), 0),
                     handler_errors=self._handler_errors.get((group, topic), 0),
+                    refused_writes=self._refused_writes.get((group, topic), 0),
                     declares_output=self._registered[(group, topic)],
                 )
                 for group, topic in sorted(self._registered)
@@ -299,11 +303,12 @@ class ConsumerFlowCounters:
 
     def _reset_unlocked(self) -> None:
         """Zero the per-window counters. Registrations survive; counts do not."""
-        self._messages_in = {}
-        self._messages_out = {}
-        self._messages_dlq = {}
-        self._handler_errors = {}
-        self._produced = {}
+        self._messages_in: dict[tuple[str, str], int] = {}
+        self._messages_out: dict[tuple[str, str], int] = {}
+        self._messages_dlq: dict[tuple[str, str], int] = {}
+        self._handler_errors: dict[tuple[str, str], int] = {}
+        self._refused_writes: dict[tuple[str, str], int] = {}
+        self._produced: dict[str, int] = {}
 
 
 # One lazily-built accumulator per process, held in a single-entry mapping so the
@@ -360,26 +365,20 @@ def get_active_flow_key() -> tuple[str, str] | None:
 
 def record_active_out(count: int = 1) -> None:
     """Record ``messages_out`` against the in-flight subscription, if any."""
-    key = _ACTIVE_FLOW_KEY.get()
-    if key is None:
-        return
-    get_consumer_flow_counters().record_out(key[0], key[1], count)
+    if key := _ACTIVE_FLOW_KEY.get():
+        get_consumer_flow_counters().record_out(*key, count)
 
 
 def record_active_dlq(count: int = 1) -> None:
     """Record ``messages_dlq`` against the in-flight subscription, if any."""
-    key = _ACTIVE_FLOW_KEY.get()
-    if key is None:
-        return
-    get_consumer_flow_counters().record_dlq(key[0], key[1], count)
+    if key := _ACTIVE_FLOW_KEY.get():
+        get_consumer_flow_counters().record_dlq(*key, count)
 
 
-def record_active_error(count: int = 1) -> None:
+def record_active_error(count: int = 1, refused: bool = False) -> None:
     """Record ``handler_errors`` against the in-flight subscription, if any."""
-    key = _ACTIVE_FLOW_KEY.get()
-    if key is None:
-        return
-    get_consumer_flow_counters().record_error(key[0], key[1], count)
+    if key := _ACTIVE_FLOW_KEY.get():
+        get_consumer_flow_counters().record_error(*key, count, refused)
 
 
 def record_produced_topic(topic: str, count: int = 1) -> None:
