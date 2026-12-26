@@ -29,6 +29,14 @@ dod_evidence:
       The compose files register lab-kube exactly where config/runner_fleet.yaml declares it. The test file is absent at the merge base, so the check fails there.
     source: "manual"
     binds_ac: [AC3]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run pytest tests/ci/test_runner_lab_kube_label_omn28129.py -q --no-cov -p no:randomly"
+        cwd: "."
+  - id: "dod-omn28129-ac3-criterion-pin"
+    description: >-
+      The live AC3 criterion is accepted here by hash. The criterion is bound by dod-omn28129-label-follows-inventory; this item carries the pin and no binding.
+    source: "manual"
     ac_bindings:
       - label: AC3
         criterion_hash: a506abd133f6df26eb5f926852c8376dbbb72a62b3c094d7786241926188bb91
