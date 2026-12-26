@@ -6,6 +6,14 @@ summary: >-
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
+context:
+  ac_binding_provenance:
+    dod-omn26093-ac6-jobs-at-once-setting:
+      - label: AC6
+        criterion_hash: 07451d78a61ebb357324a4377aa539c123af3a3716d1231c542fb569c1be2843
+        proposed_by: lane=hp053nvme-2140
+        accepted_by: lane=accept3-1935
+        accepted_at: "2026-12-26T20:19:13Z"
 delivers:
   - "AC6"
 requirements:
