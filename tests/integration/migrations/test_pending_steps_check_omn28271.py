@@ -118,7 +118,9 @@ def _named(steps: tuple[str, ...]) -> list[str]:
 
 
 @pytest.mark.parametrize(
-    ("layout", "ledger"), [("compose", _COMPOSE_LEDGER), ("job", _JOB_LEDGER)]
+    ("layout", "ledger"),
+    [("compose", _COMPOSE_LEDGER), ("job", _JOB_LEDGER)],
+    ids=["compose", "job"],
 )
 def test_each_missing_step_is_refused_by_name_and_nothing_is_applied(
     pg16: Pg16Cluster, tmp_path: Path, layout: str, ledger: str
