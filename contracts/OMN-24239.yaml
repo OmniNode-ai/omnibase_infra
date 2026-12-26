@@ -257,3 +257,6 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/handlers/test_runner_verify_store_identity_omn24239.py -n 0 --no-cov -q -k "declared_by_address or no_declared_address or address_declared or verify_hosts_store_key"
         cwd: .
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/handlers/test_runner_store_prefix_by_address_omn24239.py -n 0 --no-cov -q
+        cwd: .
