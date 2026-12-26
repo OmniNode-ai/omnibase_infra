@@ -111,6 +111,10 @@ UNGOVERNED_DECLARERS: dict[str, str] = {
         "pre-OMN-17537 nullable-checksum one, so migrations can be proven against "
         "them; agreeing with the corpus would defeat its purpose"
     ),
+    "tests/integration/migrations/test_pending_steps_check_omn28271.py": (
+        "builds reduced throwaway ledgers in both lab layouts, holding only the "
+        "columns the read-only pending-steps check reads"
+    ),
     "tests/integration/migrations/test_application_migration_ledger_omn15413.py": (
         "builds a throwaway ledger in a test database, including a deliberately "
         "extra-columned variant, to prove the verifier notices"

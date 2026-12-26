@@ -4,7 +4,7 @@ schema_version: 1.0.0
 ticket_id: OMN-28271
 title: The forward-migration runner carries the per-criterion verdict table
 summary: "The verdict projection stores one row per criterion per verification run. The runner reads only this repository's vendored tree, so the migration is vendored here byte-identical, declared in the application migration manifest and class file, and granted to the runtime account in every topology profile. The ticket's criteria are delivered in other repositories."
-delivers: [AC1]
+delivers: [AC6]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -14,6 +14,11 @@ requirements:
     acceptance:
       - id: AC1
         statement: "AC1: a verification run stores one row per criterion of the ticket, with the ticket, criterion label, verdict, the check that gave it, the run id, the contract revision and the completion time; a criterion no check answers is stored as unproven and never left out -- falsifier: uv run pytest tests/nodes/node_projection_dod_verdict -k criterion_rows -v in omnimarket"
+  - id: req-omn28271-pending-steps-check
+    statement: A missing database step is refused by name before a new image takes a member.
+    acceptance:
+      - id: AC6
+        statement: "AC6: before a new runtime image takes a member, a read-only check compares the image migration bundle with the applied steps of every database that member writes, and refuses naming each missing step unless the caller names that step as left out -- falsifier: uv run pytest tests/integration/migrations/test_pending_steps_check_omn28271.py -q fails when a missing step passes unnamed"
 evidence_requirements: []
 emergency_bypass:
   enabled: false
@@ -43,4 +48,20 @@ dod_evidence:
     checks:
       - check_type: command
         check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/docker/Dockerfile.migrate?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"/migrations/run-forward-migrations.sh\" >/dev/null'"
+        cwd: .
+  - id: dod-omn28271-pending-steps-check
+    description: "AC6: the runner's read-only mode names every bundle step a database has not applied and refuses unless each is named as left out."
+    source: manual
+    binds_ac: [AC6]
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/integration/migrations/test_pending_steps_check_omn28271.py -q
+        cwd: .
+  - id: dod-omn28271-pending-steps-hosted-probe
+    description: "Deploy scope: the runner GitHub serves at the checked-out revision carries the read-only check. No database is read by this probe."
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/scripts/run-forward-migrations.sh?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"read-only pending-steps check\" >/dev/null'"
         cwd: .
