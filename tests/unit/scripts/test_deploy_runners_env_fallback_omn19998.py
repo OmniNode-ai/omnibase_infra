@@ -15,6 +15,7 @@ import os
 import re
 import stat
 import subprocess
+import sys
 import textwrap
 from pathlib import Path
 
@@ -45,7 +46,11 @@ TOOLS = {
         """,
     "rsync": "true",
     # The installer pipes jq into uv; a stub that never reads stdin makes jq die of SIGPIPE under pipefail.
-    "uv": "cat > /dev/null",
+    # OMN-26093: the runner count is asked of the node, so that one module runs for real.
+    "uv": """\
+        case "$*" in *runtime_runner_jobs_at_once*) shift 4; shift; exec "${NODE_PYTHON}" "$@" ;; esac
+        cat > /dev/null
+        """,
     # The registry read answers "no runner" once, then "online", so the stand-up creates the runner and then ends.
     "gh": """\
         case "$*" in
@@ -85,6 +90,8 @@ def _run(
     env["FAKE_LOG_DIR"] = str(tmp_path)
     env["MINTED_TOKEN"] = MINTED_TOKEN
     env["RUNNER"] = RUNNER
+    env["NODE_PYTHON"] = sys.executable
+    env["PYTHONPATH"] = str(REPO_ROOT / "src")
     env.update(extra_env)
     return subprocess.run(
         [
