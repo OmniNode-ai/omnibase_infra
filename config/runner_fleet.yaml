@@ -155,6 +155,8 @@ hosts:
   # not the `omnipc2-customer` runner, which is a separate rootless podman
   # runner under another user and outside this inventory.
   - host: 192.168.86.202
+    # OMN-24239: the prefix of this host's settings store keys, found by the address above.
+    short_name: h202
     arch: amd64
     # OMN-28212 -- the mirror every pool of this host seeds from.
     git_mirror:
