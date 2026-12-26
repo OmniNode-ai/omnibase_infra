@@ -54,6 +54,7 @@ from omnibase_infra.runtime.handler_registry import (
 )
 from omnibase_infra.runtime.handler_source_resolver import HandlerSourceResolver
 from omnibase_infra.runtime.runtime_host_process import RuntimeHostProcess
+from tests.helpers.runtime_helpers import injected_host_parts
 
 
 # The db handler is discovered only when a database URL is set (OMN-18975).
@@ -154,6 +155,7 @@ def runtime_process_factory(
             """
             event_bus = EventBusInmemory()
             return RuntimeHostProcess(
+                **injected_host_parts(),
                 event_bus=event_bus,
                 input_topic="test.input",
                 config=config,
@@ -203,6 +205,7 @@ class TestBootstrapModeLoadsOnlyBootstrapHandlers:
         }
 
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             input_topic="test.input",
             config=config,
@@ -249,6 +252,7 @@ class TestBootstrapModeLoadsOnlyBootstrapHandlers:
         }
 
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             input_topic="test.input",
             config=config,
@@ -322,6 +326,7 @@ class TestContractModeLoadsOnlyContractHandlers:
         }
 
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             input_topic="test.input",
             config=config,
@@ -369,6 +374,7 @@ class TestContractModeLoadsOnlyContractHandlers:
         }
 
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             input_topic="test.input",
             config=config,
@@ -426,6 +432,7 @@ class TestHybridModeContractFirstBootstrapFallback:
         }
 
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             input_topic="test.input",
             config=config,
@@ -482,6 +489,7 @@ class TestHybridModeContractFirstBootstrapFallback:
         }
 
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             input_topic="test.input",
             config=config,
@@ -853,6 +861,7 @@ class TestExpiredBootstrapForcesContractMode:
         }
 
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             input_topic="test.input",
             config=config,
@@ -898,6 +907,7 @@ class TestExpiredBootstrapForcesContractMode:
         }
 
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             input_topic="test.input",
             config=config,
@@ -968,6 +978,7 @@ class TestHandlerResolutionLogging:
         }
 
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             input_topic="test.input",
             config=config,
@@ -1034,6 +1045,7 @@ class TestHandlerResolutionLogging:
         }
 
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             input_topic="test.input",
             config=config,
@@ -1100,6 +1112,7 @@ class TestDefaultConfigUsesHybridMode:
 
         # Minimal config with only service_name - should default to HYBRID mode
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             input_topic="test.input",
             config={
@@ -1156,6 +1169,7 @@ class TestDefaultConfigUsesHybridMode:
         }
 
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             input_topic="test.input",
             config=config,
@@ -1216,6 +1230,7 @@ class TestInvalidConfigurationHandling:
         }
 
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             input_topic="test.input",
             config=config,
@@ -1273,6 +1288,7 @@ class TestInvalidConfigurationHandling:
         }
 
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             input_topic="test.input",
             config=config,
