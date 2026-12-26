@@ -1,7 +1,7 @@
 -- =============================================================================
 -- MIGRATION 120: Drop the position-only keys of both ledgers
 -- =============================================================================
--- Ticket: OMN-28425
+-- Ticket: OMN-28449
 --
 -- SECOND HALF of the pair that migration 119 opened. From here on a record is
 -- the same record only when its position AND its bytes are, so an event that a

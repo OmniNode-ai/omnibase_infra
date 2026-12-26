@@ -2,7 +2,7 @@ schema_version: 1.0.0
 ticket_id: OMN-28425
 title: An event record lost to a reused broker offset is counted as an error, and both ledgers get a key on position and content
 summary: >-
-  Both ledgers identified a record by its broker position alone, so a broker that lost its log had its new records dropped as duplicates with no error. The loss is now a counted handler error, and a second unique key on position and record bytes stands beside the first, so runtimes built before and after the change both write. Dropping the first key is a separate later change.
+  Both ledgers identified a record by its broker position alone, so a broker that lost its log had its new records dropped as duplicates with no error. The loss is now a counted handler error, and a second unique key on position and record bytes stands beside the first, so runtimes built before and after the change both write. Dropping the first key is a separate later change. AC4, the reading of the running lab runtime, is not delivered here; the last evidence item takes it after a deploy.
 is_seam_ticket: false
 delivers: [AC1, AC2, AC3]
 interface_change: false
@@ -17,8 +17,6 @@ requirements:
         statement: 'AC2: against a real PostgreSQL the append of such a record is an error, a repeat is a duplicate, and the insert statement of the released writer still writes beside the new key -- falsifier: uv run --frozen pytest tests/integration/ledger/test_ledger_append_reused_offset_omn19998.py'
       - id: AC3
         statement: 'AC3: no statement under src names a broker offset as its conflict target -- falsifier: uv run --frozen pytest tests/unit/validation/test_no_position_only_conflict_target_omn19998.py'
-      - id: AC4
-        statement: 'AC4: integrated: the runtime running on the lab asks who holds a broker position it could not write to, which every image built without this change lacks -- falsifier: kubectl -n "$ONEX_NAMESPACE" exec deploy/omninode-runtime -- grep -rq held_by_another /app/src /usr/local/lib --include=handler_ledger_append.py'
 evidence_requirements:
   - kind: tests
     description: The counted error, the append against a real PostgreSQL and the conflict-target guard.

@@ -1,0 +1,44 @@
+schema_version: 1.0.0
+ticket_id: OMN-28449
+title: Both record ledgers store a new record at a reused broker position
+summary: >-
+  Migration 120 drops the unique keys on the broker position alone, so the key on position and record bytes of migration 119 decides what a repeat is. It lands only after every runtime that writes to a database runs the writers of OMN-28425, and after the dead-letter prune deletes by day (OMN-28450). AC3, the reading of the lab database, is not delivered here and is not listed under requirements.
+is_seam_ticket: false
+delivers: [AC1, AC2]
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn28449-store-reused-position
+    statement: The ledger keeps a new record at a broker position an older record holds, and it never loses the old keys before the new ones stand.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: against a real PostgreSQL with migration 120 applied, a new record at a broker position another record holds is stored beside it, and a repeat of the same record is a duplicate -- falsifier: uv run --frozen pytest tests/integration/ledger/test_ledger_stores_reused_offset_omn28449.py'
+      - id: AC2
+        statement: 'AC2: migration 120 refuses to run while a key of migration 119 is missing or invalid, and it then leaves the old keys in place -- falsifier: uv run --frozen pytest tests/integration/ledger/test_ledger_stores_reused_offset_omn28449.py'
+evidence_requirements:
+  - kind: tests
+    description: The append and the migration against a real PostgreSQL.
+    command: uv run --frozen pytest tests/integration/ledger/test_ledger_stores_reused_offset_omn28449.py -q -n 0 --no-cov -p no:cacheprovider
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn28449-reused-position-stored
+    description: The append against a real PostgreSQL with both migrations. Fails at the merge base, which has no migration 120.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/ledger/test_ledger_stores_reused_offset_omn28449.py -q -n 0 --no-cov -p no:cacheprovider -k held_position
+        cwd: .
+  - id: dod-omn28449-old-keys-stay
+    description: Migration 120 refuses without the keys of migration 119 and drops nothing. Fails at the merge base.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/ledger/test_ledger_stores_reused_offset_omn28449.py -q -n 0 --no-cov -p no:cacheprovider -k old_keys_stay
+        cwd: .

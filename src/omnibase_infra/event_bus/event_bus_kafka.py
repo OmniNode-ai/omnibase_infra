@@ -189,6 +189,7 @@ from omnibase_infra.event_bus.models.config.model_kafka_connect_retry_policy imp
 )
 from omnibase_infra.event_bus.topic_constants import is_dlq_topic
 from omnibase_infra.event_bus.topic_violation_alerter import TopicViolationAlerter
+from omnibase_infra.handlers.consumer_join_positions import settle_join_positions
 from omnibase_infra.handlers.handler_consumer_coordinator_rejoin.handler import (
     HandlerConsumerCoordinatorRejoin,
 )
@@ -2690,8 +2691,7 @@ class EventBusKafka(
                 # before exposing the consumer, within the startup budget.
                 async with asyncio.timeout_at(metadata_retry_deadline):
                     await consumer.start()
-                    for partition in consumer.assignment():
-                        await consumer.position(partition)
+                    await settle_join_positions(consumer, topic, effective_group_id)
                 break  # success — exit retry loop
 
             except asyncio.CancelledError:

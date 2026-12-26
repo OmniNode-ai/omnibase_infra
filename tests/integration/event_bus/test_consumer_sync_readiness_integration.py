@@ -123,6 +123,10 @@ class _WedgedForeverConsumer:
     def pause(self, *partitions: TopicPartition) -> None:
         return None
 
+    async def committed(self, partition: TopicPartition) -> int | None:
+        # A group that has committed nothing yet, so the join records its start.
+        return None
+
     async def commit(self, offsets: Mapping[TopicPartition, int]) -> None:
         return None
 

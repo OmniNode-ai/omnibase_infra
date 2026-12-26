@@ -1,7 +1,7 @@
 -- =============================================================================
 -- ROLLBACK: 120_drop_ledger_position_key
 -- =============================================================================
--- Ticket: OMN-28425
+-- Ticket: OMN-28449
 --
 -- Puts the position keys back. It fails, and deletes nothing, when a position
 -- holds two records: which of them to keep is a decision, not a script's. The

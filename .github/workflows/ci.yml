@@ -4039,7 +4039,7 @@ jobs:
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           repository: OmniNode-ai/omninode_infra
-          ref: 0e156a757bc09af4df28a61d91f86ba5b1bf9cac
+          ref: c5adc87800e0eb4adbe4c1dd5d382c66bb2adc9e
           path: .proof-dependencies/omninode-infra
           token: ${{ steps.app-token-proof.outputs.token }}
           persist-credentials: false
@@ -6453,7 +6453,12 @@ jobs:
           # for where that one stands.
           #
           # OMN-28296: two runtime buses sharing consumer groups on the real broker.
+          # OMN-19998: three broker proofs that ran only in the nightly suite and
+          # stayed red there unread.
           uv run pytest \
+            tests/integration/event_bus/test_consumer_group_version_bump_redpanda_omn19998.py \
+            tests/integration/event_bus/test_subscription_lifecycle_real_broker_omn21229.py \
+            tests/integration/runtime/test_llm_inference_contract_runtime_bus.py \
             tests/integration/event_bus/test_kafka_event_bus_integration.py \
             tests/integration/runtime/test_lane_entry_point_census_omn21923.py \
             tests/integration/handlers/test_handler_qdrant_integration.py \

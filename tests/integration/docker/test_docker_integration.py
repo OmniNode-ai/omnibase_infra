@@ -584,7 +584,18 @@ class TestDockerRuntime:
             )
 
             is_running = inspect_result.stdout.strip() == "true"
-            assert is_running, "Container should remain running after start"
+            logs = subprocess.run(
+                ["docker", "logs", "--tail", "60", container_name],
+                capture_output=True,
+                text=True,
+                timeout=SHUTDOWN_TIMEOUT,
+                check=False,
+                shell=False,
+            )
+            assert is_running, (
+                "Container should remain running after start. Last log lines:\n"
+                f"{logs.stdout}{logs.stderr}"
+            )
 
         finally:
             subprocess.run(
