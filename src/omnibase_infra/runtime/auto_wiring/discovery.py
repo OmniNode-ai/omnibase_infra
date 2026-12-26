@@ -36,6 +36,9 @@ from omnibase_infra.handlers.handler_package_announcer import (
     read_package_inventory,
     resolve_contract_path,
 )
+from omnibase_infra.handlers.lazy_start_projection_deferral import (
+    StoreWiringSkipReasons,
+)
 from omnibase_infra.models.model_discovery_skip import ModelDiscoverySkip
 from omnibase_infra.models.model_secret_gated_membership import (
     ModelSecretGatedMembership,
@@ -1016,11 +1019,7 @@ def gate_manifest_on_required_secrets(
                 membership=membership,
             )
         )
-        logger.warning(
-            "Skipping contract '%s': %s",
-            contract.name,
-            "; ".join(m.render() for m in membership),
-        )
+        StoreWiringSkipReasons.record_secret_gate(logger, membership)
     if not new_skips:
         return manifest
     return ModelAutoWiringManifest(
