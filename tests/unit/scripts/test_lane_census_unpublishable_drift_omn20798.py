@@ -74,6 +74,7 @@ def _run(
     broker_container: str | None = None,
     produce_rc: int = 0,
     bootstrap: str | None = None,
+    kubectl_body: str | None = None,
 ) -> tuple[subprocess.CompletedProcess[str], str, str]:
     """Run the census against a drifting lane; return (proc, calls, produced stdin)."""
     bin_dir = tmp_path / "bin"
@@ -99,13 +100,15 @@ def _run(
     )
     _shim(bin_dir, "docker", docker_body, calllog)
     _shim(bin_dir, "rpk", "exit 0", calllog)
-    _shim(bin_dir, "kubectl", f'cat > "{produced}"; exit {produce_rc}', calllog)
+    default_kubectl = f'cat > "{produced}"; exit {produce_rc}'
+    _shim(bin_dir, "kubectl", kubectl_body or default_kubectl, calllog)
     _shim(bin_dir, "hostname", f'echo "{NEUTRAL_HOSTNAME}"', calllog)
 
     env = dict(os.environ)
     env["PATH"] = f"{bin_dir}:{env['PATH']}"
     env["LANE_CENSUS_DOCKER_SOCKET"] = "/nonexistent/lane-census-test.sock"
     env["HOME"] = str(tmp_path)
+    env["LANE_CENSUS_PUBLISH_TIME_LIMIT_S"] = "2"
     env["ONEX_WORKSPACE_CONFIG_ROOT"] = str(NEUTRAL_CONFIG_ROOT)
     env["LANE_CENSUS_REGISTRY"] = str(NEUTRAL_REGISTRY)
     env.pop("LANE_MANIFEST", None)
@@ -208,6 +211,22 @@ def test_lane_census_published_drift_exits_30_through_the_broker_pod(
     assert "${DEV_KAFKA_SASL_USERNAME}" in line
     assert "${DEV_KAFKA_SASL_PASSWORD}" in line
     assert '"event_type"' in sent or '"findings"' in sent, sent
+
+
+def test_lane_census_produce_that_never_returns_is_a_failed_publish(
+    tmp_path: Path,
+) -> None:
+    """OMN-26097: a hung produce held the whole maintenance unit in `activating`."""
+    proc, _, _ = _run(
+        ["--lane", _LANE],
+        tmp_path,
+        broker_container=_BROKER,
+        # Ends by itself after the helper's own 60s bound, so no orphan outlives it.
+        kubectl_body="exec sleep 90",
+    )
+    assert proc.returncode == 8, proc.stderr
+    assert "NOT published" in proc.stderr
+    assert "exit=124" in proc.stderr
 
 
 def test_lane_census_dry_run_still_publishes_nothing(tmp_path: Path) -> None:
