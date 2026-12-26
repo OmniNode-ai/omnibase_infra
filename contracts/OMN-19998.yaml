@@ -2243,3 +2243,5 @@ dod_evidence:
       - check_type: "test_passes"
         check_value: "onex lab-work run --repo omnibase_infra --sha \"$(git rev-parse HEAD)\" -- uv run --frozen pytest tests/ci/test_dev_lane_liveness.py tests/ci/test_dev_lane_staleness.py tests/ci/test_lab_load_probe_omn18253.py -q -n 0 --no-cov -p no:cacheprovider"
         cwd: "."
+    binds_ac:
+      - AC204
