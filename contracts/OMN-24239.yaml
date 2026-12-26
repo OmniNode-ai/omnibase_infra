@@ -249,3 +249,11 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/handlers/test_runner_verify_store_identity_omn24239.py -n 0 --no-cov -q
         cwd: .
+  - id: dod-omn24239-verify-host-store-prefix-by-address
+    description: 'Drift cause host-drift:h202:env-file-placed:host-env: the second host declares no ONEX_LEDGER_HOST_NAME and its fleet row is declared by address, so the store read asked for keys under a prefix that says no name is declared, and the hand-placed env file stayed its only source. A machine now takes the short_name of the fleet row declared by one of its own addresses, and that row declares one. A machine holding no declared address still takes no name. No host file or store record is changed by this.'
+    source: manual
+    binds_ac: [AC29]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_runner_verify_store_identity_omn24239.py -n 0 --no-cov -q -k "declared_by_address or no_declared_address or address_declared or verify_hosts_store_key"
+        cwd: .
