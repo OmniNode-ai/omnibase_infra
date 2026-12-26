@@ -230,6 +230,7 @@ async def test_state_io_wiring_opens_its_pool_at_the_stored_limit(
     with patch("asyncpg.create_pool", new_callable=AsyncMock) as create:
         await factory()
     assert create.call_args.kwargs["max_size"] == 3
+    assert create.call_args.kwargs["database"] == "db"
 
 
 @pytest.mark.asyncio
