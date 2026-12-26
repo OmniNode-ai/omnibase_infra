@@ -36,6 +36,14 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run pytest tests/unit/docker/test_migrate_image_carries_runner_omn28271.py -q
         cwd: .
+  - id: dod-omn28271-runner-awk-portable
+    description: "AC1: the runner's check of its own manifests passes under mawk 1.3.4 20200120, the awk of the postgres:16.4 image the lab roll runs it in, and still refuses a wrong digest."
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/migrations/test_runner_awk_portable_omn28271.py -q
+        cwd: .
   - id: dod-omn28271-migrate-image-hosted-probe
     description: "Deploy scope: the image recipe GitHub serves at the checked-out revision carries the forward runner. The lab update is read by hand after the change is taken."
     source: manual
