@@ -72,8 +72,10 @@ services:
     image: omninode-runner:latest
     container_name: omnipc2-verify-runner-1
     restart: unless-stopped
-    mem_limit: 2g
-    memswap_limit: 4g
+    # OMN-28167: 2g for the job's processes, as before, plus the 4g memory
+    # folder below, which is charged to this container. Swap stays 2g.
+    mem_limit: 6g
+    memswap_limit: 8g
     cpus: "1.0"
     pids_limit: 2048
     environment:
@@ -95,6 +97,18 @@ services:
       OMNI_GIT_MIRROR_HOST: host.docker.internal
       # Inside this container `localhost` is the container itself, not .202.
       LANE_PROBE_HOST: host.docker.internal
+      # OMN-28167: temp files are kept in memory, not in this container's layer
+      # on the system disk. /tmp itself stays as the image built it.
+      TMPDIR: ${RUNNER_USER_HOME:-/home/runner}/tmp
+      # One job runs at a time, so what an earlier job left goes at the next job.
+      RUNNER_TMP_REAP_MINUTES: "5"
+      # pytest keeps every test's folder and three run folders by default;
+      # pytest-of-* held up to 3.4 GB on a verify runner (read 2026-12-26).
+      PYTEST_ADDOPTS: "-o tmp_path_retention_policy=failed -o tmp_path_retention_count=1"
+    # exec: Docker mounts a tmpfs noexec by default, and build environments under
+    # TMPDIR run files from it.
+    tmpfs:
+      - ${RUNNER_USER_HOME:-/home/runner}/tmp:size=4g,mode=1777,exec
     entrypoint: ["/opt/onex-runner-hooks/entrypoint.sh"]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
