@@ -32,3 +32,14 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/handlers/test_c28_kernel_container_omn27701.py -q -p no:cacheprovider
         cwd: .
+  - id: dod-omn27701-c28-deployed-wiring
+    description: >-
+      The lab Kubernetes stability runtime's installed package asks for the kernel's container when it builds the C28 handler. It fails on every image built without this change.
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac: [AC5]
+    checks:
+      - check_type: command
+        check_value: >-
+          kubectl -n "${RUNTIME_NAMESPACE:?}" exec deploy/omninode-runtime -- python -c 'from omnibase_infra.handlers.topic_migration_dependencies import required_handler_init_params as r; from omnibase_infra.handlers.handler_c28_consumer_flow import HandlerC28ConsumerFlow as H; assert "container" in r(H)'
+        cwd: .
