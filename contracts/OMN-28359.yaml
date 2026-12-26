@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: "1.0.0"
+ticket_id: OMN-28359
+title: A commit that changes a ticket contract runs the criterion binding check
+summary: >-
+  Adds the pre-commit hook contracts-binds-every-criterion, which runs the existing test test_every_repo_contract_binds_every_criterion when a ticket contract, that test or the hook configuration is staged.
+delivers: [AC9]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn28359-binding-at-commit
+    statement: The criterion binding check runs at commit on a contracts change.
+    acceptance:
+      - id: AC9
+        statement: 'AC9: isolated: a commit that changes a contracts file runs test_every_repo_contract_binds_every_criterion as a pre-commit hook -- falsifier: a staged contract with one unbound criterion commits at the merge base and is refused on the change'
+evidence_requirements:
+  - kind: tests
+    description: The hook wiring test passes at the head.
+    command: uv run --frozen pytest tests/ci/test_contract_binding_precommit_omn28359.py -q --no-cov -n 0 -p no:randomly
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn28359-binding-hook
+    description: The hook exists, fires on a ticket contract and names the binding test.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC9]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_contract_binding_precommit_omn28359.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
