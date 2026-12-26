@@ -34,12 +34,8 @@ UNPROVISIONED_POOLS = {"hp051-omnibase-ci-runner", "hp053-ci-runner"}
 
 def _declared_pools() -> set[str]:
     fleet = load_runner_fleet_config(ROOT / "config" / "runner_fleet.yaml")
-    return {
-        pool.runner_name_prefix
-        for host in fleet.hosts
-        for pool in host.pools
-        if LABEL in pool.classes
-    }
+    rows = [row for host in fleet.hosts for row in (host, *host.pools)]
+    return {row.runner_name_prefix for row in rows if LABEL in row.classes}
 
 
 def _services(path: Path) -> dict[str, dict[str, Any]]:

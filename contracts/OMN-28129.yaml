@@ -4,13 +4,21 @@ schema_version: "1.0.0"
 ticket_id: "OMN-28129"
 title: "The fleet inventory declares which runner pool can read the lab cluster"
 summary: >-
-  First half of OMN-28129. The fleet inventory and one CI pool's compose file declare the lab-kube label. No ticket acceptance criterion is delivered here: AC1 also needs the C12 workflow, in another repository, to ask for the label, and AC2 is read on the running fleet after that change and the relabel roll.
-delivers: []
+  AC3 of OMN-28129. The fleet inventory and one CI pool's compose file declare the lab-kube label. AC1 also needs the C12 workflow, in another repository, to ask for the label, and AC2 is read on the running fleet after that change and the relabel roll; neither is claimed here. The AC3 binding is a draft until a second lane accepts it.
+delivers: [AC3]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
-requirements: []
-evidence_requirements: []
+requirements:
+  - id: req-omn28129-label-follows-inventory
+    statement: The fleet inventory declares lab-kube on exactly the pools whose compose files register it.
+    acceptance:
+      - id: AC3
+        statement: "AC3: config/runner_fleet.yaml declares lab-kube on exactly the pools whose compose files register it -- falsifier: uv run pytest tests/ci/test_runner_lab_kube_label_omn28129.py -q fails at the merge base"
+evidence_requirements:
+  - kind: tests
+    description: The label follows the inventory.
+    command: uv run --frozen pytest tests/ci/test_runner_lab_kube_label_omn28129.py -q --no-cov
 emergency_bypass:
   enabled: false
   justification: ""
@@ -18,8 +26,13 @@ emergency_bypass:
 dod_evidence:
   - id: "dod-omn28129-label-follows-inventory"
     description: >-
-      The compose files register lab-kube exactly where config/runner_fleet.yaml declares it. The test file is absent at the merge base, so the check fails there. It binds no ticket criterion.
+      The compose files register lab-kube exactly where config/runner_fleet.yaml declares it. The test file is absent at the merge base, so the check fails there.
     source: "manual"
+    binds_ac: [AC3]
+    ac_bindings:
+      - label: AC3
+        criterion_hash: a506abd133f6df26eb5f926852c8376dbbb72a62b3c094d7786241926188bb91
+        proposed_by: lane=q-c12label28129-0920
     checks:
       - check_type: "test_passes"
         check_value: "uv run pytest tests/ci/test_runner_lab_kube_label_omn28129.py -q --no-cov -p no:randomly"
