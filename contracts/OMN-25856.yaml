@@ -63,6 +63,14 @@ emergency_bypass:
   justification: ''
   follow_up_ticket_id: ''
 dod_evidence:
+  - id: dod-omn25856-docker-test-mount-stamped
+    description: The docker tests' inmemory config mount carries a stamp the boot guard accepts, run through the real guard with no Docker daemon; at the merge base the helper does not exist and the container start test exits 1 with CONTRACTS_REVISION_MISMATCH.
+    source: manual
+    binds_ac: [AC25856007]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_docker_inmemory_mount_stamp_omn25856.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
   - id: dod-omn25856-shipped-runtime-config-loads
     description: The shipped runtime_config.yaml loads through load_runtime_config and a refused boot policy raises naming boot_subscriptions.policy; the same file fails against the model at 0f84c5c8d with Input should be 'all' or 'in_use'.
     source: manual
