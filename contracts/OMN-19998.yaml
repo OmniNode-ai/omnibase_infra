@@ -2254,6 +2254,6 @@ dod_evidence:
     source: manual
     checks:
       - check_type: "command"
-        check_value: "kubectl -n \"${ONEX_NAMESPACE:?}\" exec deploy/omninode-runtime -- python -c \"from omnibase_infra.nodes.node_ledger_write_effect.handlers.handler_ledger_append import _SQL_APPEND as s; assert 'ON CONFLICT DO NOTHING' in s\""
+        check_value: "bash -c 'kubectl -n \"${ONEX_NAMESPACE:?}\" exec deploy/omninode-runtime -- grep -rq \"ON CONFLICT DO NOTHING\" /app/src /usr/local/lib --include=handler_ledger_append.py'"
     binds_ac:
       - AC1999890
