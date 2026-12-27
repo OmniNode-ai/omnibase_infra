@@ -11,6 +11,7 @@ omnibase_core block of ``.pre-commit-config.yaml``; the workflow reads it.
 from __future__ import annotations
 
 import re
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -304,3 +305,19 @@ def test_lab_proof_plan_tests_name_no_home_directory() -> None:
         if LOCAL_HOME_PATH.search(line + "/")
     ]
     assert offenders == []
+
+
+def test_every_core_rev_and_ci_core_ref_name_the_locked_tag() -> None:
+    """Every core rev and CI omnibase-core-ref names the pyproject locked tag."""
+    with (ROOT / "pyproject.toml").open("rb") as handle:
+        tag = tomllib.load(handle)["tool"]["uv"]["sources"]["omnibase-core"]["tag"]
+    revs = [block["rev"] for block in _repo_blocks() if block["repo"] == CORE_URL]
+    assert revs, "no omnibase-core block in .pre-commit-config.yaml"
+    assert [rev for rev in revs if rev != tag] == []
+    refs = [
+        job["with"]["omnibase-core-ref"]
+        for job in _workflow_jobs().values()
+        if isinstance(job.get("with"), dict) and "omnibase-core-ref" in job["with"]
+    ]
+    assert refs, "no workflow job sets omnibase-core-ref"
+    assert [ref for ref in refs if ref != tag] == []
