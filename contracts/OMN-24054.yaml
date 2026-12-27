@@ -39,3 +39,17 @@ dod_evidence:
       - check_type: command
         check_value: "bash -c 'for f in docker/docker-compose.runners*.yml; do grep -q /.cache/terraform-plugins $f && grep -q runner-job-completed $f && grep -q RUNNER_DIAG_LOG_MAX_AGE_DAYS $f && grep -q RUNNER_TERRAFORM_PLUGIN_CACHE_MAX_MB $f && if command -v docker >/dev/null 2>&1; then docker compose -f $f config --no-interpolate >/dev/null; fi || exit 1; done'"
         cwd: .
+  - id: dod-omn24054-ac5-accepted
+    description: >-
+      AC5 binding accepted by a second lane. The criterion's test passes at the head (244 passed), fails against the merge base compose files (174 failed, 70 passed), and fails on a fault planted per clause.
+    source: manual
+    ac_bindings:
+      - label: AC5
+        criterion_hash: sha256:586f9a9072752f5bf2f4f84f3142f7b70a7a5956a5b352baf23bba2d7ab04369
+        proposed_by: lane=q-runnercachefix24054-0925
+        accepted_by: lane=q-rd7055-1206
+        accepted_at: '2026-12-27T12:35:00Z'
+    checks:
+      - check_type: test_passes
+        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/scripts/test_runner_job_completed_clean_omn27865.py -q -n 0 --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
