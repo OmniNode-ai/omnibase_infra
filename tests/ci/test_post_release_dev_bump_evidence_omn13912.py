@@ -22,7 +22,6 @@ from typing import Any
 import pytest
 import yaml
 
-from omnibase_core.runtime.runtime_local import RuntimeLocal
 from omnibase_infra.handlers.handler_post_release_dev_bump import (
     HandlerPostReleaseDevBump,
 )
@@ -207,16 +206,30 @@ def test_the_node_command_writes_or_fails_the_step(
         ).model_dump_json(),
         encoding="utf-8",
     )
-    runtime = RuntimeLocal(
-        workflow_path=NODE_CONTRACT,
-        state_root=tmp_path / "state",
-        input_path=request,
-        backend_overrides={"event_bus": "inmemory"},
-        timeout=60,
+    # The job's own command line: the project installs no `onex` script.
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "omnibase_core.cli.cli_commands",
+            "node",
+            NODE,
+            "--contract",
+            str(NODE_CONTRACT),
+            "--input",
+            str(request),
+            "--backend",
+            "event_bus=inmemory",
+            "--state-root",
+            str(tmp_path / "state"),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=REPO_ROOT,
     )
-    runtime.run()
 
-    assert runtime.exit_code == exit_code
+    assert result.returncode == exit_code, result.stdout + result.stderr
     assert (root / BUMP_TEST).exists() is (exit_code == 0)
 
 
@@ -225,7 +238,7 @@ def test_the_release_job_writes_and_commits_the_evidence() -> None:
     steps = workflow["jobs"]["post-release-dev-bump"]["steps"]
     script = "\n".join(step.get("run", "") for step in steps)
 
-    assert f"onex node {NODE} " in script
+    assert f"python -m omnibase_core.cli.cli_commands node {NODE} " in script
     assert script.index("runner_image_identity.py") < script.index(NODE)
     add_line = next(line for line in script.splitlines() if "git add" in line)
     assert CONTRACT in add_line.split()

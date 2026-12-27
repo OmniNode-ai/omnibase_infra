@@ -591,7 +591,7 @@ jobs:
             # non-zero on a refusal, which fails this step.
             printf '{"released_version": "%s", "repo_root": "%s"}\n' \
               "$RELEASED_VERSION" "$GITHUB_WORKSPACE" > "$RUNNER_TEMP/dev-bump-evidence.json"
-            uv run --frozen onex node node_post_release_dev_bump_effect \
+            uv run --frozen python -m omnibase_core.cli.cli_commands node node_post_release_dev_bump_effect \
               --contract src/omnibase_infra/nodes/node_post_release_dev_bump_effect/contract.yaml \
               --input "$RUNNER_TEMP/dev-bump-evidence.json" \
               --backend event_bus=inmemory --state-root "$RUNNER_TEMP/dev-bump-evidence"
