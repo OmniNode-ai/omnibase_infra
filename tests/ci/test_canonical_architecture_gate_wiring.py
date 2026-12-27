@@ -4,6 +4,7 @@
 
 The two hook commands run here, as committed, on a throwaway repository: a planted shared module is
 refused with its file, line, rule and canonical place, and a handler its contract names is accepted.
+They run as on a lab host, whose workspace holds another omnimarket commit than the pinned one.
 """
 
 from __future__ import annotations
@@ -63,11 +64,15 @@ def _judge(tmp_path: Path, files: dict[str, str]) -> subprocess.CompletedProcess
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
     _git(repo, "add", "-A")
+    workspace = tmp_path / "workspace"
+    (workspace / "omnimarket").mkdir(parents=True)
+    _git(workspace / "omnimarket", "init", "-q", "-b", "dev")
+    _git(workspace / "omnimarket", "commit", "-q", "--allow-empty", "-m", "another")
     for hook in _hooks():
         done = subprocess.run(
             shlex.split(str(hook["entry"])),
             cwd=repo,
-            env=scrub_git_location_env(),
+            env={**scrub_git_location_env(), "OMNIBASE_PATH": str(workspace)},
             capture_output=True,
             text=True,
             check=False,
@@ -84,8 +89,12 @@ def test_the_required_job_runs_the_check_against_the_merge_base() -> None:
     (step,) = [s for s in jobs[JOB]["steps"] if f"node {CHECK} " in s.get("run", "")]
     assert "if" not in step
     assert "continue-on-error" not in step
-    assert "pull_request.base.sha" in step["env"]["BASE"]
-    assert "merge_group.base_sha" in step["env"]["BASE"]
+    assert step["env"]["BASE"] == (
+        "${{ github.base_ref && format('origin/{0}', github.base_ref) || github.event.merge_group.base_sha || 'origin/dev' }}"
+    )
+    assert "pull_request.created_at" in step["env"]["OPENED_AT"]
+    assert "merge_group.head_ref" in step["env"]["QUEUE_REF"]
+    assert '"opened_at"' in step["run"]
     assert step["run"].index(f"node {FACTS} ") < step["run"].index(f"node {CHECK} ")
     gate = (ROOT / "scripts/ci/ci_summary_gate.py").read_text(encoding="utf-8")
     assert f'"{jobs[JOB]["name"]}"' in gate

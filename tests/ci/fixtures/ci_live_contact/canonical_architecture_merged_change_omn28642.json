@@ -1,10 +1,10 @@
 {
  "_provenance": {
-  "source": "OmniNode-ai/omnibase_infra@8f8670fa2ba0810fd28fe32b601f884d1311ce38 against its first parent, read by node_canonical_architecture_facts_effect and judged by node_canonical_architecture_check_compute at OmniNode-ai/omnimarket@1d88e1fe06525fd9e76ed2ff6b08fddab44984d1",
-  "captured_utc": "2026-12-27T21:36:00Z",
-  "source_sha256": "5a7f27be38f16d198a411a335f178b6842489e63a9afd62b1f4a72a5fe482c63",
+  "source": "OmniNode-ai/omnibase_infra@8f8670fa2ba0810fd28fe32b601f884d1311ce38 against its first parent, read by node_canonical_architecture_facts_effect and judged by node_canonical_architecture_check_compute at OmniNode-ai/omnimarket@eea5043b32e9e59b3b2baff20726f6933d9d61b2",
+  "captured_utc": "2026-12-27T23:07:49Z",
+  "source_sha256": "dfdfe35707937f2e154f2069e343330381ebbe1839a539d389496c714e6fc82f",
   "ticket": "OMN-28642",
-  "note": "source_sha256 covers the facts file as the first node wrote it; request is that file parsed, response is the second node's answer"
+  "note": "source_sha256 covers the facts file as the first node wrote it, told that the change was opened after go-live; request is that file parsed, response is the second node's answer"
  },
  "request": {
   "changes": [
@@ -42,6 +42,9 @@
    }
   ],
   "policy": {
+   "go_live_at": [
+    "2026-12-28T05:00:00Z"
+   ],
    "shell_files": [
     "node.py",
     "__init__.py",
@@ -135,6 +138,7 @@
    ]
   },
   "modules": {},
+  "opened_at": "2026-12-29T00:00:00Z",
   "commits": []
  },
  "response": {
