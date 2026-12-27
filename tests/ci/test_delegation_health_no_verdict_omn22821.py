@@ -70,9 +70,10 @@ def _replay(monkeypatch: Any, m4_runs: list[dict[str, Any]]) -> None:
     def fake(path: str) -> bytes:
         if f"/workflows/{M4}/" in path:
             return json.dumps({"workflow_runs": m4_runs}).encode()
-        return json.dumps(
-            {"workflow_runs": [_run(1, conclusion="success", hours_ago=2.0)]}
-        ).encode()
+        row = _run(1, conclusion="success", hours_ago=2.0)
+        if "/workflows/delegation-regression-lab.yml/" in path:
+            row = {**row, "head_branch": "main"}
+        return json.dumps({"workflow_runs": [row]}).encode()
 
     monkeypatch.setattr("scripts.ci.lab_pass_receipt._gh_api", fake)
 

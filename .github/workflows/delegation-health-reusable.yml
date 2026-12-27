@@ -13,6 +13,10 @@
 # required list names the check. omnimarket's caller still runs on pull requests.
 # config/delegation_health_check.yaml names the sources and why each belongs.
 #
+# OMN-28632: the regression source is now the daily golden-task run in the CI
+# overlay repository, named by the org Actions variable OMNI_CI_OVERLAY_REPO.
+# The read step fills that name into a copy of the source list.
+#
 # THE READER IS THE EXISTING ONE. Each source is read through
 # `lab_pass_receipt.py`'s workflow-verdict reader (OMN-18866), the same state-keyed,
 # fail-closed reader staging delivery uses (OMN-19311). A red, cancelled, stale,
@@ -76,8 +80,8 @@ jobs:
           private-key: ${{ secrets.ONEXBOT_OCC_PRIVATE_KEY }}
           owner: OmniNode-ai
           repositories: |
-            omnimarket
             omninode_infra
+            ${{ vars.OMNI_CI_OVERLAY_REPO }}
           permission-actions: read
 
       # The tree under test, blobless: `git diff --name-only` needs commits and
@@ -161,10 +165,18 @@ jobs:
           PR_CHANGED_FILES: ${{ steps.event.outputs.files }}
           PR_LABELS: ${{ steps.event.outputs.labels }}
           REPO_KEY: ${{ inputs.repo_key }}
+          CI_OVERLAY_REPO: ${{ vars.OMNI_CI_OVERLAY_REPO }}
         run: |
           set -euo pipefail
+          if [[ ! "${CI_OVERLAY_REPO}" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "::error::OMNI_CI_OVERLAY_REPO must be a bare repository name"
+            exit 1
+          fi
+          sed "s/{ci_overlay_repo}/${CI_OVERLAY_REPO}/g" \
+            config/delegation_health_check.yaml > "$RUNNER_TEMP/delegation-health-sources.yaml"
           uv run --no-project --with pydantic --with pyyaml \
             python3 scripts/ci/delegation_health_check.py \
+            --config "$RUNNER_TEMP/delegation-health-sources.yaml" \
             --repo-key "$REPO_KEY" \
             --changed-files "$PR_CHANGED_FILES" \
             --labels "$PR_LABELS" \

@@ -1,0 +1,37 @@
+schema_version: "1.0.0"
+ticket_id: "OMN-28632"
+title: "The delegation health check reads a delegation run that still happens"
+summary: "The check's regression source named a scheduled run that stopped. The golden-task corpus now runs daily from the CI overlay repository, and the check reads that run with the same age bound."
+delivers: ["AC1"]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+context:
+  ac_binding_provenance:
+    dod-omn28632-reads-live-run:
+      - label: "AC1"
+        criterion_hash: "39af592e2330fcc33737544e9d7c97958cc52d28beacc607cbc028ae445ddb5b"
+        proposed_by: "lane=q-health28632-1401"
+requirements:
+  - id: "req-omn28632-reads-live-run"
+    statement: "The delegation health check reads the delegation run that is scheduled today."
+    acceptance:
+      - id: "AC1"
+        statement: "AC1: isolated: the check reads the newest delegation check that does run and turns red only when that reading is bad or older than its declared age -- falsifier: uv run pytest tests/ci/test_delegation_health_reads_live_run.py -q fails at the merge base"
+evidence_requirements:
+  - kind: "tests"
+    description: "The configured sources, driven through the real verdict reader over fixture run listings."
+    command: "uv run --frozen pytest tests/ci/test_delegation_health_reads_live_run.py -q --no-cov -n 0 -p no:randomly"
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: "dod-omn28632-reads-live-run"
+    description: "A fresh green overlay run passes; a bad, old or unnamed reading is red. Red at the merge base, green at the head."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/ci/test_delegation_health_reads_live_run.py -q --no-cov -n 0 -p no:randomly"
+        cwd: "."
+    binds_ac: ["AC1"]

@@ -11,7 +11,7 @@
 # acts or blocks (operator ruling 2026-09-29T12:02:35Z, OMN-19998).
 #
 # WHAT A SOURCE MUST MEASURE. Only the delegation path this milestone ships: the
-# lab regression nightly and the M4 verdicts. M4 is LOCAL delegation (operator
+# lab regression run and the M4 verdicts. M4 is LOCAL delegation (operator
 # ruling 2026-09-22T20:35:26Z, OMN-19174); the cloud-plane criteria C8, C9 and C10
 # moved to M4.5 (omninode_infra tools/beta_board/beta_board_data.py lists C9 in
 # bucket 'cloud'), and staging recovery is on hold (operator ruling
@@ -27,10 +27,14 @@
 # fails the check, and a source whose every admitted run is cancelled or skipped
 # is refused as an absent measurement, never read as a pass.
 sources:
-  - name: delegation-regression-nightly
-    repo: OmniNode-ai/omnimarket
-    workflow: delegation-regression-nightly.yml
-    branch: dev
+  # OMN-28632: the golden-task corpus runs daily from the CI overlay repository.
+  # The reusable workflow fills `{ci_overlay_repo}` from the org Actions variable
+  # OMNI_CI_OVERLAY_REPO and fails when it is unset or malformed. It is the same
+  # run staging delivery reads for D11, with the same bounds.
+  - name: delegation-regression-lab
+    repo: OmniNode-ai/{ci_overlay_repo}
+    workflow: delegation-regression-lab.yml
+    branch: main
     max_age_hours: 26
     events: [schedule, workflow_dispatch]
     dispatch_title_contains: "lane=stability-test"

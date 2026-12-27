@@ -43,11 +43,13 @@ def _drive(monkeypatch: Any, fixture: Path) -> tuple[int, str]:
     run = json.loads(fixture.read_text(encoding="utf-8"))
     started = datetime.fromisoformat(run["run_started_at"].replace("Z", "+00:00"))
     now = started + timedelta(hours=2)
+    # OMN-28632: the regression source now reads the lab run on ``main``. The
+    # captured runs are nightlies on ``dev``, so the replay reads that branch.
     nightly = next(
         s
         for s in dh.load_config(Path("config/delegation_health_check.yaml")).sources
-        if s.name == "delegation-regression-nightly"
-    )
+        if s.name == "delegation-regression-lab"
+    ).model_copy(update={"branch": "dev"})
     monkeypatch.setattr(
         "scripts.ci.lab_pass_receipt._gh_api",
         lambda _path: json.dumps({"workflow_runs": [run]}).encode(),
