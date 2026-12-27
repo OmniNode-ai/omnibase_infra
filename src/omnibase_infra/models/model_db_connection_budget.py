@@ -10,16 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from omnibase_infra.enums import EnumInfraTransportType
 from omnibase_infra.errors import ModelInfraErrorContext, ProtocolConfigurationError
-
-
-class ModelDbPoolLimit(BaseModel):
-    """One service's stored limit and the copies a rollout runs at once."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid", from_attributes=True)
-
-    service: str = Field(..., min_length=1)
-    max_connections: int = Field(..., ge=1)
-    rollout_copies: int = Field(..., ge=1, description="Old and new copies together")
+from omnibase_infra.models.model_db_pool_limit import ModelDbPoolLimit
 
 
 class ModelDbConnectionBudget(BaseModel):

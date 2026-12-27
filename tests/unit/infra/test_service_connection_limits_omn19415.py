@@ -18,9 +18,9 @@ from omnibase_infra.handlers.handler_db import HandlerDb
 from omnibase_infra.models import model_db_connection_limit as limits
 from omnibase_infra.models.model_db_connection_budget import (
     ModelDbConnectionBudget,
-    ModelDbPoolLimit,
 )
 from omnibase_infra.models.model_db_connection_limit import ModelDbConnectionLimit
+from omnibase_infra.models.model_db_pool_limit import ModelDbPoolLimit
 from omnibase_infra.runtime.auto_wiring import handler_wiring
 from omnibase_infra.runtime.dependency_materializer import DependencyMaterializer
 from omnibase_infra.runtime.models.model_materializer_config import (
