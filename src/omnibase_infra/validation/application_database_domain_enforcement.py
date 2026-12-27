@@ -43,9 +43,6 @@ from omnibase_infra.validation.enums.enum_application_relation_kind import (
 from omnibase_infra.validation.models.model_application_database_catalog_identity import (
     ModelApplicationDatabaseCatalogIdentity,
 )
-from omnibase_infra.validation.models.model_application_database_function_state import (
-    ModelApplicationDatabaseFunctionState,
-)
 from omnibase_infra.validation.models.model_application_database_pool_identity import (
     ModelApplicationDatabasePoolIdentity,
 )

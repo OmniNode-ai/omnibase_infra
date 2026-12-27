@@ -5,7 +5,7 @@ ticket_id: OMN-28369
 title: "The forward-migration runner carries the required_contexts table"
 summary: >-
   omnibase_infra vendors the create migration of omnimarket's node_projection_required_contexts byte for byte, so the table that the required-contexts projection writes exists wherever the runner runs. It grants omninode_runtime SELECT, INSERT, UPDATE and sequence USAGE and lists the table in the topology. The db_io block and the writer stay with omnimarket. No lane database was changed.
-delivers: [AC5]
+delivers: [AC6]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -15,10 +15,18 @@ requirements:
     acceptance:
       - id: AC5
         statement: "AC5: isolated: omnibase_infra carries, byte for byte, the create migration of required_contexts that omnimarket#9192 adds, with its manifest rows, so the sibling release gate of that pull request can pass -- falsifier: uv run pytest tests -q -k required_contexts_migration_is_vendored fails at the merge base and passes on the change"
+  - id: req-omn28369-migration-owner-on-its-own-change
+    statement: A migration target with no pinned owner is refused on the change that adds it.
+    acceptance:
+      - id: AC6
+        statement: "AC6: isolated: every application target of the vendored node migrations has exactly one ownership declaration, and a change that adds a migration without one is refused by a check that runs on that change -- falsifier: uv run pytest tests/ci/test_application_database_domain_enforcement_contract.py -q fails at the merge base and passes on the change"
 evidence_requirements:
   - kind: tests
     description: The vendor test passes at the pushed head.
     command: uv run --frozen pytest tests/unit/migrations/test_omn28369_required_contexts_vendor.py -q -n 0 --no-cov
+  - kind: tests
+    description: The application database enforcement contract tests pass at the pushed head.
+    command: uv run --frozen pytest tests/ci/test_application_database_domain_enforcement_contract.py -q -n 0 --no-cov
 emergency_bypass:
   enabled: false
   justification: ""
@@ -49,4 +57,14 @@ dod_evidence:
     checks:
       - check_type: command
         check_value: 'env PYTHONDONTWRITEBYTECODE=1 onex lab-work run --bus-lane dev --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-integration-proof-28369 --kind test -- env PYTHONDONTWRITEBYTECODE=1 OMN17886_REQUIRE_PG=1 uv run --frozen pytest tests/integration/migrations/test_omninode_internal_live_acl_gate_omn17886.py -q --no-cov -n 0 -p no:randomly'
+        cwd: .
+  - id: dod-omn28369-pinned-sql-owner
+    description: >-
+      On a trailered run the changed SQL is also judged against the omnimarket ownership manifest at the committed pin. The test fails at the merge base, where that step is absent.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC6]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_application_database_domain_enforcement_contract.py -q -n 0 --no-cov
         cwd: .

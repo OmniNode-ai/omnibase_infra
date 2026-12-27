@@ -968,7 +968,7 @@ def test_ci_workflow_sql_steps_guard_pull_request_merge_ref() -> None:
         step = "\n".join(lines[start:end])
         if "scripts/ci/check_application_database_sql.py" in step:
             sql_steps.append(step)
-    assert len(sql_steps) == 2
+    assert len(sql_steps) == 3
     for step in sql_steps:
         assert "run: >-" in step
         run_block = step.split("run: >-", maxsplit=1)[1]
