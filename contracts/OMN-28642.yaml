@@ -23,22 +23,22 @@ requirements:
         statement: 'AC4: omnibase_infra runs the same check from a pinned omnimarket commit in a CI job that its required summary needs, and as a check-only pre-commit hook'
 evidence_requirements:
   - kind: tests
-    description: The wiring and two planted changes judged by the committed hook commands.
-    command: uv run --frozen pytest tests/ci/test_canonical_architecture_gate_wiring.py -q -n 0 --no-cov -p no:randomly
+    description: The required job and both hooks run the same pinned check.
+    command: uv run --frozen pytest tests/ci/test_canonical_architecture_gate_wiring.py -q -n 0 --no-cov -p no:randomly -k 'required_job or read_first'
 emergency_bypass:
   enabled: false
   justification: ''
   follow_up_ticket_id: ''
 dod_evidence:
   - id: dod-omn28642-omnibase_infra-wiring
-    description: The job and the hooks run the same pinned check; a planted shared module is refused and a handler its contract names is accepted.
+    description: The required job and both check-only hooks run the same pinned check. The planted cases install that commit and run in the test suite.
     source: manual
     execution_scope: hosted_and_local
     binds_ac:
       - AC4
     checks:
       - check_type: test_passes
-        check_value: uv run --frozen pytest tests/ci/test_canonical_architecture_gate_wiring.py -q -n 0 --no-cov -p no:randomly
+        check_value: uv run --frozen pytest tests/ci/test_canonical_architecture_gate_wiring.py -q -n 0 --no-cov -p no:randomly -k 'required_job or read_first'
         cwd: .
   - id: dod-omn28642-omnibase_infra-integration-proof
     description: The wiring test at the pushed revision on a lab worker. It binds no criterion.
