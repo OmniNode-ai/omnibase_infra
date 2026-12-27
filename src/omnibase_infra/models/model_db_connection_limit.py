@@ -14,6 +14,7 @@ import os
 from collections.abc import Awaitable, Callable, Mapping
 from importlib.resources import files
 from typing import TYPE_CHECKING
+from urllib.parse import parse_qs, urlsplit
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
@@ -33,7 +34,7 @@ if TYPE_CHECKING:
 __all__ = ["ModelDbConnectionLimit"]
 
 
-def _declaration() -> tuple[str, str, Mapping[str, Mapping[str, str | int]]]:
+def _declaration() -> tuple[str, str, Mapping[str, Mapping[str, object]]]:
     """The overlay id, the value's field and each service's key."""
     contract = files("omnibase_infra") / "contracts/database_connection_limits.yaml"
     declared = yaml.safe_load(contract.read_text(encoding="utf-8"))
@@ -124,18 +125,30 @@ class ModelDbConnectionLimit(BaseModel):
     async def open_pool(cls, service: str, dsn: str) -> asyncpg.Pool:
         """A pool on ``dsn`` bounded by the stored limit of ``service``.
 
+        Of the DSN's query parameters, ``sslmode`` and ``sslrootcert`` are kept.
+
         Raises:
             ProtocolConfigurationError: As :meth:`read`; no pool is opened.
+            ValueError: The DSN names no host or no database.
         """
-        import asyncpg
+        from omnibase_infra.runtime.providers.provider_postgres_pool import (
+            ProviderPostgresPool,
+        )
 
         limit = await cls.read(service)
-        floor = int(_declaration()[2][service]["min_connections"])
-        return await asyncpg.create_pool(
-            dsn=dsn,
-            min_size=min(floor, limit.max_connections),
-            max_size=limit.max_connections,
+        floor = int(str(_declaration()[2][service]["min_connections"]))
+        from omnibase_infra.runtime.models.model_postgres_pool_config import (
+            ModelPostgresPoolConfig,
         )
+
+        query = parse_qs(urlsplit(dsn).query)
+        config = ModelPostgresPoolConfig.from_dsn(
+            dsn,
+            min_size=floor,
+            ssl_mode=query.get("sslmode", [""])[-1],
+            ssl_ca_file=query.get("sslrootcert", [""])[-1],
+        )
+        return await ProviderPostgresPool(limit.apply(config)).create()
 
     @classmethod
     async def contract_dependency(
@@ -162,7 +175,7 @@ class ModelDbConnectionLimit(BaseModel):
         async def _create() -> asyncpg.Pool:
             limit = await cls.read("state_io")
             floor = _declaration()[2]["state_io"]["min_connections"]
-            floored = config.model_copy(update={"min_size": int(floor)})
+            floored = config.model_copy(update={"min_size": int(str(floor))})
             return await ProviderPostgresPool(limit.apply(floored)).create()
 
         return _create

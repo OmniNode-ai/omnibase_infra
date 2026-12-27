@@ -81,8 +81,13 @@ async def test_open_pool_takes_the_stored_limit(
 ) -> None:
     _stored(monkeypatch, {"context_audit_consumer": {"max_connections": 1}})
     with patch("asyncpg.create_pool", new_callable=AsyncMock) as create:
-        await ModelDbConnectionLimit.open_pool("context_audit_consumer", "dsn")
-    assert create.call_args.kwargs == {"dsn": "dsn", "min_size": 1, "max_size": 1}
+        await ModelDbConnectionLimit.open_pool(
+            "context_audit_consumer", "postgresql://u@h:5433/d?sslmode=require"
+        )
+    opened = create.call_args.kwargs
+    assert (opened["host"], opened["port"], opened["database"]) == ("h", 5433, "d")
+    assert opened["ssl"] == "require"
+    assert (opened["min_size"], opened["max_size"]) == (1, 1)
 
 
 @pytest.mark.asyncio
