@@ -150,7 +150,6 @@ def check_image(
     clones_root: str,
     pinned_repo: str = "",
     pinned_revision: str = "",
-    docker_bin: str = "docker",
 ) -> int:
     """Return 0 when ``image`` holds the expected commits, else name why and 1."""
     try:
@@ -159,7 +158,7 @@ def check_image(
         expected = _expected_commits(Path(provenance), pinned_repo, pinned_revision)
         completed = subprocess.run(
             [
-                docker_bin,
+                "docker",
                 "run",
                 "--rm",
                 "--entrypoint",

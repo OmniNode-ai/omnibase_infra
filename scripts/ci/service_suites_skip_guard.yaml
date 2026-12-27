@@ -37,6 +37,7 @@ curated_test_paths:
   - "tests/integration/registration/e2e/test_topic_catalog_e2e.py"
   - "tests/integration/registration/e2e/test_full_orchestrator_flow.py"
   - "tests/integration/registration/e2e/test_two_way_registration_e2e.py"
+  - "tests/integration/ci/test_candidate_image_pin_refusal_omn17057.py"
 # Measured against real services on the lab, 2026-09-19: 19 + 9 + 17 + 2 + 44 +
 # 7 + 7 + 9 + 27 = 141 executed, zero skipped. The floor is deliberately well
 # below that total and far above zero: it must catch a collection that silently

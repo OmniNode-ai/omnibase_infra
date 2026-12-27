@@ -20,6 +20,7 @@ import sys
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from types import ModuleType
+from unittest.mock import patch
 
 import pytest
 import yaml
@@ -119,14 +120,18 @@ def _run(
     )
     repo, revision = (*pin, "", "")[:2]
     out, err = io.StringIO(), io.StringIO()
-    with redirect_stdout(out), redirect_stderr(err):
+    path = f"{image.docker.parent}{os.pathsep}{os.environ['PATH']}"
+    with (
+        patch.dict(os.environ, {"PATH": path}),
+        redirect_stdout(out),
+        redirect_stderr(err),
+    ):
         code = _checker().check_image(
             "candidate:tag",
             str(provenance),
             str(tmp_path / "clones"),
             repo,
             revision,
-            str(image.docker),
         )
     return subprocess.CompletedProcess([], code, out.getvalue(), err.getvalue())
 
