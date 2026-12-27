@@ -28,7 +28,7 @@ import asyncio
 import logging
 from collections.abc import Callable, Mapping
 from importlib.metadata import entry_points
-from typing import cast
+from typing import TYPE_CHECKING, cast
 from weakref import WeakKeyDictionary
 
 from pydantic import ValidationError
@@ -40,19 +40,24 @@ from omnibase_infra.models.event_bus.model_consume_bound_request import (
     ModelConsumeBoundRequest,
 )
 from omnibase_infra.models.operational_timeouts import TIMEOUTS
-from omnibase_infra.runtime.auto_wiring.models.model_consume_concurrency import (
-    ModelConsumeConcurrency,
-    load_consume_concurrency,
-)
-from omnibase_infra.runtime.auto_wiring.models.model_discovered_contract import (
-    ModelDiscoveredContract,
-)
 from omnibase_spi.protocols.storage import ProtocolOverlayStore
+
+if TYPE_CHECKING:
+    # The auto-wiring package imports this module, so these load at call time: a
+    # process without auto-wiring opens its settings store from here (OMN-19415).
+    from omnibase_infra.runtime.auto_wiring.models.model_consume_concurrency import (
+        ModelConsumeConcurrency,
+    )
+    from omnibase_infra.runtime.auto_wiring.models.model_discovered_contract import (
+        ModelDiscoveredContract,
+    )
 
 __all__ = [
     "CONSUME_CONCURRENCY_OVERLAY_ID",
     "ConsumeConcurrencyStoreError",
     "HandlerConsumeBound",
+    "declares_no_settings_store",
+    "open_declared_settings_store",
     "read_stored_consume_concurrency",
 ]
 
@@ -60,6 +65,9 @@ logger = logging.getLogger(__name__)
 
 CONSUME_CONCURRENCY_OVERLAY_ID = "runtime_consume_concurrency"
 _STORE_KIND_INPUT = "ONEX_SETTINGS_STORE_KIND"
+# A profile that runs no settings store says so; a missing kind is not a statement.
+_NO_STORE_INPUT = "ONEX_SETTINGS_STORE_ABSENT"
+_NO_STORE_DECLARED = "true"
 _STORE_BACKENDS_GROUP = "onex.backends"
 _STORE_KIND_PREFIX = "store_"
 
@@ -139,6 +147,10 @@ def _entry_bound(entry: JsonType) -> ModelConsumeConcurrency | None:
     # An entry without the field would validate to the model's default of one.
     if not isinstance(entry, dict) or "max_in_flight_records" not in entry:
         return None
+    from omnibase_infra.runtime.auto_wiring.models.model_consume_concurrency import (
+        ModelConsumeConcurrency,
+    )
+
     try:
         return ModelConsumeConcurrency.model_validate(entry)
     except ValidationError:
@@ -168,6 +180,31 @@ def _store_input(
     return value
 
 
+def declares_no_settings_store(
+    environ: Mapping[str, str], *, overlay_id: str = CONSUME_CONCURRENCY_OVERLAY_ID
+) -> bool:
+    """Whether the process's profile states that it has no settings store.
+
+    Raises:
+        ConsumeConcurrencyStoreError: The statement is not the one word it may be,
+            or the process also names a store.
+    """
+    stated = environ.get(_NO_STORE_INPUT, "").strip()
+    if not stated:
+        return False
+    if stated != _NO_STORE_DECLARED:
+        raise ConsumeConcurrencyStoreError(
+            f"{overlay_id}: {_NO_STORE_INPUT} is set to something other than "
+            f"{_NO_STORE_DECLARED}"
+        )
+    if environ.get(_STORE_KIND_INPUT, "").strip():
+        raise ConsumeConcurrencyStoreError(
+            f"{overlay_id}: {_NO_STORE_INPUT} states that there is no settings "
+            f"store, and {_STORE_KIND_INPUT} names one"
+        )
+    return True
+
+
 def open_declared_settings_store(
     environ: Mapping[str, str],
     loop: asyncio.AbstractEventLoop,
@@ -175,7 +212,13 @@ def open_declared_settings_store(
     overlay_id: str = CONSUME_CONCURRENCY_OVERLAY_ID,
 ) -> tuple[_StoreKey, _StoreOpener]:
     """How to open the store the inputs name, and the key this loop holds it under."""
-    kind = _store_input(environ, _STORE_KIND_INPUT, overlay_id)
+    kind = environ.get(_STORE_KIND_INPUT, "").strip()
+    if not kind:
+        raise ConsumeConcurrencyStoreError(
+            f"{overlay_id}: this runtime names no settings store "
+            f"({_STORE_KIND_INPUT}) and does not state that it has none "
+            f"({_NO_STORE_INPUT})"
+        )
     points = (
         tuple(entry_points(group=_STORE_BACKENDS_GROUP, name=kind))
         if kind.startswith(_STORE_KIND_PREFIX)
@@ -288,6 +331,10 @@ class HandlerConsumeBound:
         Raises:
             ValueError: The contract's own declaration is malformed.
         """
+        from omnibase_infra.runtime.auto_wiring.models.model_consume_concurrency import (
+            load_consume_concurrency,
+        )
+
         declared = load_consume_concurrency(request.contract_path)
         stored = await read_stored_consume_concurrency(
             request.contract_key, self._environ

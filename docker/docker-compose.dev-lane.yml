@@ -1393,7 +1393,7 @@ services:
     build: *dev_lane_composed_runtime_build
     profiles: !override ["runtime", "full"]
     environment:
-      !!merge <<: [*dev_lane_analytics_env, *dev_lane_strict_wiring_env, *dev_lane_broker_auth_env]
+      !!merge <<: [*dev_lane_analytics_env, *dev_lane_strict_wiring_env, *dev_lane_broker_auth_env, *dev_lane_settings_store_env]
     labels: !override
       - "com.omninode.service=tenant-projection-writer"
       - "com.omninode.layer=runtime"

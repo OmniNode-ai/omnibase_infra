@@ -5,13 +5,15 @@
 Runs the declared key file, the limit read, the pool provider and asyncpg over a
 real socket. The peer answers the Postgres startup exchange and nothing else, so
 the test needs no server and never skips. Only the settings store is the suite's
-stand-in.
+stand-in. A profile that states it has no store takes the driver's own default.
 """
 
 from __future__ import annotations
 
 import asyncio
+import inspect
 
+import asyncpg
 import pytest
 
 from omnibase_infra.models.model_db_connection_limit import ModelDbConnectionLimit
@@ -33,7 +35,15 @@ _GREETING = (
 )
 
 
-async def test_pool_opened_by_service_name_takes_the_stored_limit() -> None:
+@pytest.mark.parametrize("stated_absent", [False, True], ids=["stored", "no-store"])
+async def test_pool_opened_by_service_name_takes_its_limit(
+    monkeypatch: pytest.MonkeyPatch, stated_absent: bool
+) -> None:
+    expected = 5
+    if stated_absent:
+        monkeypatch.setenv("ONEX_SETTINGS_STORE_ABSENT", "true")
+        driver = inspect.signature(asyncpg.create_pool).parameters
+        expected = driver["max_size"].default
     startups: list[bytes] = []
 
     async def serve(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -47,12 +57,11 @@ async def test_pool_opened_by_service_name_takes_the_stored_limit() -> None:
 
     async with await asyncio.start_server(serve, "127.0.0.1", 0) as server:
         port = server.sockets[0].getsockname()[1]
-        limit = await ModelDbConnectionLimit.read("dlq_plugin")
         pool = await ModelDbConnectionLimit.open_pool(
             "dlq_plugin", f"postgresql://u@127.0.0.1:{port}/d?sslmode=disable"
         )
         try:
-            assert pool.get_max_size() == limit.max_connections
+            assert pool.get_max_size() == expected
             assert pool.get_min_size() == 1
             assert pool.get_size() == 1
         finally:

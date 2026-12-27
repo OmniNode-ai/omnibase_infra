@@ -4,9 +4,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
+import subprocess
+import sys
 from collections.abc import Callable, Mapping
 from importlib.resources import files
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
@@ -14,6 +18,7 @@ import pytest
 import yaml
 
 from omnibase_infra.errors import ProtocolConfigurationError
+from omnibase_infra.handlers import handler_consume_bound
 from omnibase_infra.handlers.handler_db import HandlerDb
 from omnibase_infra.models import model_db_connection_limit as limits
 from omnibase_infra.models.model_db_connection_budget import (
@@ -35,14 +40,24 @@ pytestmark = pytest.mark.unit
 _OVERLAY = "runtime_database_connection_limits"
 # The real opener, taken before the suite fixture replaces it.
 _OPEN_STORE = limits._open_store
-# Each pool opened through ``open_pool`` and the module that opens it.
+# Each pool opened through ``open_pool``, the module that opens it and its DSN.
+_OBSERVABILITY = "services/observability"
 _OPENED = {
-    "baselines_compute": "runtime/service_kernel.py",
-    "savings_correlation": "runtime/service_kernel.py",
-    "dlq_plugin": "dlq/plugin_dlq.py",
-    "context_audit_consumer": "services/observability/context_audit/consumer.py",
-    "skill_lifecycle_consumer": "services/observability/skill_lifecycle/consumer.py",
-    "infra_routing_decisions_consumer": "services/observability/infra_routing_decisions/consumer.py",
+    "baselines_compute": ("runtime/service_kernel.py", "_baselines_dsn"),
+    "savings_correlation": ("runtime/service_kernel.py", "_savings_dsn"),
+    "dlq_plugin": ("dlq/plugin_dlq.py", "self._dsn"),
+    "context_audit_consumer": (
+        f"{_OBSERVABILITY}/context_audit/consumer.py",
+        "self.config.postgres_dsn",
+    ),
+    "skill_lifecycle_consumer": (
+        f"{_OBSERVABILITY}/skill_lifecycle/consumer.py",
+        "self.config.postgres_dsn",
+    ),
+    "infra_routing_decisions_consumer": (
+        f"{_OBSERVABILITY}/infra_routing_decisions/consumer.py",
+        "self.config.postgres_dsn",
+    ),
 }
 
 
@@ -66,12 +81,19 @@ def test_covered_pools_declare_their_key() -> None:
         name: f"{_OVERLAY}.{name}.max_connections"
         for name in ("db_handler", "state_io", "contract_dependency", *_OPENED)
     }
+    # A pool opened by name is given its idle floor here: one connection.
+    assert {
+        name: declared["services"][name]["min_connections"]
+        for name in ("state_io", *_OPENED)
+    } == dict.fromkeys(("state_io", *_OPENED), 1)
 
 
-@pytest.mark.parametrize(("service", "module"), sorted(_OPENED.items()))
-def test_covered_pool_opens_through_the_stored_limit(service: str, module: str) -> None:
+@pytest.mark.parametrize("service", sorted(_OPENED))
+def test_covered_pool_opens_through_the_stored_limit(service: str) -> None:
+    module, dsn = _OPENED[service]
     source = (files("omnibase_infra") / module).read_text(encoding="utf-8")
-    assert re.search(rf'open_pool\(\s*"{service}"', source)
+    call = rf'await ModelDbConnectionLimit\.open_pool\(\s*"{service}", {re.escape(dsn)}'
+    assert len(re.findall(rf"{call}\s*\)", source)) == 1
     assert not re.search(r"\bm(?:in|ax)_size=\d", source.replace(">>>", ""))
 
 
@@ -88,6 +110,23 @@ async def test_open_pool_takes_the_stored_limit(
     assert (opened["host"], opened["port"], opened["database"]) == ("h", 5433, "d")
     assert opened["ssl"] == "require"
     assert (opened["min_size"], opened["max_size"]) == (1, 1)
+
+
+@pytest.mark.asyncio
+async def test_open_pool_verifies_the_server_with_the_dsn_certificate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stored(monkeypatch, {"dlq_plugin": {"max_connections": 2}})
+    with (
+        patch("asyncpg.create_pool", new_callable=AsyncMock) as create,
+        patch("ssl.create_default_context") as context,
+    ):
+        await ModelDbConnectionLimit.open_pool(
+            "dlq_plugin",
+            "postgresql://u@h/d?sslmode=verify-full&sslrootcert=/ca/root.pem",
+        )
+    context.assert_called_once_with(cafile="/ca/root.pem")
+    assert create.call_args.kwargs["ssl"] is context.return_value
 
 
 @pytest.mark.asyncio
@@ -124,6 +163,9 @@ async def test_db_handler_pool_takes_the_stored_limit(
         {"db_handler": {}},
         {"db_handler": {"max_connections": 0}},
         {"db_handler": {"max_connections": "7"}},
+        # YAML's true is an int to Python, and would read as a limit of one.
+        {"db_handler": {"max_connections": True}},
+        {"state_io": {"max_connections": 7}},
     ],
 )
 async def test_db_handler_refuses_by_key_name_and_opens_no_pool(
@@ -142,14 +184,177 @@ async def test_db_handler_refuses_by_key_name_and_opens_no_pool(
 
 
 @pytest.mark.asyncio
+async def test_a_service_without_a_declared_key_refuses_by_its_name() -> None:
+    with pytest.raises(ProtocolConfigurationError, match="unlisted declares no"):
+        await ModelDbConnectionLimit.read("unlisted")
+
+
+@pytest.mark.asyncio
 async def test_no_declared_store_refuses_by_key_name(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(limits, "_open_store", _OPEN_STORE)
     with pytest.raises(
-        ProtocolConfigurationError, match=r"\.state_io\.max_connections"
+        ProtocolConfigurationError,
+        match=rf"{_OVERLAY}\.state_io\.max_connections .*{_OVERLAY}: .*"
+        r"ONEX_SETTINGS_STORE_KIND.*ONEX_SETTINGS_STORE_ABSENT",
     ):
         await ModelDbConnectionLimit.read("state_io", {})
+
+
+# The name of the store kind's second input, and a stand-in for its value.
+_CREDENTIAL_INPUT = "ONEX_SETTINGS_STORE_" + "PASSWORD"
+_DECLARED = {
+    "ONEX_SETTINGS_STORE_KIND": "store_fake",
+    "ONEX_SETTINGS_STORE_ADDRESS": "store-address",
+    _CREDENTIAL_INPUT: "fixture-credential",
+}
+
+
+class _Backend:
+    """The shape a ``store_*`` plugin registers under ``onex.backends``."""
+
+    spec = SimpleNamespace(
+        inputs=("ONEX_SETTINGS_STORE_ADDRESS",), secrets=(_CREDENTIAL_INPUT,)
+    )
+
+    def __init__(self) -> None:
+        self.store: object = _Store({"state_io": {"max_connections": 6}})
+        self.builds: list[dict[str, str]] = []
+
+    def build(self, inputs: Mapping[str, str], secrets: Mapping[str, str]) -> object:
+        self.builds.append({**inputs, **secrets})
+        return self.store
+
+
+@pytest.fixture
+def backend(monkeypatch: pytest.MonkeyPatch) -> _Backend:
+    """A registered store backend, reached by the real opener."""
+    fake = _Backend()
+
+    def points(*, group: str, name: str) -> tuple[SimpleNamespace, ...]:
+        registered = (group, name) == ("onex.backends", "store_fake")
+        return (SimpleNamespace(load=lambda: lambda: fake),) if registered else ()
+
+    monkeypatch.setattr(handler_consume_bound, "entry_points", points)
+    monkeypatch.setattr(limits, "_open_store", _OPEN_STORE)
+    return fake
+
+
+_INPUTS = {name: _DECLARED[name] for name in list(_DECLARED)[1:]}
+
+
+@pytest.mark.asyncio
+async def test_limit_is_read_through_the_store_the_process_declares(
+    monkeypatch: pytest.MonkeyPatch, backend: _Backend
+) -> None:
+    for name, value in _DECLARED.items():
+        monkeypatch.setenv(name, value)
+    limit = await ModelDbConnectionLimit.read("state_io")
+    assert limit.max_connections == 6
+    assert backend.builds == [_INPUTS]
+
+
+_OWN_PROCESS = """
+import asyncio, importlib, sys, types
+importlib.import_module(sys.argv[1])
+import importlib.metadata as metadata
+from omnibase_infra.models.model_db_connection_limit import ModelDbConnectionLimit
+
+class Store:
+    async def read_current(self, overlay_id):
+        return {"document": {sys.argv[2]: {"max_connections": 6}}}
+
+backend = types.SimpleNamespace(
+    spec=types.SimpleNamespace(inputs=(), secrets=()), build=lambda *_: Store()
+)
+point = types.SimpleNamespace(load=lambda: lambda: backend)
+real = metadata.entry_points
+metadata.entry_points = lambda **k: (
+    (point,) if k.get("name") == "store_fake" else real(**k)
+)
+limit = asyncio.run(
+    ModelDbConnectionLimit.read(sys.argv[2], {"ONEX_SETTINGS_STORE_KIND": "store_fake"})
+)
+print("limit", limit.max_connections)
+"""
+
+
+@pytest.mark.parametrize(
+    "service", sorted(name for name in _OPENED if name.endswith("_consumer"))
+)
+def test_a_consumer_in_its_own_process_reads_its_limit(service: str) -> None:
+    """These consumers run alone, without the auto-wiring a kernel loads first."""
+    module = _OPENED[service][0].removesuffix(".py").replace("/", ".")
+    ran = subprocess.run(
+        [sys.executable, "-c", _OWN_PROCESS, f"omnibase_infra.{module}", service],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert ran.stdout.splitlines()[-1:] == ["limit 6"], ran.stderr[-2000:]
+
+
+@pytest.mark.asyncio
+async def test_limit_is_read_through_the_given_inputs_not_the_process(
+    monkeypatch: pytest.MonkeyPatch, backend: _Backend
+) -> None:
+    monkeypatch.setenv("ONEX_SETTINGS_STORE_KIND", "store_of_the_process")
+    monkeypatch.setenv("ONEX_SETTINGS_STORE_ADDRESS", "address-of-the-process")
+    limit = await ModelDbConnectionLimit.read("state_io", _DECLARED)
+    assert limit.max_connections == 6
+    assert backend.builds == [_INPUTS]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("missing", sorted(_INPUTS))
+async def test_a_store_input_that_is_missing_refuses_by_its_name(
+    backend: _Backend, missing: str
+) -> None:
+    inputs = {n: v for n, v in _DECLARED.items() if n != missing}
+    with pytest.raises(
+        ProtocolConfigurationError,
+        match=rf"{_OVERLAY}\.state_io\.max_connections .*{_OVERLAY}: .*{missing} is",
+    ):
+        await ModelDbConnectionLimit.read("state_io", inputs)
+    assert backend.builds == []
+
+
+@pytest.mark.asyncio
+async def test_a_failed_read_names_the_failure_by_type_and_not_by_its_text(
+    backend: _Backend,
+) -> None:
+    backend.store = SimpleNamespace(
+        read_current=AsyncMock(
+            side_effect=ConnectionError("login ada at store.invalid")
+        )
+    )
+    with pytest.raises(ProtocolConfigurationError) as refused:
+        await ModelDbConnectionLimit.read("state_io", _DECLARED)
+    text = str(refused.value)
+    assert f"{_OVERLAY}.state_io.max_connections (ConnectionError)" in text
+    assert "ada" not in text
+    assert "store.invalid" not in text
+
+
+@pytest.mark.asyncio
+async def test_a_store_that_never_answers_refuses_within_the_declared_wait(
+    monkeypatch: pytest.MonkeyPatch, backend: _Backend
+) -> None:
+    async def silent(_: str) -> object:
+        return await asyncio.Event().wait()
+
+    backend.store = SimpleNamespace(read_current=silent)
+    monkeypatch.setattr(
+        limits, "TIMEOUTS", SimpleNamespace(database_query_seconds=0.01)
+    )
+    with pytest.raises(
+        ProtocolConfigurationError,
+        match=rf"{_OVERLAY}\.state_io\.max_connections \(TimeoutError\)",
+    ):
+        async with asyncio.timeout(5):
+            await ModelDbConnectionLimit.read("state_io", _DECLARED)
 
 
 def _budget(server_limit: int) -> ModelDbConnectionBudget:

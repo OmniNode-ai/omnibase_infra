@@ -1,0 +1,32 @@
+{
+  "_provenance": {
+    "source": "The compose-mode steps of job boot in .github/workflows/reusable-runtime-boot.yml, run with the job's own step text on a lab machine, once without and once with the statement in the two launch steps. The broker was given the open-file limit of the laptop catalog, because that machine gives a container fewer open files than a hosted runner. The wait on the first boot was ended by hand after its main kernel had exited. Log lines are cut at 330 characters.",
+    "captured_utc": "2026-12-27T06:41:16Z and 2026-12-27T06:48:10Z"
+  },
+  "not_stated": {
+    "Launch runtime (compose mode)": {
+      "service": "db_handler",
+      "health": "no answer",
+      "log": "omnibase_infra.errors.error_infra.ProtocolConfigurationError: [ONEX_CORE_041_INVALID_CONFIGURATION] no connection limit: the settings store could not be read for runtime_database_connection_limits.db_handler.max_connections (runtime_database_connection_limits: this runtime names no settings store (ONEX_SETTINGS_STORE_KIND) and d"
+    },
+    "Launch runtime-effects (compose mode)": {
+      "service": "baselines_compute",
+      "health": "degraded",
+      "log": "omnibase_infra.errors.error_infra.ProtocolConfigurationError: [ONEX_CORE_041_INVALID_CONFIGURATION] no connection limit: the settings store could not be read for runtime_database_connection_limits.baselines_compute.max_connections (runtime_database_connection_limits: this runtime names no settings store (ONEX_SETTINGS_STORE_KIND"
+    }
+  },
+  "stated": {
+    "Launch runtime (compose mode)": {
+      "service": "db_handler",
+      "ONEX_SETTINGS_STORE_ABSENT": "true",
+      "health": "healthy",
+      "log": "2026-12-27 01:47:02 [WARNING] omnibase_infra.models.model_db_connection_limit: database pools open at the database driver's own default limit: reason=profile_declares_no_settings_store"
+    },
+    "Launch runtime-effects (compose mode)": {
+      "service": "baselines_compute",
+      "ONEX_SETTINGS_STORE_ABSENT": "true",
+      "health": "healthy",
+      "log": "2026-12-27 01:47:02 [WARNING] omnibase_infra.models.model_db_connection_limit: database pools open at the database driver's own default limit: reason=profile_declares_no_settings_store"
+    }
+  }
+}
