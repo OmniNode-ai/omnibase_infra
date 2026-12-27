@@ -395,8 +395,8 @@ _census_owner_home() {
   printf '%s' "${home:-$HOME}"
 }
 
-manifest="${OMNINODE_CENSUS_MANIFEST:-${ONEX_WORKSPACE_CONFIG_ROOT:-$(sed -n 's/^Environment=ONEX_WORKSPACE_CONFIG_ROOT=//p' "$(_census_owner_home)/.config/systemd/user/onex-disk-gc.service.d/20-lane-census.conf" 2>/dev/null || true)}/config/lab/lane-census/lane-manifest.yaml}"
-RETIRED_LANES=$([[ ! -r "$manifest" ]] || "${OMNINODE_CENSUS_PYTHON:-python3}" -c 'import sys,yaml;[print(n,s["compose_project"]) for n,s in yaml.safe_load(open(sys.argv[1]))["lanes"].items() if s.get("retired") is True]' "$manifest" || true)
+retired_manifest="${OMNINODE_CENSUS_MANIFEST:-${ONEX_WORKSPACE_CONFIG_ROOT:-$(sed -n 's/^Environment=ONEX_WORKSPACE_CONFIG_ROOT=//p' "$(_census_owner_home)/.config/systemd/user/onex-disk-gc.service.d/20-lane-census.conf" 2>/dev/null || true)}/config/lab/lane-census/lane-manifest.yaml}"
+RETIRED_LANES=$([[ ! -r "$retired_manifest" ]] || "${OMNINODE_CENSUS_PYTHON:-python3}" -c 'import sys,yaml;[print(n,s["compose_project"]) for n,s in yaml.safe_load(open(sys.argv[1]))["lanes"].items() if s.get("retired") is True]' "$retired_manifest" || true)
 
 # Resolve a lane's main runtime port, or emit $LANE_PORT_UNRESOLVED. A value that
 # is not a bare integer is also unresolved — probing "http://host:garbage/health"
@@ -1326,8 +1326,7 @@ check_dev_broker() {
 # the same account. The repository root is the deployed checkout, the same
 # /data tree this script already reads its env file and writes its logs under.
 check_census_drift() {
-  local live checker python_bin repo owner_home
-  owner_home=$(_census_owner_home)
+  local live manifest checker python_bin repo
   repo="${OMNINODE_REPO_ROOT:-/data/omninode/omnibase_infra}"
   live="${OMNINODE_CENSUS_LIVE_SNAPSHOT:-}"
   if [[ -z "$live" ]]; then
@@ -1336,11 +1335,12 @@ check_census_drift() {
     if [[ -r "$HOME/.local/state/onex/census-snapshot.json" ]]; then
       live="$HOME/.local/state/onex/census-snapshot.json"
     else
-      live="$owner_home/.local/state/onex/census-snapshot.json"
+      live="$(_census_owner_home)/.local/state/onex/census-snapshot.json"
     fi
   fi
   # OMN-20934: the manifest is private config under the workspace config root;
   # with neither variable set, the unreadable-manifest row below says so.
+  manifest="${OMNINODE_CENSUS_MANIFEST:-${ONEX_WORKSPACE_CONFIG_ROOT:-}/config/lab/lane-census/lane-manifest.yaml}"
   checker="${OMNINODE_CENSUS_CHECKER:-$repo/scripts/check_lane_census_drift.py}"
   python_bin="${OMNINODE_CENSUS_PYTHON:-python3}"
 
