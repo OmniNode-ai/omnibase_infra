@@ -21,7 +21,7 @@ from uuid import uuid4
 import pytest
 from aiokafka.errors import OutOfOrderSequenceNumber
 
-from omnibase_infra.errors import InfraTimeoutError
+from omnibase_infra.errors import InfraConnectionError, InfraTimeoutError
 from omnibase_infra.event_bus.event_bus_kafka import EventBusKafka
 from omnibase_infra.event_bus.models import ModelEventHeaders, ModelPublishReceipt
 from omnibase_infra.event_bus.models.config import ModelKafkaEventBusConfig
@@ -112,10 +112,12 @@ class _UnstoppableProducer(_SilentProducer):
     def __init__(self) -> None:
         super().__init__()
         self.server_back = asyncio.Event()
+        self.flushed = False
 
     async def stop(self) -> None:
         self.stopped = True
         await self.server_back.wait()
+        self.flushed = True
 
 
 class _StopFailsProducer(_SilentProducer):
@@ -146,6 +148,17 @@ class _NeverStartsProducer(_SilentProducer):
 
     async def stop(self) -> None:
         raise RuntimeError("stop failed")
+
+
+class _FailingStartProducer(_Producer):
+    """``start()`` raises the given error; ``stop()`` only records the call."""
+
+    def __init__(self, error: Exception) -> None:
+        super().__init__()
+        self._error = error
+
+    async def start(self) -> None:
+        raise self._error
 
 
 def _publish(bus: EventBusKafka) -> Coroutine[object, object, ModelPublishReceipt]:
@@ -357,14 +370,82 @@ async def test_close_waits_for_a_discarded_producer_no_longer_than_the_bound() -
     stuck = _UnstoppableProducer()
     bus = _bus(stuck, _Producer)
     bus._max_retry_attempts = 0
-    with pytest.raises(InfraTimeoutError):
-        await _publish(bus)
-    await _until(lambda: stuck.stopped)
 
-    async with asyncio.timeout(BUS_TIMEOUT_SECONDS * 5):
-        await bus.close()
+    # The outer bound ends the test where stop() is awaited by the publish.
+    async with asyncio.timeout(BUS_TIMEOUT_SECONDS * 15):
+        with pytest.raises(InfraTimeoutError):
+            await _publish(bus)
+        await _until(lambda: stuck.stopped)
+
+        async with asyncio.timeout(BUS_TIMEOUT_SECONDS * 5):
+            await bus.close()
 
     assert not bus._discarded_producer_stops
+
+
+async def test_close_lets_a_discarded_producer_finish_its_stop() -> None:
+    stuck = _UnstoppableProducer()
+    bus = _bus(stuck, _Producer)
+    bus._max_retry_attempts = 0
+    async with asyncio.timeout(BUS_TIMEOUT_SECONDS * 15):
+        with pytest.raises(InfraTimeoutError):
+            await _publish(bus)
+        await _until(lambda: stuck.stopped)
+    vars(bus)["_timeout_seconds"] = 5.0  # close() cannot give up during this test
+
+    closing = asyncio.create_task(bus.close())
+    await asyncio.sleep(0.1)
+    assert not closing.done()
+    stuck.server_back.set()
+    async with asyncio.timeout(5):
+        await closing
+
+    assert stuck.flushed
+
+
+_FAILED_START = [
+    (TimeoutError(), InfraTimeoutError),
+    (ConnectionError("start failed"), InfraConnectionError),
+]
+
+
+@pytest.mark.parametrize("error", [error for error, _ in _FAILED_START])
+async def test_failed_recreation_stops_its_producer(error: Exception) -> None:
+    failing = _FailingStartProducer(error)
+    bus = _bus(_Producer(), lambda: failing)
+    vars(bus)["_producer"] = None  # as after a discard
+    bus._max_retry_attempts = 0
+
+    async with asyncio.timeout(5):
+        with pytest.raises(InfraConnectionError):
+            await _publish(bus)
+
+    assert failing.stopped
+    assert bus._producer is None
+
+
+@pytest.mark.parametrize(("error", "raised"), _FAILED_START)
+async def test_start_that_fails_after_connecting_stops_its_producer(
+    error: Exception, raised: type[Exception]
+) -> None:
+    # A failed connect attempt is stopped by the attempt's own cleanup; the
+    # handlers of start() hold a producer only when a later step raises.
+    producer = _Producer()
+    bus = _bus(_Producer(), lambda: producer)
+    vars(bus)["_started"] = False
+    vars(bus)["_producer"] = None
+
+    async def reset_fails() -> None:
+        raise error
+
+    vars(bus)["_reset_circuit_breaker"] = reset_fails
+
+    async with asyncio.timeout(5):
+        with pytest.raises(raised):
+            await bus.start()
+
+    assert producer.stopped
+    assert bus._producer is None
 
 
 @pytest.mark.parametrize(
