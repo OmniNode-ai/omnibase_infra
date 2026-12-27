@@ -21,6 +21,8 @@ context:
       - label: AC8
         criterion_hash: "87115ef2c01908e0232d2f188697016450ad83bc2cbbca764427d7bbf884c933"
         proposed_by: "lane=limitfix-0550"
+        accepted_by: "lane=reader-0835"
+        accepted_at: "2026-12-27T10:19:05Z"
 requirements:
   - id: req-omn19415-main-runtime-limits
     statement: The covered pools take a stored limit and refuse without one.
