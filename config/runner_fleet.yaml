@@ -170,7 +170,8 @@ hosts:
     # list of the same shape) replaces this list.
     volumes:
       - {mount: /, kind: nvme, writers: [runner_work, runner_cache, image_store, swap]}
-      - {mount: /scratch, kind: ssd, writers: [lane_workspace, runner_work]}
+      # OMN-24054: runner_cache too, for the one shared terraform plugin cache; on this host only this volume is off the system disk.
+      - {mount: /scratch, kind: ssd, writers: [lane_workspace, runner_work, runner_cache]}
     runner_name_prefix: omnipc2-verify-runner
     expected_count: 1
     classes: [verify]

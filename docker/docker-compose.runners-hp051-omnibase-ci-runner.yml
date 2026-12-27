@@ -100,6 +100,7 @@ x-runner-base: &runner-base
     RUNNER_TOKEN: ${RUNNER_TOKEN}
     RUNNER_GROUP: omnibase-ci
     ACTIONS_RUNNER_HOOK_JOB_STARTED: /opt/onex-runner-hooks/runner-job-started.sh
+    RUNNER_DIAG_LOG_MAX_AGE_DAYS: "3"
     UV_CONCURRENT_DOWNLOADS: "1"
     UV_CONCURRENT_BUILDS: "1"
     UV_CONCURRENT_INSTALLS: "1"
@@ -123,6 +124,8 @@ x-runner-base: &runner-base
   volumes:
     - /var/run/docker.sock:/var/run/docker.sock
     - ./runners:/opt/onex-runner-hooks:ro
+    # OMN-24054: the pool's one terraform plugin cache; the job-completed hook links CI's TF_PLUGIN_CACHE_DIR to it.
+    - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/terraform-plugins:${RUNNER_USER_HOME:-/home/runner}/.cache/terraform-plugins
     - *runner-disk-admission-pause
     - *runner-lab-credentials
     - *lab-host-table
@@ -156,6 +159,8 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; the job-completed hook links CI's TF_PLUGIN_CACHE_DIR to it.
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/terraform-plugins:${RUNNER_USER_HOME:-/home/runner}/.cache/terraform-plugins
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
@@ -182,6 +187,8 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; the job-completed hook links CI's TF_PLUGIN_CACHE_DIR to it.
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/terraform-plugins:${RUNNER_USER_HOME:-/home/runner}/.cache/terraform-plugins
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
@@ -208,6 +215,8 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; the job-completed hook links CI's TF_PLUGIN_CACHE_DIR to it.
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/terraform-plugins:${RUNNER_USER_HOME:-/home/runner}/.cache/terraform-plugins
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
@@ -234,6 +243,8 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; the job-completed hook links CI's TF_PLUGIN_CACHE_DIR to it.
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/terraform-plugins:${RUNNER_USER_HOME:-/home/runner}/.cache/terraform-plugins
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
@@ -260,6 +271,8 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; the job-completed hook links CI's TF_PLUGIN_CACHE_DIR to it.
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/terraform-plugins:${RUNNER_USER_HOME:-/home/runner}/.cache/terraform-plugins
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
@@ -286,6 +299,8 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; the job-completed hook links CI's TF_PLUGIN_CACHE_DIR to it.
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/terraform-plugins:${RUNNER_USER_HOME:-/home/runner}/.cache/terraform-plugins
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
@@ -312,6 +327,8 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; the job-completed hook links CI's TF_PLUGIN_CACHE_DIR to it.
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/terraform-plugins:${RUNNER_USER_HOME:-/home/runner}/.cache/terraform-plugins
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
@@ -338,6 +355,8 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; the job-completed hook links CI's TF_PLUGIN_CACHE_DIR to it.
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/terraform-plugins:${RUNNER_USER_HOME:-/home/runner}/.cache/terraform-plugins
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
@@ -364,6 +383,8 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; the job-completed hook links CI's TF_PLUGIN_CACHE_DIR to it.
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/terraform-plugins:${RUNNER_USER_HOME:-/home/runner}/.cache/terraform-plugins
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
@@ -390,6 +411,8 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; the job-completed hook links CI's TF_PLUGIN_CACHE_DIR to it.
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/terraform-plugins:${RUNNER_USER_HOME:-/home/runner}/.cache/terraform-plugins
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
@@ -416,6 +439,8 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; the job-completed hook links CI's TF_PLUGIN_CACHE_DIR to it.
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/terraform-plugins:${RUNNER_USER_HOME:-/home/runner}/.cache/terraform-plugins
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
@@ -442,6 +467,8 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; the job-completed hook links CI's TF_PLUGIN_CACHE_DIR to it.
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/terraform-plugins:${RUNNER_USER_HOME:-/home/runner}/.cache/terraform-plugins
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
@@ -468,6 +495,8 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; the job-completed hook links CI's TF_PLUGIN_CACHE_DIR to it.
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/terraform-plugins:${RUNNER_USER_HOME:-/home/runner}/.cache/terraform-plugins
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
@@ -494,6 +523,8 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; the job-completed hook links CI's TF_PLUGIN_CACHE_DIR to it.
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/terraform-plugins:${RUNNER_USER_HOME:-/home/runner}/.cache/terraform-plugins
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
@@ -520,6 +551,8 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; the job-completed hook links CI's TF_PLUGIN_CACHE_DIR to it.
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/terraform-plugins:${RUNNER_USER_HOME:-/home/runner}/.cache/terraform-plugins
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
@@ -546,6 +579,8 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; the job-completed hook links CI's TF_PLUGIN_CACHE_DIR to it.
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/terraform-plugins:${RUNNER_USER_HOME:-/home/runner}/.cache/terraform-plugins
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
@@ -610,6 +645,25 @@ configs:
       home="$${RUNNER_HOME:-}"
       [ -n "$${home}" ] || home="$${HOME:-}/actions-runner"
       home="$$(realpath -m -- "$${home}")"
+      # OMN-24054: runner log files older than the declared limit go. A log still being written has a new modification time.
+      days="$${RUNNER_DIAG_LOG_MAX_AGE_DAYS:-}"
+      case "$${days}" in
+        ''|*[!0-9]*) ;;
+        *)
+          if [ -d "$${home}/_diag" ] && ! find "$${home}/_diag" -type f -name '*.log' -mmin "+$$((days * 1440))" -delete 2>/dev/null; then
+            echo "[runner-job-completed] could not remove every old log under $${home}/_diag" >&2
+          fi
+          ;;
+      esac
+      # OMN-24054: CI sets TF_PLUGIN_CACHE_DIR to `<tool cache>/terraform-plugin-cache`. That path becomes a link to the pool's one
+      # shared cache mount, so a per-runner copy left there goes. No mount, or one this user cannot write, changes nothing.
+      shared="$${RUNNER_TERRAFORM_PLUGIN_CACHE_DIR:-$${HOME:-/home/runner}/.cache/terraform-plugins}"
+      tools="$${RUNNER_TOOL_CACHE:-$${AGENT_TOOLSDIRECTORY:-$${home}/$${RUNNER_WORK_DIR:-_work}/_tool}}"
+      link="$${tools}/terraform-plugin-cache"
+      if [ -d "$${shared}" ] && [ -w "$${shared}" ] && ! { [ -L "$${link}" ] && [ "$$(readlink -- "$${link}")" = "$${shared}" ]; }; then
+        mkdir -p -- "$${tools}" && rm -rf -- "$${link}" && ln -s -- "$${shared}" "$${link}" ||
+          echo "[runner-job-completed] could not link $${link} to $${shared}" >&2
+      fi
       work="$$(realpath -m -- "$${home}/$${RUNNER_WORK_DIR:-_work}")"
       case "$${work}" in "$${home}"/?*) ;; *) echo "[runner-job-completed] refusing $${work}: not under the runner home" >&2; exit 0 ;; esac
       [ -d "$${work}" ] || exit 0
