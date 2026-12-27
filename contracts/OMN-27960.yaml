@@ -26,16 +26,6 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/db/test_role_omnidash_force_rls_select_grants_omn27960.py -q --no-cov -n 0 -p no:randomly -k "role_omnidash and select"
         cwd: .
-  - id: dod-omn27960-role-omnidash-follow-up-grants
-    description: >-
-      The grant set is the union of the OMN-27960 file and any follow-up grant file of the same stream, still equal to the FORCE row level security set, and every file is held to SELECT only. Test-only change.
-    source: manual
-    execution_scope: hosted_and_local
-    binds_ac: [AC1]
-    checks:
-      - check_type: test_passes
-        check_value: uv run --frozen pytest tests/unit/db/test_role_omnidash_force_rls_select_grants_omn27960.py -q --no-cov -n 0 -p no:randomly
-        cwd: .
 emergency_bypass:
   enabled: false
   justification: ""

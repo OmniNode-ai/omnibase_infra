@@ -126,9 +126,6 @@ from omnibase_infra.handlers.boot_topic_provisioning import (
     provision_unattached_publish_topics,
 )
 from omnibase_infra.handlers.contract_dispatch_cost import attach_contract_dispatcher
-from omnibase_infra.handlers.contract_sent_wiring import (
-    subscribe_contract_topic,
-)
 from omnibase_infra.handlers.dispatch_run_line import bind_handling_module
 from omnibase_infra.handlers.entry_method_offload import invoke_entry_method, yield_each
 from omnibase_infra.handlers.handler_consume_bound import HandlerConsumeBound
@@ -167,6 +164,7 @@ from omnibase_infra.models.dispatch.model_injected_request import ModelInjectedR
 from omnibase_infra.models.model_contract_hotload_lane_overlay import (
     lane_defers_topics_to_first_request,
 )
+from omnibase_infra.models.model_db_connection_limit import ModelDbConnectionLimit
 from omnibase_infra.models.model_deployment_database import ModelDeploymentDatabase
 from omnibase_infra.models.model_reconciliation_detail import ModelReconciliationDetail
 from omnibase_infra.models.operational_timeouts import TIMEOUTS
@@ -240,7 +238,6 @@ from omnibase_infra.runtime.projection_tenant_authority import (
 from omnibase_infra.runtime.protocols.protocol_contract_scoped_dispatch_engine import (
     ProtocolContractScopedDispatchEngine,
 )
-from omnibase_infra.runtime.providers.provider_postgres_pool import ProviderPostgresPool
 from omnibase_infra.runtime.state_io.model_completion_bound import (
     ModelCompletionBound,
 )
@@ -5712,13 +5709,12 @@ def _make_stateful_dispatch_callback(
     codec_cls = _import_handler_class(str(codec_ref["module"]), str(codec_ref["name"]))
     codec = codec_cls()
 
-    pool_config = ModelPostgresPoolConfig.from_dsn(db_url, min_size=1, max_size=5)
-    pool_provider = ProviderPostgresPool(pool_config)
+    pool_config = ModelPostgresPoolConfig.from_dsn(db_url)
     adapter = StateStoreAdapter(
         db_url,
         table=table,
         key_column=state_key,
-        pool_factory=pool_provider.create,
+        pool_factory=ModelDbConnectionLimit.state_io_factory(pool_config),
     )
     from uuid import UUID, uuid5
 
@@ -9801,7 +9797,6 @@ async def wire_from_manifest(
     materialized_explicit_dependencies: dict[str, dict[str, object]] | None = None,
     topology: ModelDeploymentTopology | None = None,
     catalog_binding_policy: ProjectionCatalogBindingPolicy | None = None,
-    dynamic_materialization_authorized: bool = False,
 ) -> ModelAutoWiringReport:
     """Wire all discovered contracts into the dispatch engine and event bus.
 
@@ -10002,11 +9997,7 @@ async def wire_from_manifest(
     # _detect_duplicate_topics warning below is diagnosis, not a gate.
     _assert_single_owner_command_topics(manifest)
 
-    _preflight_prepared_registration_ids(
-        prepared_contracts,
-        dispatch_engine,
-        dynamic_materialization_authorized=dynamic_materialization_authorized,
-    )
+    _preflight_prepared_registration_ids(prepared_contracts, dispatch_engine)
 
     # Phase 2: All contracts validated — commit registrations and subscriptions.
     # Failed contracts are included in results so total_failed is accurate.
@@ -10019,7 +10010,6 @@ async def wire_from_manifest(
             event_bus,
             subscribe_immediately=subscribe_immediately,
             result_applier=(result_appliers_by_contract or {}).get(pcw.contract.name),
-            dynamic_materialization_authorized=dynamic_materialization_authorized,
         )
         results.append(result)
 
@@ -11440,15 +11430,28 @@ async def _subscribe_contract_topics(
         # Strictly before ``subscribe``, which starts the consume loop (reads
         # the bound once) and joins the group (reads its offsets once).
         await preflight.handle(ModelContractSubscribePreflightRequest(topic=topic))
-        await subscribe_contract_topic(
-            typed_bus,
-            event_bus=event_bus,
-            topic=topic,
-            node_identity=node_identity,
-            on_message=cb,
-            auto_offset_reset=auto_offset_reset,
-            contract_name=contract.name,
-        )
+        if auto_offset_reset is None:
+            await typed_bus.subscribe(
+                topic=topic,
+                node_identity=node_identity,
+                on_message=cb,
+            )
+        else:
+            from omnibase_infra.event_bus.event_bus_kafka import EventBusKafka
+            from omnibase_infra.event_bus.models import ModelEventMessage
+
+            if not isinstance(event_bus, EventBusKafka):
+                raise TypeError(
+                    f"contract '{contract.name}' needs auto_offset_reset="
+                    f"{auto_offset_reset!r} for a demand start, which only the "
+                    f"Kafka bus supports, not {type(event_bus).__name__} (OMN-18087)"
+                )
+            await event_bus.subscribe(
+                topic=topic,
+                node_identity=node_identity,
+                on_message=cast("Callable[[ModelEventMessage], Awaitable[None]]", cb),
+                auto_offset_reset=auto_offset_reset,
+            )
         logger.info(
             "Auto-wired subscription: topic=%s consumer_group=%s node=%s",
             topic,
@@ -11616,27 +11619,45 @@ async def _wire_single_contract(
     container: object | None = None,
     topology: ModelDeploymentTopology | None = None,
     catalog_binding_policy: ProjectionCatalogBindingPolicy | None = None,
-    result_appliers_by_contract: Mapping[str, ProtocolDispatchResultApplier]
-    | None = None,
-    materialized_explicit_dependencies: dict[str, dict[str, object]] | None = None,
     dynamic_materialization_authorized: bool = False,
 ) -> ModelContractWiringResult:
-    """Wire one contract as start-up wires a manifest that holds only it."""
-    from omnibase_infra.runtime.auto_wiring.models import ModelAutoWiringManifest
+    """Wire a single discovered contract into the dispatch engine.
 
-    report = await wire_from_manifest(
-        ModelAutoWiringManifest(contracts=(contract,)),
-        dispatch_engine,
-        event_bus,
-        environment,
-        container,
-        result_appliers_by_contract=result_appliers_by_contract,
-        materialized_explicit_dependencies=materialized_explicit_dependencies,
+    Thin wrapper around _prepare_contract_wiring + _commit_contract_wiring.
+    Kept for backwards compatibility. New code should use wire_from_manifest
+    which validates all contracts before committing any side effects.
+
+    Constructs a single-contract ownership query locally so the resolver's
+    ownership-skip step resolves affirmatively for the caller's contract.
+    """
+    resolver = ServiceHandlerResolver()
+    ownership_query: object = ServiceLocalHandlerOwnershipQuery(
+        local_node_names=frozenset({contract.name})
+    )
+    _assert_is_ownership_query(ownership_query)
+
+    prepared = _prepare_contract_wiring(
+        contract=contract,
+        dispatch_engine=dispatch_engine,
+        resolver=resolver,
+        ownership_query=ownership_query,
+        event_bus=event_bus,
+        environment=environment,
+        container=container,
         topology=topology,
         catalog_binding_policy=catalog_binding_policy,
+    )
+    _preflight_prepared_registration_ids(
+        (prepared,),
+        dispatch_engine,
         dynamic_materialization_authorized=dynamic_materialization_authorized,
     )
-    return report.results[0]
+    return await _commit_contract_wiring(
+        prepared,
+        dispatch_engine,
+        event_bus,
+        dynamic_materialization_authorized=dynamic_materialization_authorized,
+    )
 
 
 def _delegation_fault_pre_dispatch_guard(

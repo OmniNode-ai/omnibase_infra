@@ -43,7 +43,6 @@ class ModelDynamicMaterializationResult(BaseModel):
     reason: EnumMaterializationRejection | None = Field(
         default=None, description="Rejection reason (None on success or idempotent)"
     )
-    detail: str = Field(default="", description="Refusal text and subscriptions left")
     subscribed_topics: tuple[str, ...] = Field(
         default_factory=tuple,
         description="Kafka topics subscribed during materialization",
@@ -60,3 +59,6 @@ class ModelDynamicMaterializationResult(BaseModel):
         default=None,
         description="Correlation UUID for this materialization call",
     )
+
+
+__all__ = ["ModelDynamicMaterializationResult"]

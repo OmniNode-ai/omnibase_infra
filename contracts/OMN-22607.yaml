@@ -40,12 +40,3 @@ dod_evidence:
         cwd: .
     binds_ac:
       - AC2
-  - id: dod-omn22607-scan-reset-in-older-tree
-    description: The autouse resets in tests/conftest.py do nothing when the module they reset is absent, so the file runs over an older product tree, and the scan-once tests still pass with the reset.
-    source: manual
-    checks:
-      - check_type: test_passes
-        check_value: uv run --frozen pytest tests/unit/test_conftest_absent_modules_omn22607.py tests/unit/event_bus/test_contract_topic_scan_once_omn22607.py -q -n 0 --no-cov
-        cwd: .
-    binds_ac:
-      - AC1

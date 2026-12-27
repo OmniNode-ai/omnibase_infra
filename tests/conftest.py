@@ -70,7 +70,6 @@ import logging
 import os
 import subprocess
 from collections.abc import AsyncGenerator, Mapping
-from importlib.util import find_spec
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock
@@ -206,11 +205,6 @@ def _delegate_runs_in_the_test_process(monkeypatch: pytest.MonkeyPatch) -> None:
     A program's call runs in a process of its own, which no monkeypatch reaches. A test that
     starts the command as a real process gets that behaviour.
     """
-    # Absent in a tree older than the module, such as the dod-verify control at an
-    # already-merged fix, which runs this file over that tree's product code.
-    if not find_spec("omnibase_infra.handlers.store_delegate_run_control"):
-        return
-
     from omnibase_infra.handlers import store_delegate_run_control
 
     monkeypatch.setattr(
@@ -223,12 +217,8 @@ def _contract_topic_scans_start_empty() -> None:
     """A test never reads a contract-topic scan another test stored (OMN-22607).
 
     ``ModelContractTopicScan`` keeps a scan for the whole process; tests patch what a
-    scan reads, so each starts with none stored. A tree older than the model stores
-    no scan, so there is nothing to clear there.
+    scan reads, so each starts with none stored.
     """
-    if not find_spec("omnibase_infra.models.event_bus.model_contract_topic_scan"):
-        return
-
     from omnibase_infra.models.event_bus.model_contract_topic_scan import (
         ModelContractTopicScan,
     )
@@ -1377,3 +1367,28 @@ async def event_bus() -> AsyncGenerator[object, None]:
     await bus.start()
     yield bus
     await bus.close()
+
+
+class _SuiteConnectionLimitStore:
+    """The connection limits a settings store would hold for the suite (OMN-19415)."""
+
+    async def read_current(self, overlay_id: str) -> dict[str, object]:
+        from importlib.resources import files
+
+        import yaml
+
+        contract = files("omnibase_infra") / "contracts/database_connection_limits.yaml"
+        services = yaml.safe_load(contract.read_text(encoding="utf-8"))["services"]
+        return {"document": {name: {"max_connections": 5} for name in services}}
+
+
+@pytest.fixture(autouse=True)
+def _connection_limit_store(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give pools a stored limit; a test of the refusal replaces this store."""
+    from omnibase_infra.models import model_db_connection_limit
+
+    monkeypatch.setattr(
+        model_db_connection_limit,
+        "_open_store",
+        lambda environ, overlay_id: _SuiteConnectionLimitStore(),
+    )

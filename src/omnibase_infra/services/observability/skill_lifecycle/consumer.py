@@ -62,6 +62,7 @@ from aiokafka import AIOKafkaConsumer, AIOKafkaProducer, TopicPartition
 from aiokafka.errors import KafkaError
 
 from omnibase_infra.event_bus.kafka_auth import build_aiokafka_auth_kwargs_from_env
+from omnibase_infra.models.model_db_connection_limit import ModelDbConnectionLimit
 from omnibase_infra.services.observability.skill_lifecycle.config import (
     ConfigSkillLifecycleConsumer,
 )
@@ -342,10 +343,8 @@ class SkillLifecycleConsumer:
         )
 
         # PostgreSQL pool
-        self._pool = await asyncpg.create_pool(
-            dsn=self.config.postgres_dsn,
-            min_size=1,
-            max_size=5,
+        self._pool = await ModelDbConnectionLimit.open_pool(
+            "skill_lifecycle_consumer", self.config.postgres_dsn
         )
 
         # Writer

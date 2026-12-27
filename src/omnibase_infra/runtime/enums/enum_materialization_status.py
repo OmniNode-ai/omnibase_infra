@@ -13,4 +13,6 @@ class EnumMaterializationStatus(str, Enum):
     MATERIALIZED = "materialized"
     ALREADY_MATERIALIZED = "already_materialized"
     REJECTED = "rejected"
-    PENDING = "pending"
+
+
+__all__ = ["EnumMaterializationStatus"]

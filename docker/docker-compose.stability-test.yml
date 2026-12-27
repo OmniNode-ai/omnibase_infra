@@ -1251,7 +1251,7 @@ services:
     profiles: !override ["runtime", "full"]
     restart: unless-stopped
     environment:
-      !!merge <<: [*stability_test_analytics_env, *stability_test_strict_wiring_env, *stability_test_broker_sasl_env]
+      !!merge <<: [*stability_test_analytics_env, *stability_test_strict_wiring_env, *stability_test_broker_sasl_env, *stability_settings_store_env]
       KAFKA_SASL_USERNAME: "tenant-projection-writer"
       KAFKA_SASL_PASSWORD: ${STABILITY_TEST_KAFKA_SASL_PASSWORD_TENANT_PROJECTION_WRITER:?STABILITY_TEST_KAFKA_SASL_PASSWORD_TENANT_PROJECTION_WRITER must be set - the stability lane authenticates tenant-projection-writer to its own broker as principal tenant-projection-writer (OMN-25927); resolved from Infisical through the operator env, never inlined here}
       ONEX_ENVIRONMENT: stability-test

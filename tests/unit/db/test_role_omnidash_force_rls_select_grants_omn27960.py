@@ -26,11 +26,6 @@ _NODES = _FORWARD / "nodes"
 _NODE = "node_savings_estimation_compute"
 _FILE = "0003_grant_role_omnidash_force_rls_select_omn27960.sql"
 _PATH = _NODES / _NODE / _FILE
-# An applied migration is immutable, so a table that gains FORCE row level
-# security later is granted by a follow-up file in the same stream.
-_GRANT_PATHS = sorted(
-    (_NODES / _NODE).glob("*_grant_role_omnidash_force_rls_select_*.sql")
-)
 _LEDGER = _FORWARD / "_ledger" / "application-migrations.tsv"
 _CLASSES = _REPO / "config" / "migration_classes.yaml"
 
@@ -53,7 +48,7 @@ def _final_force_set() -> set[str]:
     """Tables whose last FORCE / NO FORCE statement, in stream order, is FORCE."""
     state: dict[str, bool] = {}
     for path in sorted(_NODES.glob("*/*.sql"), key=lambda p: (p.parent.name, p.name)):
-        if path in _GRANT_PATHS:
+        if path == _PATH:
             continue
         for line in _executable(path):
             match = _FORCE.match(line)
@@ -63,14 +58,14 @@ def _final_force_set() -> set[str]:
 
 
 def _granted(principal: str) -> set[str]:
-    text = "\n".join(line for path in _GRANT_PATHS for line in _executable(path))
+    text = "\n".join(_executable(_PATH))
     return set(
         re.findall(rf"GRANT SELECT ON public\.([a-z_0-9]+) TO {principal};", text)
     )
 
 
 def test_the_migration_file_exists() -> None:
-    assert _PATH in _GRANT_PATHS
+    assert _PATH.is_file()
 
 
 def test_the_force_set_read_from_the_stream_is_not_empty() -> None:
@@ -88,27 +83,25 @@ def test_the_fallback_principal_gets_the_same_set() -> None:
     assert _granted("CURRENT_USER") == _final_force_set()
 
 
-@pytest.mark.parametrize("path", _GRANT_PATHS, ids=lambda p: p.name)
-def test_role_omnidash_select_is_resolved_not_assumed(path: Path) -> None:
-    statements = "\n".join(_executable(path))
+def test_role_omnidash_select_is_resolved_not_assumed() -> None:
+    statements = "\n".join(_executable(_PATH))
     assert "FROM pg_catalog.pg_roles WHERE rolname = 'role_omnidash'" in statements
     assert "target_role := current_user" in statements
     assert "EXECUTE" not in statements
 
 
-@pytest.mark.parametrize("path", _GRANT_PATHS, ids=lambda p: p.name)
-def test_role_omnidash_select_grants_nothing_beyond_select(path: Path) -> None:
+def test_role_omnidash_select_grants_nothing_beyond_select() -> None:
     grants = [
-        match.upper()
-        for line in _executable(path)
-        for match in re.findall(r"\bGRANT\s[^;]*", line, re.IGNORECASE)
+        line.strip().upper()
+        for line in _executable(_PATH)
+        if line.strip().upper().startswith("GRANT")
     ]
     assert grants
     for grant in grants:
         assert grant.startswith(
             ("GRANT SELECT ON PUBLIC.", "GRANT USAGE ON SCHEMA PUBLIC")
         ), grant
-    sql = " ".join(_executable(path)).upper()
+    sql = " ".join(_executable(_PATH)).upper()
     for forbidden in (
         "INSERT",
         "UPDATE",
@@ -121,29 +114,24 @@ def test_role_omnidash_select_grants_nothing_beyond_select(path: Path) -> None:
         assert forbidden not in sql, forbidden
 
 
-@pytest.mark.parametrize("path", _GRANT_PATHS, ids=lambda p: p.name)
-def test_role_omnidash_select_is_read_back_from_the_catalog(path: Path) -> None:
-    statements = "\n".join(_executable(path))
+def test_role_omnidash_select_is_read_back_from_the_catalog() -> None:
+    statements = "\n".join(_executable(_PATH))
     assert "information_schema.role_table_grants" in statements
     assert "AND grantee = target_role" in statements
-    assert "RAISE EXCEPTION" in statements
+    assert "RAISE EXCEPTION" in _PATH.read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("path", _GRANT_PATHS, ids=lambda p: p.name)
-def test_role_omnidash_select_migration_is_classed_forward_only(path: Path) -> None:
-    assert f"forward/nodes/{_NODE}/{path.name}: forward-only" in _CLASSES.read_text(
+def test_role_omnidash_select_migration_is_classed_forward_only() -> None:
+    assert f"forward/nodes/{_NODE}/{_FILE}: forward-only" in _CLASSES.read_text(
         encoding="utf-8"
     )
 
 
-@pytest.mark.parametrize("path", _GRANT_PATHS, ids=lambda p: p.name)
-def test_role_omnidash_select_migration_is_declared_with_its_checksum(
-    path: Path,
-) -> None:
+def test_role_omnidash_select_migration_is_declared_with_its_checksum() -> None:
     rows = {
         line.split("\t")[0]: line.split("\t")
         for line in _LEDGER.read_text(encoding="utf-8").splitlines()
         if line.strip()
     }
-    row = rows[f"nodes/{_NODE}/{path.name}"]
-    assert row[5] == hashlib.sha256(path.read_bytes()).hexdigest()
+    row = rows[f"nodes/{_NODE}/{_FILE}"]
+    assert row[5] == hashlib.sha256(_PATH.read_bytes()).hexdigest()

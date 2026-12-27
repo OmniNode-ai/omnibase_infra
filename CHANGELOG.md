@@ -1,22 +1,3 @@
-## v0.38.113 (2026-12-27)
-
-### Release
-- Cut omnibase-infra from dev at 0.38.113 by the scheduled release train.
-- 10 release-relevant commit(s) merged since v0.38.112.
-- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
-
-### Included Since v0.38.112
-- fix: a sent contract without a database loads through the start-up wiring (#7035)
-- chore: vendor the applied-places column of the runtime-error fingerprint table (#7037)
-- fix: the next delegate run closes a receipt its killed client left in flight (#7023)
-- refactor: the runtime host takes its loader, pool factory and startup handler from its caller (#7028)
-- chore: vendor the required_contexts create migration (#7025)
-- feat: declare the lab-kube runner label in the fleet inventory (#7016)
-- feat: state tables and runtime grants for the lab fill and the function-writing workflow (#7007)
-- fix: a reply timeout reason names the seconds the caller waited (#7014)
-- fix: restart an idle Kafka listener at a stored idle bound (#7013)
-- chore: vendor the Claude budget counter migrations (#7006)
-
 ## v0.38.112 (2026-12-26)
 
 ### Release

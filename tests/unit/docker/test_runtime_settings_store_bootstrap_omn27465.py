@@ -29,7 +29,13 @@ LAYERS = (
     DOCKER / "docker-compose.dev-lane.yml",
     *sorted(DOCKER.glob("docker-compose.stab*test.yml")),
 )
-SERVICES = ("omninode-runtime", "runtime-effects", "runtime-worker")
+# The projection writer opens the same bounded database pools (OMN-19415).
+SERVICES = (
+    "omninode-runtime",
+    "runtime-effects",
+    "runtime-worker",
+    "tenant-projection-writer",
+)
 STORE_NAMES = (
     "ONEX_SETTINGS_STORE_KIND",
     "ONEX_SETTINGS_STORE_ADDRESS",
