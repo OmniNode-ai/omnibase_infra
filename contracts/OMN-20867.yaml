@@ -6,6 +6,14 @@ delivers: [AC4]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
+context:
+  ac_binding_provenance:
+    dod-omn20867-publish-after-discard:
+      - label: AC4
+        criterion_hash: sha256:d8fe4971c62ea5cf03ecc6a6d70bdc09a0d53c7c3efe2a14360d86ae718ad6d9
+        proposed_by: lane=q-clockback20867-0250
+        accepted_by: "lane=reader-1045"
+        accepted_at: "2026-12-27T10:59:09Z"
 requirements:
   - id: req-omn20867-lane-env-fragment
     statement: The deploy agent's compose env and the dev lane's warm refresh overlay the operator env store with the per-lane env fragment read from the deployment overlay clone at origin/dev, and a process with no clone, no fragment, or a fence wider than the dev lane applies none, while a fragment outside the schema's allowlist is refused.
@@ -239,12 +247,6 @@ dod_evidence:
     source: manual
     binds_ac:
       - AC4
-    ac_bindings:
-      - label: AC4
-        criterion_hash: sha256:d8fe4971c62ea5cf03ecc6a6d70bdc09a0d53c7c3efe2a14360d86ae718ad6d9
-        proposed_by: lane=q-clockback20867-0250
-        accepted_by: "lane=reader-1045"
-        accepted_at: "2026-12-27T10:59:09Z"
     checks:
       - check_type: test_passes
         check_value: uv run pytest tests/unit/event_bus/test_publish_after_producer_discard_omn20867.py -q -p no:randomly
