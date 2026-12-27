@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: "1.0.0"
+ticket_id: OMN-28646
+title: Which contracts join at boot, written down as one set of checks against the current code
+summary: A shared check class takes the boot join decision as a parameter, so that a node can later be put behind the same checks. Tests only; nothing under src changes. The criterion on a recorded start of a running runtime stays open.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+delivers:
+  - AC1
+requirements:
+  - id: req-omn28646-shared-checks
+    statement: One shared check class states the boot join behaviour and passes on the current code.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: one shared check class, with the decision passed in as a parameter, states that every contract gets exactly one outcome, that each exclusion reason is given in its order, that the priority order is kept, that a priority contract joins on an empty topic and that the same input gives the same answer, and it passes on the old code -- falsifier: uv run pytest tests/unit/runtime/auto_wiring/test_boot_join_plan_checks.py -q -k old_code fails'
+evidence_requirements:
+  - kind: tests
+    description: Each shared check goes red on its planted fault.
+    command: uv run --frozen pytest tests/unit/runtime/auto_wiring/test_boot_join_plan_checks.py -q -k planted_fault -n 0 --no-cov -p no:cacheprovider
+dod_evidence:
+  - id: dod-omn28646-old-code
+    description: The shared checks pass on the current code. The test file does not exist at the merge base, so the same command fails there.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/auto_wiring/test_boot_join_plan_checks.py -q -k old_code -n 0 --no-cov -p no:cacheprovider
+        cwd: .
