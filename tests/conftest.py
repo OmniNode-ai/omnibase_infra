@@ -70,6 +70,7 @@ import logging
 import os
 import subprocess
 from collections.abc import AsyncGenerator, Mapping
+from importlib.util import find_spec
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock
@@ -205,6 +206,11 @@ def _delegate_runs_in_the_test_process(monkeypatch: pytest.MonkeyPatch) -> None:
     A program's call runs in a process of its own, which no monkeypatch reaches. A test that
     starts the command as a real process gets that behaviour.
     """
+    # Absent in a tree older than the module, such as the dod-verify control at an
+    # already-merged fix, which runs this file over that tree's product code.
+    if not find_spec("omnibase_infra.handlers.store_delegate_run_control"):
+        return
+
     from omnibase_infra.handlers import store_delegate_run_control
 
     monkeypatch.setattr(
@@ -217,8 +223,12 @@ def _contract_topic_scans_start_empty() -> None:
     """A test never reads a contract-topic scan another test stored (OMN-22607).
 
     ``ModelContractTopicScan`` keeps a scan for the whole process; tests patch what a
-    scan reads, so each starts with none stored.
+    scan reads, so each starts with none stored. A tree older than the model stores
+    no scan, so there is nothing to clear there.
     """
+    if not find_spec("omnibase_infra.models.event_bus.model_contract_topic_scan"):
+        return
+
     from omnibase_infra.models.event_bus.model_contract_topic_scan import (
         ModelContractTopicScan,
     )
