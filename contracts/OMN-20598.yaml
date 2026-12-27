@@ -1,0 +1,77 @@
+# SPDX-FileCopyrightText: 2026 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: 1.0.0
+ticket_id: OMN-20598
+title: The runner job-started hook bounds a silent git HTTP transfer beside the mirror rewrites
+summary: >-
+  The hook change merged earlier. This change adds the test that was missing for AC1, which runs the whole hook with a mirror rewrite and counts the GIT_CONFIG_COUNT lines, and records the evidence. AC2 and AC3 were met by the merged change; this contract binds each to the test that came with it.
+delivers: [AC1]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn20598-combined-set
+    statement: The stall bound reaches the job beside the mirror rewrites as one git config set.
+    acceptance:
+      - id: AC1
+        statement: >-
+          the hook writes http.lowSpeedLimit and http.lowSpeedTime to GITHUB_ENV beside the mirror rewrites, with one GIT_CONFIG_COUNT for the combined set -- falsifier: uv run pytest tests/scripts/test_runner_job_started_git_stall_bound.py tests/scripts/test_runner_job_started_mirror_rewrite.py -q on Linux
+  - id: req-omn20598-silent-fetch
+    statement: A silent transfer aborts.
+    acceptance:
+      - id: AC2
+        statement: >-
+          a fetch from an HTTP server that goes silent mid-body aborts within the configured bound instead of hanging -- falsifier: the silent-server test in tests/scripts/test_runner_job_started_git_stall_bound.py run by pytest
+  - id: req-omn20598-invalid-override
+    statement: An invalid override fails open.
+    acceptance:
+      - id: AC3
+        statement: >-
+          an invalid override writes neither setting and the hook still exits 0 -- falsifier: the invalid-override test in tests/scripts/test_runner_job_started_git_stall_bound.py run by pytest
+evidence_requirements:
+  - kind: tests
+    description: The stall bound and mirror rewrite tests pass at the head.
+    command: uv run --frozen pytest tests/scripts/test_runner_job_started_git_stall_bound.py tests/scripts/test_runner_job_started_mirror_rewrite.py -q -n 0 --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn20598-combined-git-config-count
+    description: >-
+      The whole hook, run with a real local mirror, writes the mirror rewrite and both low-speed settings under exactly one GIT_CONFIG_COUNT line. Fails with the merged fix removed, and fails when a second count line is written. It loads only the conftest files under tests/scripts. The root conftest imports a module that did not exist when the fix merged, so the merged-fix control cannot load it; the tests/scripts conftest supplies the private-repository event without which the hook refuses a public repository's job.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/scripts/test_runner_job_started_git_stall_bound.py -q -n 0 --no-cov --confcutdir=tests/scripts
+        cwd: .
+  - id: dod-omn20598-silent-transfer-aborts
+    description: >-
+      A fetch from a server that goes silent mid-body fails within the bound under the flushed settings. Fails with the merged fix removed.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/scripts/test_runner_job_started_git_stall_bound.py::test_flushed_bound_aborts_a_silent_fetch -q -n 0 --no-cov --confcutdir=tests/scripts
+        cwd: .
+  - id: dod-omn20598-invalid-override-fails-open
+    description: >-
+      An invalid override writes neither setting and the hook function exits 0. Fails with the merged fix removed.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/scripts/test_runner_job_started_git_stall_bound.py::test_invalid_override_fails_open_with_nothing_written -q -n 0 --no-cov --confcutdir=tests/scripts
+        cwd: .
+  - id: dod-omn20598-criterion-falsifier
+    description: Both files named by the AC1 falsifier, at the head. It binds no criterion.
+    source: manual
+    execution_scope: hosted_and_local
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/scripts/test_runner_job_started_git_stall_bound.py tests/scripts/test_runner_job_started_mirror_rewrite.py -q -n 0 --no-cov
+        cwd: .
