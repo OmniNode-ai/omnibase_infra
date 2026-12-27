@@ -1,0 +1,33 @@
+schema_version: "1.0.0"
+ticket_id: OMN-28604
+title: The runner fleet declaration drops the merge queue pool of the slow lab host
+summary: The merge queue pool of the slow lab host is declared at zero runners, and a test refuses a merge queue runner declared there.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+delivers:
+  - AC1
+requirements:
+  - id: req-omn28604-slow-host-queue-pool
+    statement: The runner fleet declaration holds no merge queue runner on the slow host.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: isolated: the runner fleet declaration holds no merge queue pool on the slow host, and a test refuses one being added there -- falsifier: uv run pytest tests/ci/test_runner_fleet_no_merge_queue_on_slow_host.py -q fails at the merge base and passes on the change'
+evidence_requirements:
+  - kind: tests
+    description: The declared fleet is read and a merge queue runner on the slow host is refused.
+    command: uv run --frozen pytest tests/ci/test_runner_fleet_no_merge_queue_on_slow_host.py -q -n 0 --no-cov -p no:cacheprovider
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn28604-slow-host-queue-pool
+    description: The fleet config declares no merge queue runner on the slow host; fails at the merge base.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_runner_fleet_no_merge_queue_on_slow_host.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: "."
+    binds_ac:
+      - AC1
