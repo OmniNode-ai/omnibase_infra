@@ -35,6 +35,14 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/adapters/test_mcp_tool_402_body_absent_omn20610.py -q --no-cov -n 0 -p no:randomly
         cwd: .
+  - id: dod-omn20610-ac2-no-body-accepted
+    description: AC2 binding accepted by a second lane, on the same test as dod-omn20610-ac2-no-body.
+    source: manual
+    execution_scope: hosted_and_local
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/adapters/test_mcp_tool_402_body_absent_omn20610.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
     ac_bindings:
       - label: AC2
         criterion_hash: db00e97befa27e64f7ef82762982fc3900e237ba041b3f2ffc58374a47cfe7da
