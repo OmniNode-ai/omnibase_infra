@@ -13,7 +13,7 @@ import logging
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, cast
 from uuid import UUID
 
 from omnibase_infra.errors import RuntimeHostError
@@ -24,20 +24,16 @@ if TYPE_CHECKING:
     )
     from omnibase_core.models.dispatch.model_handler_ref import ModelHandlerRef
     from omnibase_infra.protocols import (
+        ProtocolContainerAware,
         ProtocolDispatchResultApplier,
         ProtocolEventBusLike,
     )
     from omnibase_infra.runtime.auto_wiring.models import ModelDiscoveredContract
+    from omnibase_infra.runtime.intent_effects.intent_effect_dispatch_bridge import (
+        DispatchTarget,
+    )
 
 logger = logging.getLogger(__name__)
-
-
-class ProtocolIntentEffectHandler(Protocol):
-    """An effect handler an intent is delivered to."""
-
-    async def handle(self, envelope: object) -> object: ...
-
-    async def initialize(self, config: dict[str, object]) -> None: ...
 
 
 @dataclass(frozen=True)
@@ -50,7 +46,7 @@ class ResultApplierDerivation:
     output_topic: str
     correlation_id: UUID
     is_raw_event_projection: Callable[[ModelDiscoveredContract], bool]
-    build_effect_handler: Callable[[ModelHandlerRef], ProtocolIntentEffectHandler]
+    build_effect_handler: Callable[[ModelHandlerRef], DispatchTarget]
 
     def from_published_events(
         self,
@@ -106,7 +102,7 @@ class ResultApplierDerivation:
         contracts: Iterable[ModelDiscoveredContract],
         appliers: dict[str, ProtocolDispatchResultApplier],
         effect_contracts: Iterable[ModelDiscoveredContract],
-        started: list[ProtocolIntentEffectHandler] | None = None,
+        started: list[DispatchTarget] | None = None,
     ) -> None:
         """Derive appliers for audit/projection consumers that emit intents.
 
@@ -168,7 +164,7 @@ class ResultApplierDerivation:
                         f"by {contract.name!r}) — cannot derive applier."
                     )
                 effect_handler = self.build_effect_handler(ref)
-                await effect_handler.initialize({})
+                await cast("ProtocolContainerAware", effect_handler).initialize({})
                 if started is not None:
                     started.append(effect_handler)
                 executor.register_handler(
@@ -206,7 +202,7 @@ class StartupWiringInputs:
     async def appliers_for(
         self,
         contract: ModelDiscoveredContract,
-        started: list[ProtocolIntentEffectHandler] | None = None,
+        started: list[DispatchTarget] | None = None,
     ) -> dict[str, ProtocolDispatchResultApplier]:
         """Return start-up's appliers, with the one a sent contract derives."""
         appliers = dict(self.result_appliers)

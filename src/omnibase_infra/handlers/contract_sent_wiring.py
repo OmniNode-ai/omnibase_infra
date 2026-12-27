@@ -29,7 +29,6 @@ from uuid import UUID, uuid4
 
 from omnibase_core.models.primitives.model_semver import ModelSemVer
 from omnibase_infra.handlers.contract_result_appliers import (
-    ProtocolIntentEffectHandler,
     StartupWiringInputs,
 )
 from omnibase_infra.models.event_bus.model_shutdown_drain_setting import (
@@ -72,6 +71,9 @@ if TYPE_CHECKING:
         ModelHandlerRouting,
     )
     from omnibase_infra.runtime.auto_wiring.report import ModelContractWiringResult
+    from omnibase_infra.runtime.intent_effects.intent_effect_dispatch_bridge import (
+        DispatchTarget,
+    )
     from omnibase_infra.runtime.kafka_contract_source import KafkaContractSource
     from omnibase_spi.protocols.runtime import ProtocolDispatchEngine
 
@@ -394,7 +396,7 @@ async def _ended_badly(
 
 async def _shut_down_started(
     contract_name: str,
-    started: list[ProtocolIntentEffectHandler],
+    started: list[DispatchTarget],
     event_bus: object | None,
 ) -> None:
     """Shut down, once each, the effect handlers a failed load had started."""
@@ -601,7 +603,7 @@ async def activate_sent_contract(
         return reservation
     ready = False
     unstopped: list[str] = []
-    started: list[ProtocolIntentEffectHandler] = []
+    started: list[DispatchTarget] = []
 
     async def _wire() -> ModelContractWiringResult:
         inputs = startup_inputs or StartupWiringInputs()
