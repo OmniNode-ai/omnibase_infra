@@ -110,6 +110,7 @@ def test_a_planted_shared_module_is_refused(tmp_path: Path) -> None:
     assert done.returncode == 1
     assert "src/pkg/utils/pick.py:1: [logic-outside-nodes] pick " in done.stderr
     assert "src/pkg/nodes/node_<name>/handlers/handler_<name>.py" in done.stderr
+    assert "gets it from the container" in done.stderr
 
 
 def test_a_handler_its_contract_names_is_accepted(tmp_path: Path) -> None:

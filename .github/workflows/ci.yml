@@ -4374,7 +4374,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || 'origin/dev' }}
         run: |
           set -euo pipefail
-          market="omnimarket @ git+${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY_OWNER}/omnimarket.git@9ff171b890ebc692293be7e4c6e9b60ae0f8dd52"
+          market="omnimarket @ git+${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY_OWNER}/omnimarket.git@1d88e1fe06525fd9e76ed2ff6b08fddab44984d1"
           node() { uv run --no-project --with "$market" python -m omnibase_core.cli.cli_commands node "$@"; }
           mkdir -p .onex_state/canonical_architecture
           printf '{"base": "%s", "head": "HEAD"}\n' "$BASE" > .onex_state/canonical_architecture/request.json

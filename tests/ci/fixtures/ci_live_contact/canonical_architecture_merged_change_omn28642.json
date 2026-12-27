@@ -1,7 +1,7 @@
 {
  "_provenance": {
-  "source": "OmniNode-ai/omnibase_infra@8f8670fa2ba0810fd28fe32b601f884d1311ce38 against its first parent, read by node_canonical_architecture_facts_effect and judged by node_canonical_architecture_check_compute at OmniNode-ai/omnimarket@9ff171b890ebc692293be7e4c6e9b60ae0f8dd52",
-  "captured_utc": "2026-12-27T21:05:11Z",
+  "source": "OmniNode-ai/omnibase_infra@8f8670fa2ba0810fd28fe32b601f884d1311ce38 against its first parent, read by node_canonical_architecture_facts_effect and judged by node_canonical_architecture_check_compute at OmniNode-ai/omnimarket@1d88e1fe06525fd9e76ed2ff6b08fddab44984d1",
+  "captured_utc": "2026-12-27T21:36:00Z",
   "source_sha256": "5a7f27be38f16d198a411a335f178b6842489e63a9afd62b1f4a72a5fe482c63",
   "ticket": "OMN-28642",
   "note": "source_sha256 covers the facts file as the first node wrote it; request is that file parsed, response is the second node's answer"
@@ -148,7 +148,7 @@
     "name": "_skill_argv",
     "logic_size": 266,
     "allowed_size": 251,
-    "message": "src/omnibase_infra/handlers/handler_chain_canary_check.py:45: [logic-outside-nodes] _skill_argv grows this file's logic from 251 to 266 syntax nodes and it may only shrink; write it in a handler class with a handle method that the contract names, in src/omnibase_infra/nodes/node_<name>/handlers/handler_<name>.py"
+    "message": "src/omnibase_infra/handlers/handler_chain_canary_check.py:45: [logic-outside-nodes] _skill_argv grows this file's logic from 251 to 266 syntax nodes and it may only shrink; write it in a handler class with a handle method that the contract names, in src/omnibase_infra/nodes/node_<name>/handlers/handler_<name>.py; another handler that needs it depends on its protocol and gets it from the container, it does not import it"
    }
   ],
   "shares": []
