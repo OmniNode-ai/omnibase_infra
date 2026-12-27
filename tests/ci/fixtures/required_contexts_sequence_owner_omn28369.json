@@ -1,0 +1,36 @@
+{
+  "_provenance": {
+    "source": "OmniNode-ai/omnimarket scripts/application-relation-ownership.yaml at 408b9790337c37683dc362205a53d929816cf65b",
+    "captured_utc": "2026-12-27T10:17:32Z",
+    "source_sha256": "a71600e21242dcb953400c78c998049002640d35979b0ab976f8cdec35b8dd71"
+  },
+  "manifest": {
+    "schema_version": "1.0",
+    "service": "omnimarket_projection_migration_runner",
+    "owner_declaration": "service:omnimarket_projection_migration_runner",
+    "target_database_ref": "application",
+    "db_io": {
+      "db_tables": [
+        {
+          "name": "required_contexts",
+          "database_ref": "application",
+          "schema": "omninode_internal",
+          "migration": "src/omnimarket/nodes/node_projection_required_contexts/migrations/0001_required_contexts.sql",
+          "access": "read_write",
+          "role": "required_contexts"
+        }
+      ]
+    },
+    "database_objects": [
+      {
+        "name": "required_contexts_projection_cursor_seq",
+        "kind": "sequence",
+        "database_ref": "application",
+        "schema": "omninode_internal",
+        "domain": "OMNINODE_INTERNAL",
+        "owner_declaration": "service:omnimarket_projection_migration_runner",
+        "writers": []
+      }
+    ]
+  }
+}

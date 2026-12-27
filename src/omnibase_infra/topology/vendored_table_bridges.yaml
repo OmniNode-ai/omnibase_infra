@@ -89,3 +89,13 @@
   prefix: ""
   opts: {access: read_write, role: required_contexts}
   tables: [required_contexts]
+# OMN-28279: infra vendors delegation_capability_code_jobs (node_projection_delegation_capability_map
+# 0003-0004) ahead of omnimarket#9331; 0003 grants tenant_projection_writer SELECT, INSERT. The
+# writer declares access read_write, so the runtime also requires UPDATE in the topology. Retired
+# when the omnimarket pin declares the table.
+- ticket: OMN-28279 # omnimarket#9331
+  node: node_projection_delegation_capability_map
+  create: 0003_create_delegation_capability_code_jobs.sql
+  prefix: ""
+  opts: {schema: public, access: read_write, role: delegation_capability_code_jobs}
+  tables: [delegation_capability_code_jobs]
