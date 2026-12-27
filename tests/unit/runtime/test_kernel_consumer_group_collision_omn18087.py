@@ -182,8 +182,13 @@ def _selected_services() -> Iterator[tuple[str, dict[str, object]]]:
         text = path.read_text()
         if f"{ENV_RUNTIME_NODE_SELECTION}:" in text:
             document = yaml.safe_load(text)
-            environment = document.get("hardcoded_env") or document.get("environment")
-            yield f"catalog:{path.name}", environment or {}
+            yield (
+                f"catalog:{path.name}",
+                {
+                    **(document.get("operational_defaults") or {}),
+                    **(document.get("hardcoded_env") or {}),
+                },
+            )
 
 
 class _ComposeLoader(yaml.SafeLoader):
