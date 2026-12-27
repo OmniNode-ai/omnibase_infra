@@ -122,7 +122,7 @@ def test_stale_tmpdir_entries_are_removed_and_fresh_ones_kept(tmp_path: Path) ->
     tmpdir.mkdir()
     stale = tmpdir / "prh-old123"
     (stale / "docs" / "tracking").mkdir(parents=True)
-    (stale / "docs" / "tracking" / "ROLLING_WORK_LEDGER.md").write_text("x")
+    (stale / "docs" / "tracking" / "notes.md").write_text("x")
     _age(stale, 120)
     stale_file = tmpdir / "omni-ledger-write-args-abc"
     stale_file.write_text("x")
