@@ -27,7 +27,9 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_core_validators_wired_omn21538.py::test_every_core_rev_and_ci_core_ref_name_the_locked_tag -n 0 -q -p no:cacheprovider
         cwd: .
-    ac_bindings:
+context:
+  accepted_ac_bindings:
+    dod-omn28055-core-rev-parity:
       - label: AC1
         criterion_hash: 7a68130e4c0c8d733b2f5f4b3dd44277a36c76bc20b0bdc1cb9bd139d15e6215
         proposed_by: lane=q-fwh428055-1803
