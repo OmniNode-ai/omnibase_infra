@@ -28,6 +28,12 @@ dod_evidence:
     description: "AC1: the post-release bump writes a test and a contract item that fail at the base and pass at the head."
     source: "manual"
     binds_ac: ["AC1"]
+    ac_bindings:
+      - label: AC1
+        criterion_hash: ad2187c9b061f8ad2b52034c793192ca4829026d4ff9c1a5bb4877cb42602396
+        proposed_by: lane=q-bumpevidence28607-0856
+        accepted_by: lane=q-rd7056-1050
+        accepted_at: '2026-12-27T11:54:23Z'
     checks:
       - check_type: "test_passes"
         check_value: "uv run pytest tests/ci/test_post_release_dev_bump_evidence_omn13912.py -q -p no:randomly"
