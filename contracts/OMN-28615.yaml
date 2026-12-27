@@ -4,7 +4,7 @@ schema_version: 1.0.0
 ticket_id: OMN-28615
 title: "The forward-migration runner carries the delegation row key migration"
 summary: >-
-  omnibase_infra vendors omnimarket's node_projection_delegation migration 0074_delegation_events_row_key_tenant_correlation.sql byte for byte, with its tenant ledger row and the forward-only class. The migration keys delegation_events on tenant and run number; the writer that upserts on that pair is in omnimarket. The migration file states the order: pause the writer, apply the file, start the new writer. No lane database was changed.
+  omnibase_infra vendors omnimarket's node_projection_delegation migration 0074_delegation_events_row_key_tenant_correlation.sql byte for byte, with its tenant ledger row and the forward-only class. The migration adds the unique index on tenant and run number to delegation_events and keeps the present unique key, so writers on either key store their rows; apply it before the writer that upserts on the pair starts. No lane database was changed.
 delivers: [AC3]
 is_seam_ticket: false
 interface_change: false

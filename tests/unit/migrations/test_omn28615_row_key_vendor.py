@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: MIT
 """OMN-28615 vendor identity of node_projection_delegation 0074 row key.
 
-Catch a missing or edited vendor of the migration that keys delegation_events
-on tenant and run number, an absent or wrong tenant-ledger binding, and a class
+Catch a missing or edited vendor of the migration that adds the unique index on
+tenant and run number to delegation_events, an absent or wrong tenant-ledger binding, and a class
 other than forward-only.
 """
 
@@ -22,8 +22,8 @@ NODE = "node_projection_delegation"
 FILENAME = "0074_delegation_events_row_key_tenant_correlation.sql"
 FORWARD = ROOT / "docker/migrations/forward"
 ARTIFACT = f"nodes/{NODE}/{FILENAME}"
-SHA256 = "3da8a08051598710b55a11b012da71c187703b5d8973f36d62de7f3e806db2c6"
-BLOB = "94a4eeb0884ac8fed8d70058fd54c44fd308ce85"
+SHA256 = "0d02d4f33f5d2f25722f0b78908651d9640f7679a291ceca9c2c6054a79187ad"
+BLOB = "2e1c752f0ffb6a332f4997a5a7a0bdd1f2d32b94"
 
 
 def test_vendor_is_the_exact_omnimarket_source() -> None:
