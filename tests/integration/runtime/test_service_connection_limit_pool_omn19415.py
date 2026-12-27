@@ -2,30 +2,60 @@
 # SPDX-License-Identifier: MIT
 """A pool opened by service name is bounded by the stored limit (OMN-19415).
 
-Runs against a real Postgres: the declared key file, the limit read, the pool
-provider and asyncpg. Only the settings store is the suite's stand-in.
+Runs the declared key file, the limit read, the pool provider and asyncpg over a
+real socket. The peer answers the Postgres startup exchange and nothing else, so
+the test needs no server and never skips. Only the settings store is the suite's
+stand-in.
 """
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
 from omnibase_infra.models.model_db_connection_limit import ModelDbConnectionLimit
-from tests.helpers.util_postgres import PostgresConfig, check_postgres_reachable
 
-pytestmark = [pytest.mark.integration, pytest.mark.postgres]
+pytestmark = pytest.mark.integration
+
+
+def _message(kind: bytes, body: bytes) -> bytes:
+    return kind + (len(body) + 4).to_bytes(4, "big") + body
+
+
+# AuthenticationOk, two parameters, the backend key, then ready for a query.
+_GREETING = (
+    _message(b"R", (0).to_bytes(4, "big"))
+    + _message(b"S", b"server_version\x0016.0\x00")
+    + _message(b"S", b"client_encoding\x00UTF8\x00")
+    + _message(b"K", (1).to_bytes(4, "big") + (2).to_bytes(4, "big"))
+    + _message(b"Z", b"I")
+)
 
 
 async def test_pool_opened_by_service_name_takes_the_stored_limit() -> None:
-    postgres = PostgresConfig.from_env()
-    if not postgres.is_configured or not check_postgres_reachable(postgres):
-        pytest.skip("PostgreSQL not configured or not reachable")
+    startups: list[bytes] = []
 
-    limit = await ModelDbConnectionLimit.read("dlq_plugin")
-    pool = await ModelDbConnectionLimit.open_pool("dlq_plugin", postgres.build_dsn())
-    try:
-        assert pool.get_max_size() == limit.max_connections
-        assert pool.get_min_size() == 1
-        assert await pool.fetchval("SELECT 1") == 1
-    finally:
-        await pool.close()
+    async def serve(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        size = int.from_bytes(await reader.readexactly(4), "big")
+        startups.append(await reader.readexactly(size - 4))
+        writer.write(_GREETING)
+        await writer.drain()
+        await reader.read()
+        writer.close()
+
+    async with await asyncio.start_server(serve, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        limit = await ModelDbConnectionLimit.read("dlq_plugin")
+        pool = await ModelDbConnectionLimit.open_pool(
+            "dlq_plugin", f"postgresql://u@127.0.0.1:{port}/d?sslmode=disable"
+        )
+        try:
+            assert pool.get_max_size() == limit.max_connections
+            assert pool.get_min_size() == 1
+            assert pool.get_size() == 1
+        finally:
+            await pool.close()
+
+    assert len(startups) == 1
+    assert b"database\x00d\x00" in startups[0]
