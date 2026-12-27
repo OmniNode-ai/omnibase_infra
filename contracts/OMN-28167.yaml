@@ -42,7 +42,7 @@ requirements:
     statement: "The runtime does not write the whole subscribed topic list at INFO."
     acceptance:
       - id: "AC90"
-        statement: "AC90: isolated: the runtime writes no line that prints the whole subscribed topic list at INFO when its subscription changes, while warnings of the same library still show -- falsifier: uv run pytest tests -q -k runtime_subscription_log_level_omn28167 fails at the merge base and passes on the change"
+        statement: "AC90: isolated: the runtime writes no line that prints the whole subscribed topic list at INFO when its subscription changes, while warnings of the same library still show -- falsifier: uv run pytest tests/unit/runtime/test_runtime_subscription_log_level_omn28167.py -q fails at the merge base and passes on the change"
 evidence_requirements:
   - kind: "tests"
     description: "The verify runner's temp folder and memory limits as declared."
@@ -174,8 +174,8 @@ dod_evidence:
         cwd: .
     ac_bindings:
       - label: AC90
-        criterion_hash: f8179453684bb07b827bc27f3fa50aeb31e6a5ef504be3f213351fd6db9d8292
-        proposed_by: lane=q-loglevel28167-0726
+        criterion_hash: 491300c7f7f85255bbc9c351e79b6ad713cae17a1a781fb855ae74fd1ca9f645
+        proposed_by: lane=q-loglevelpr28167-1052
   - id: "dod-omn28167-hosted-deploy-probe-subscription-log"
     description: "Deploy scope: the runtime kernel at the checked-out revision sets the subscription logger level, read from GitHub so the hosted runner can run it. The live pod logs are read by hand after the roll."
     source: manual
