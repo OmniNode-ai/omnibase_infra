@@ -295,7 +295,7 @@ def refusal_reason(
     return EnumMaterializationRejection.WIRING_FAILED
 
 
-class _WireLedger:
+class WireLedger:
     """What the subscriptions of one first wire have done so far."""
 
     def __init__(self) -> None:
@@ -310,7 +310,7 @@ class _WireLedger:
 _late_stops: set[asyncio.Task[None]] = set()
 
 
-_ledger: ContextVar[_WireLedger | None] = ContextVar(
+_ledger: ContextVar[WireLedger | None] = ContextVar(
     "sent_contract_wire_ledger", default=None
 )
 
@@ -425,7 +425,7 @@ def _late_stop_ended(stopping: asyncio.Task[None]) -> None:
 async def _release(
     contract_name: str,
     dispatch_engine: object,
-    ledger: _WireLedger,
+    ledger: WireLedger,
     dispatchers_before: frozenset[str],
     routes_before: frozenset[str],
     unstopped: list[str],
@@ -502,7 +502,7 @@ async def wire_releasing_on_failure(
 
     dispatchers_before = frozenset(getattr(dispatch_engine, "_dispatchers", ()))
     routes_before = frozenset(getattr(dispatch_engine, "_routes", ()))
-    ledger = _WireLedger()
+    ledger = WireLedger()
     reset = _ledger.set(ledger)
     wired = False
     try:
