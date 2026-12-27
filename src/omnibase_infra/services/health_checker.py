@@ -369,7 +369,8 @@ class ServiceHealth(MixinSharedListener):
             Callable[[], ModelRuntimeHealthCheckEvent | None] | None
         ) = None
 
-        self._tick_scheduler: RuntimeScheduler | None = None
+        # OMN-20867: set by the kernel; /health degrades while its tick is stale.
+        self.tick_scheduler: RuntimeScheduler | None = None
 
         # OMN-519: Track last successful health check timestamps per component
         self._last_healthy_timestamps: dict[str, str] = {}
@@ -872,10 +873,6 @@ class ServiceHealth(MixinSharedListener):
             "ServiceHealth stopped successfully (correlation_id=%s)", correlation_id
         )
 
-    def attach_tick_scheduler(self, scheduler: RuntimeScheduler | None) -> None:
-        """Degrade /health while this scheduler's tick is stale (OMN-20867)."""
-        self._tick_scheduler = scheduler
-
     def set_runtime_health_provider(
         self, provider: Callable[[], ModelRuntimeHealthCheckEvent | None] | None
     ) -> None:
@@ -1129,8 +1126,8 @@ class ServiceHealth(MixinSharedListener):
 
             if (
                 status == "healthy"
-                and self._tick_scheduler is not None
-                and await self._tick_scheduler.has_stale_tick()
+                and self.tick_scheduler is not None
+                and await self.tick_scheduler.has_stale_tick()
             ):
                 status = "degraded"
 

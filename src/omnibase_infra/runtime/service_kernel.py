@@ -5116,7 +5116,7 @@ async def bootstrap() -> int:
         runtime_tick_scheduler = await start_lane_runtime_scheduler(
             event_bus, resolve_runtime_profile_name()
         )
-        health_server.attach_tick_scheduler(runtime_tick_scheduler)
+        health_server.tick_scheduler = runtime_tick_scheduler
 
         # Calculate total bootstrap time
         bootstrap_duration = time.time() - bootstrap_start_time

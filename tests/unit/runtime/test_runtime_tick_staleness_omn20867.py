@@ -45,7 +45,7 @@ async def _health_status(scheduler: RuntimeScheduler) -> tuple[int, str]:
         return_value={"healthy": True, "degraded": False, "is_running": True}
     )
     server = ServiceHealth(runtime=runtime, version="1.0.0")
-    server.attach_tick_scheduler(scheduler)
+    server.tick_scheduler = scheduler
     response = await server._handle_health(MagicMock(spec=web.Request))
     assert response.text is not None
     return response.status, json.loads(response.text)["status"]
