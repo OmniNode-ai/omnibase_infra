@@ -2975,6 +2975,27 @@ repos:
         require_serial: true
         files: ^(deploy/unit-drift-manifest\.yaml|scripts/deploy-agent/(deploy_agent/unit_drift\.py|tests/unit/test_unit_drift\.py|tests/unit/test_unit_installers_omn21288\.py|tests/unit/fixtures/unit_drift_dev201_omn21288\.json|deploy/.*\.service)|deploy/(disk-gc|systemd)/.*\.service|scripts/systemd/.*\.service|docker/runners/systemd/.*\.(service|timer)|deploy/disk-gc/install-host-maintenance\.sh|deploy/maintenance/omninode-host-maintenance-sync\.sh)$
         stages: [pre-commit]
+  # OMN-28642: logic lives only in node handlers, declarations only in contracts. The first hook reads the staged
+  # change against its merge base with origin/dev, the second judges it, both with omnimarket's nodes at a pinned
+  # commit. SYNC with the CI step in the canonical-file-shape job.
+  - repo: local
+    hooks:
+      - id: canonical-architecture-facts
+        name: Canonical architecture ratchet, read the change (OMN-28642)
+        entry: env -u PYTHONPATH uv run --no-project --with "omnimarket @ git+https://github.com/OmniNode-ai/omnimarket@54903033f7d7c2facdeff020b143eabca7ce60a7" python -m omnibase_core.cli.cli_commands node node_canonical_architecture_facts_effect
+        language: system
+        files: \.(py|yaml)$
+        pass_filenames: false
+        require_serial: true
+        stages: [pre-commit]
+      - id: canonical-architecture-check
+        name: Canonical architecture ratchet (OMN-28642)
+        entry: env -u PYTHONPATH uv run --no-project --with "omnimarket @ git+https://github.com/OmniNode-ai/omnimarket@54903033f7d7c2facdeff020b143eabca7ce60a7" python -m omnibase_core.cli.cli_commands node node_canonical_architecture_check_compute --input .onex_state/canonical_architecture/facts.json
+        language: system
+        files: \.(py|yaml)$
+        pass_filenames: false
+        require_serial: true
+        stages: [pre-commit]
 default_install_hook_types: [pre-commit, pre-push, commit-msg]
 default_stages: [pre-commit]
 fail_fast: false

@@ -4365,6 +4365,22 @@ jobs:
               python -m omnibase_core.nodes.node_canonical_file_shape_check_compute.runtime_canonical_file_shape_check --rules file-shape --head HEAD
           fi
 
+      # OMN-28642: logic lives only in the handlers of a node, declarations only in its contract. omnimarket's facts
+      # node reads the change against its merge base and its check node refuses new or grown logic anywhere else, naming
+      # the canonical place. No list and no exception. SYNC with pre-commit hooks 'canonical-architecture-facts' and
+      # 'canonical-architecture-check', which pin the same omnimarket commit.
+      - name: Canonical architecture ratchet (OMN-28642)
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || 'origin/dev' }}
+        run: |
+          set -euo pipefail
+          market="omnimarket @ git+${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY_OWNER}/omnimarket.git@54903033f7d7c2facdeff020b143eabca7ce60a7"
+          node() { uv run --no-project --with "$market" python -m omnibase_core.cli.cli_commands node "$@"; }
+          mkdir -p .onex_state/canonical_architecture
+          printf '{"base": "%s", "head": "HEAD"}\n' "$BASE" > .onex_state/canonical_architecture/request.json
+          node node_canonical_architecture_facts_effect --input .onex_state/canonical_architecture/request.json
+          node node_canonical_architecture_check_compute --input .onex_state/canonical_architecture/facts.json
+
   # OMN-26335: the boot wiring report's failed, duplicate and quarantined counts
   # and its subscriptions with no producer may only fall. The node
   # node_wiring_report_ratchet_compute reads them statically from the installed
