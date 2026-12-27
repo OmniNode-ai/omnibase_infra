@@ -162,8 +162,11 @@ configs:
       esac
       # OMN-24054: CI sets TF_PLUGIN_CACHE_DIR to `<tool cache>/terraform-plugin-cache`. That path becomes a link to the pool's one
       # shared cache mount, so a per-runner copy left there goes. No mount, or one this user cannot write, changes nothing.
-      shared="$${RUNNER_TERRAFORM_PLUGIN_CACHE_DIR:-$${HOME:-/home/runner}/.cache/terraform-plugins}"
-      tools="$${RUNNER_TOOL_CACHE:-$${AGENT_TOOLSDIRECTORY:-$${home}/$${RUNNER_WORK_DIR:-_work}/_tool}}"
+      shared="$${RUNNER_TERRAFORM_PLUGIN_CACHE_DIR:-}"
+      [ -n "$${shared}" ] || shared="$${HOME:-/home/runner}/.cache/terraform-plugins"
+      tools="$${RUNNER_TOOL_CACHE:-}"
+      [ -n "$${tools}" ] || tools="$${AGENT_TOOLSDIRECTORY:-}"
+      [ -n "$${tools}" ] || tools="$${home}/$${RUNNER_WORK_DIR:-_work}/_tool"
       link="$${tools}/terraform-plugin-cache"
       if [ -d "$${shared}" ] && [ -w "$${shared}" ] && ! { [ -L "$${link}" ] && [ "$$(readlink -- "$${link}")" = "$${shared}" ]; }; then
         mkdir -p -- "$${tools}" && rm -rf -- "$${link}" && ln -s -- "$${shared}" "$${link}" ||
