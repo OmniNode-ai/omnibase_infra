@@ -187,11 +187,9 @@ def test_the_h053_service_blocks_are_the_h051_blocks_with_the_h053_names() -> No
     assert h053["cpus"] == "5.0"
     assert h053["group_add"] == h051["group_add"] == ["988"]
     assert h053["healthcheck"] == h051["healthcheck"]
-    # OMN-27865: the h053 general pool shares one uv cache and cleans its work folder after a job; the h051 mq pool does neither.
-    assert set(h053["environment"]) - set(h051["environment"]) == {
-        "UV_LINK_MODE",
-        "ACTIONS_RUNNER_HOOK_JOB_COMPLETED",
-    }
+    # OMN-27865: the h053 general pool shares one uv cache, which the h051 mq pool does not. Both run the job-completed hook
+    # (OMN-24054).
+    assert set(h053["environment"]) - set(h051["environment"]) == {"UV_LINK_MODE"}
     assert set(h051["environment"]) <= set(h053["environment"])
     differing = {
         key
