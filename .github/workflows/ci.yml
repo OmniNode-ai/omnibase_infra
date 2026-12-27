@@ -6498,6 +6498,8 @@ jobs:
           # it is given a partition.
           # OMN-17057: the candidate workflow's compose, refusal and push steps on
           # real images; no push is sent.
+          # OMN-20867: the sender across a broker stop and start, on a private broker
+          # the test starts itself.
           uv run pytest \
             tests/integration/event_bus/test_consumer_group_version_bump_redpanda_omn19998.py \
             tests/integration/event_bus/test_join_position_rebalance_redpanda_omn23907.py \
@@ -6518,6 +6520,7 @@ jobs:
             tests/integration/registration/e2e/test_full_orchestrator_flow.py \
             tests/integration/registration/e2e/test_two_way_registration_e2e.py \
             tests/integration/ci/test_candidate_image_pin_refusal_omn17057.py \
+            tests/integration/event_bus/test_publish_across_broker_loss_omn20867.py \
             -v -rs --tb=short \
             --timeout=300 \
             --timeout-method=signal \
