@@ -9,6 +9,20 @@ delivers: [AC7]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
+context:
+  ac_binding_provenance:
+    dod-omn28551-model-call-ids-vendored:
+      - label: AC7
+        criterion_hash: 9421a6fe530c0f9ff7a2a62290dc6d6879a5c8cdeb36eb57dd595a2db71743f0
+        proposed_by: lane=q-rsd-triesfinish-1935
+        accepted_by: lane=q-rsd-idsreader-0955
+        accepted_at: '2026-12-27T10:35:00Z'
+    dod-omn28551-exact-vendored-set:
+      - label: AC7
+        criterion_hash: 9421a6fe530c0f9ff7a2a62290dc6d6879a5c8cdeb36eb57dd595a2db71743f0
+        proposed_by: lane=q-rsd-idsvendor2-0855
+        accepted_by: lane=q-rsd-idsreader-0955
+        accepted_at: '2026-12-27T10:35:00Z'
 requirements:
   - id: req-omn28551-model-call-ids-vendored
     statement: The column file is vendored with its ledger row and class.
