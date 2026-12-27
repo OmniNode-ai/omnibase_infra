@@ -128,6 +128,7 @@ if TYPE_CHECKING:
         ModelAutoWiringManifest,
     )
     from omnibase_infra.runtime.runtime_host_process import RuntimeHostProcess
+    from omnibase_infra.runtime.runtime_scheduler import RuntimeScheduler
 
 logger = logging.getLogger(__name__)
 
@@ -247,13 +248,6 @@ class ServiceHealth(MixinSharedListener):
         provided. If neither is provided, a :exc:`ProtocolConfigurationError` is raised.
         When only ``container`` is provided, use :meth:`create_from_container` to
         resolve the runtime, or access the :attr:`runtime` property will raise.
-
-    Example:
-        >>> server = ServiceHealth(runtime=runtime, port=8085)
-        >>> await server.start()
-        >>> # Liveness:  curl http://localhost:8085/health
-        >>> # Readiness: curl http://localhost:8085/ready
-        >>> await server.stop()
 
     See Also:
         - :meth:`create_from_container`: Async factory for container-based initialization
@@ -375,6 +369,8 @@ class ServiceHealth(MixinSharedListener):
             Callable[[], ModelRuntimeHealthCheckEvent | None] | None
         ) = None
 
+        self._tick_scheduler: RuntimeScheduler | None = None
+
         # OMN-519: Track last successful health check timestamps per component
         self._last_healthy_timestamps: dict[str, str] = {}
         # Track health phase transitions so frequent probes do not flood logs.
@@ -443,22 +439,6 @@ class ServiceHealth(MixinSharedListener):
 
                 The error includes :class:`ModelInfraErrorContext` with transport
                 type (HTTP), operation name, and target for debugging.
-
-        Example:
-            >>> # Runtime provided directly - property works
-            >>> server = ServiceHealth(runtime=runtime)
-            >>> server.runtime  # Returns RuntimeHostProcess
-
-            >>> # Container-only without factory - property raises
-            >>> server = ServiceHealth(container=container)
-            >>> server.runtime  # Raises ProtocolConfigurationError!
-
-            >>> # Container with factory - property works
-            >>> server = await ServiceHealth.create_from_container(container)
-            >>> server.runtime  # Returns RuntimeHostProcess
-
-        See Also:
-            :meth:`create_from_container`: Factory method that resolves runtime
         """
         if self._runtime is None:
             context = ModelInfraErrorContext.with_correlation(
@@ -892,6 +872,10 @@ class ServiceHealth(MixinSharedListener):
             "ServiceHealth stopped successfully (correlation_id=%s)", correlation_id
         )
 
+    def attach_tick_scheduler(self, scheduler: RuntimeScheduler | None) -> None:
+        """Degrade /health while this scheduler's tick is stale (OMN-20867)."""
+        self._tick_scheduler = scheduler
+
     def set_runtime_health_provider(
         self, provider: Callable[[], ModelRuntimeHealthCheckEvent | None] | None
     ) -> None:
@@ -1142,6 +1126,13 @@ class ServiceHealth(MixinSharedListener):
             # /health/detailed's own `status` (fold_attach_readiness_into_status,
             # below in _handle_health_detailed -- that endpoint is not a probe
             # target for any of the four consumers above).
+
+            if (
+                status == "healthy"
+                and self._tick_scheduler is not None
+                and await self._tick_scheduler.has_stale_tick()
+            ):
+                status = "degraded"
 
             self._log_health_transition(
                 status=status,
