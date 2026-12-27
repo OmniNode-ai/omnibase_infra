@@ -30,7 +30,6 @@ import yaml
 from omnibase_infra.enums import EnumConsumerGroupPurpose
 from omnibase_infra.models import ModelNodeIdentity
 from omnibase_infra.models.runtime.model_runtime_node_selection import (
-    ENV_RUNTIME_GROUP_ID,
     ENV_RUNTIME_NODE_SELECTION,
     ModelRuntimeNodeSelection,
 )
@@ -49,6 +48,8 @@ KERNEL_NODES = (
     CONFIG_NAME,
 )
 TOPIC_SUFFIX = ".__t.onex.evt.platform.contract-registered.v1"
+# Spelled here so this module still imports at a merge base without the constant.
+GROUP_ID_ENV = "ONEX_GROUP_ID"
 
 
 def _kernel_group(selection: ModelRuntimeNodeSelection, node_name: str) -> str:
@@ -121,7 +122,7 @@ def _declared(contracts: tuple[str, ...], group_id: str) -> ModelRuntimeNodeSele
     return ModelRuntimeNodeSelection.from_env(
         {
             ENV_RUNTIME_NODE_SELECTION: ",".join(contracts),
-            ENV_RUNTIME_GROUP_ID: group_id,
+            GROUP_ID_ENV: group_id,
         }
     )
 
@@ -200,7 +201,7 @@ def test_every_selected_service_declares_its_own_group_id() -> None:
     """
     owners: dict[str, set[str]] = {}
     for label, environment in _selected_services():
-        group_id = str(environment.get(ENV_RUNTIME_GROUP_ID) or "")
+        group_id = str(environment.get(GROUP_ID_ENV) or "")
         assert group_id, f"{label} selects contracts and declares no group id"
         owners.setdefault(group_id, set()).add(
             str(environment[ENV_RUNTIME_NODE_SELECTION])
