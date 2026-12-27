@@ -56,3 +56,10 @@ dod_evidence:
         check_value: "uv run --frozen pytest tests/ci/test_checker_image_sibling_commits.py -q --no-cov -n 0 -p no:randomly -k 'workflow_step_runs_the_check or refused_by_name'"
         cwd: "."
     binds_ac: ["AC2"]
+  - id: "dod-omn17057-boot-gate-onex-api"
+    description: "The boot gate builds onex-api from the manifest tree it renders, side-loads it and points the render at it before Apply. Red at the merge base, green at the head."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/ci/test_boot_gate_onex_api_image_omn17057.py -q --no-cov -n 0 -p no:randomly"
+        cwd: "."
