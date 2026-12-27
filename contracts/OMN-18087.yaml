@@ -88,6 +88,12 @@ requirements:
       - id: AC15
         statement: >-
           AC15: with the declared max_concurrent_contract_attach above one, that many contracts are inside the broker join together and no more are, counted without a clock, and the priority contracts are the first wave
+  - id: req-omn18087-stable-kernel-groups
+    statement: A change to a member's node selection does not rename its kernel consumer groups.
+    acceptance:
+      - id: AC16
+        statement: >-
+          AC16: isolated: given a process with a node selection and a declared ONEX_GROUP_ID, adding, removing or reordering a selected contract leaves every kernel consumer group name unchanged, two declared ids share no group, and every selected service in this repository declares its own id -- falsifier: uv run pytest tests/unit/runtime/test_kernel_consumer_group_collision_omn18087.py fails at the merge base and passes on the change
 evidence_requirements:
   - kind: tests
     description: "Boot subscription tests pass"
@@ -261,4 +267,16 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: "env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/integration/runtime/test_omn18087_boot_watch_readback.py tests/unit/runtime/test_omn18087_boot_bound_and_policy.py -q --no-cov"
+        cwd: "${OMNI_HOME}/omnibase_infra"
+  - id: dod-omn18087-ac16-stable-kernel-groups
+    description: >-
+      A selection change keeps a declared member's kernel group names, at a length past the Kafka limit. Fails at the merge base, where every added or removed contract renames them and leaves the old groups with no member.
+    source: manual
+    binds_ac: [AC16]
+    checks:
+      - check_type: test_passes
+        check_value: "uv run pytest tests/unit/runtime/test_kernel_consumer_group_collision_omn18087.py -q --no-cov"
+        cwd: "${OMNI_HOME}/omnibase_infra"
+      - check_type: test_passes
+        check_value: "uv run pytest tests/unit/runtime/test_kernel.py -q --no-cov -k selection_scoped_service"
         cwd: "${OMNI_HOME}/omnibase_infra"

@@ -12,18 +12,25 @@ two members on a one-partition topic, one of them with an empty assignment, and
 ``/ready`` 503 whenever the writer won the join (OMN-18087, 18 of 192 groups
 measured on the dev lane on 2026-11-01).
 
-The kernel's consumer service name now comes from the node selection, so a process
-bound to a contract by ``ONEX_RUNTIME_NODE_SELECTION`` owns its own kernel groups,
+The kernel's consumer service name of a process bound to contracts by
+``ONEX_RUNTIME_NODE_SELECTION`` carries the deployment's declared ``ONEX_GROUP_ID``,
+so it owns its own kernel groups and keeps them when the selection changes. A
+process that declares no group id is named by its selected contracts instead,
 while the selected contract's own group (``package_name`` / contract name) is not
 built from it and keeps ``runtime-main``. That ``bootstrap`` hands those names to its
 consumers is asserted by ``test_kernel.py::TestBootstrap``.
 """
 
+from collections.abc import Iterator
+from pathlib import Path
+
 import pytest
+import yaml
 
 from omnibase_infra.enums import EnumConsumerGroupPurpose
 from omnibase_infra.models import ModelNodeIdentity
 from omnibase_infra.models.runtime.model_runtime_node_selection import (
+    ENV_RUNTIME_GROUP_ID,
     ENV_RUNTIME_NODE_SELECTION,
     ModelRuntimeNodeSelection,
 )
@@ -103,3 +110,101 @@ def test_multi_contract_selection_ignores_blanks_and_repeats() -> None:
     assert spaced.consumer_service(CONFIG_NAME) != _selection("a").consumer_service(
         CONFIG_NAME
     )
+
+
+# Enough contracts that the group id passes the 255-character limit and is cut to a
+# digest, which is the shape a large member has on a broker.
+LARGE_SELECTION = tuple(f"projection_contract_{index:03d}" for index in range(120))
+
+
+def _declared(contracts: tuple[str, ...], group_id: str) -> ModelRuntimeNodeSelection:
+    return ModelRuntimeNodeSelection.from_env(
+        {
+            ENV_RUNTIME_NODE_SELECTION: ",".join(contracts),
+            ENV_RUNTIME_GROUP_ID: group_id,
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        (*LARGE_SELECTION, "projection_added"),
+        LARGE_SELECTION[:-1],
+        tuple(reversed(LARGE_SELECTION)),
+    ],
+    ids=["contract-added", "contract-removed", "contracts-reordered"],
+)
+def test_declared_group_id_keeps_kernel_groups_when_the_selection_changes(
+    changed: tuple[str, ...],
+) -> None:
+    """A renamed group is left behind with no member and a lag that only grows."""
+    before = _declared(LARGE_SELECTION, "onex-runtime-member")
+    after = _declared(changed, "onex-runtime-member")
+    for node_name in KERNEL_NODES:
+        assert _kernel_group(before, node_name) == _kernel_group(after, node_name)
+
+
+def test_members_with_different_group_ids_share_no_kernel_group() -> None:
+    first = _declared(LARGE_SELECTION, "onex-runtime-member-a")
+    second = _declared(LARGE_SELECTION, "onex-runtime-member-b")
+    main = _selection("")
+    for node_name in KERNEL_NODES:
+        groups = {_kernel_group(s, node_name) for s in (first, second, main)}
+        assert len(groups) == 3, node_name
+
+
+def test_blank_group_id_names_the_member_by_its_contracts() -> None:
+    blank = _declared((WRITER_CONTRACT,), "  ")
+    assert blank.consumer_service(CONFIG_NAME) == f"{CONFIG_NAME}-{WRITER_CONTRACT}"
+
+
+def test_unselected_process_ignores_its_declared_group_id() -> None:
+    """The main runtime declares a group id too; its groups keep their names."""
+    assert _declared((), "onex-runtime-main").consumer_service(CONFIG_NAME) == (
+        CONFIG_NAME
+    )
+
+
+def _selected_services() -> Iterator[tuple[str, dict[str, object]]]:
+    """Every service in this repository that declares a node selection."""
+    docker = Path(__file__).resolve().parents[3] / "docker"
+    for path in sorted(docker.glob("docker-compose*.yml")):
+        document = _ComposeLoader(path.read_text()).get_single_data()
+        for name, service in (document.get("services") or {}).items():
+            environment = (service or {}).get("environment") or {}
+            if isinstance(environment, dict) and ENV_RUNTIME_NODE_SELECTION in (
+                environment
+            ):
+                yield f"{path.name}:{name}", environment
+    for path in sorted((docker / "catalog" / "services").glob("*.yaml")):
+        text = path.read_text()
+        if f"{ENV_RUNTIME_NODE_SELECTION}:" in text:
+            document = yaml.safe_load(text)
+            environment = document.get("hardcoded_env") or document.get("environment")
+            yield f"catalog:{path.name}", environment or {}
+
+
+class _ComposeLoader(yaml.SafeLoader):
+    """Compose files may carry merge tags (``!reset``, ``!override``)."""
+
+
+_ComposeLoader.add_multi_constructor("!", lambda _loader, _suffix, _node: None)
+
+
+def test_every_selected_service_declares_its_own_group_id() -> None:
+    """Two selected services with one group id would join one set of groups.
+
+    A compose service and the catalog entry that renders it are the same process,
+    so an id may repeat only under one selection.
+    """
+    owners: dict[str, set[str]] = {}
+    for label, environment in _selected_services():
+        group_id = str(environment.get(ENV_RUNTIME_GROUP_ID) or "")
+        assert group_id, f"{label} selects contracts and declares no group id"
+        owners.setdefault(group_id, set()).add(
+            str(environment[ENV_RUNTIME_NODE_SELECTION])
+        )
+    assert owners, "no selected service was found"
+    shared = {key: value for key, value in owners.items() if len(value) > 1}
+    assert not shared, f"one group id, different selections: {shared}"
