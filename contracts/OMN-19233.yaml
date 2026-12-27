@@ -36,3 +36,11 @@ dod_evidence:
       - label: AC6
         criterion_hash: sha256:994ffdc7d608314670629ea2920d3c45bdb15afa40174a29e99ddb75a85fc534
         proposed_by: lane=q-gatererun19233-1630
+  - id: dod-omn19233-deploy-handler-import
+    description: The running runtime imports the gate token handler this change adds.
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: docker exec "${RUNTIME_CONTAINER:-omninode-runtime}" python -c 'import omnibase_infra.handlers.handler_lab_pass_gate_token.handler'
+        cwd: "."
