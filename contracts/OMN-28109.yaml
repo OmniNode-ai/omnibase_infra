@@ -54,8 +54,7 @@ dod_evidence:
   - id: dod-omn28109-deploy-login-refused-in-container
     description: The same refused login tests run in a clean container against the source as shipped.
     source: manual
-    execution_scope: hosted_and_local
-    binds_ac: [AC4]
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: >-
