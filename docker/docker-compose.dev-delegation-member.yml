@@ -73,6 +73,8 @@ services:
     ports:
       - "127.0.0.1:${DEV_DELEGATION_MEMBER_HEALTH_PORT:-48089}:8085"
     environment:
+      # OMN-28606: this member names no settings store and says so.
+      ONEX_SETTINGS_STORE_ABSENT: "true"
       RUNTIME_PROFILE: effects
       ONEX_RUNTIME_NODE_SELECTION: node_delegate_skill_orchestrator
       ONEX_RUNTIME_CAPABILITIES: workflow.orchestration

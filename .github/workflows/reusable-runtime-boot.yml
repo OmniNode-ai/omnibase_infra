@@ -501,6 +501,9 @@ jobs:
           # (error 37) for topics created with > 1 partition. Cap auto-created
           # topics at 1 partition so CI Redpanda can serve valid partition metadata.
           ONEX_TOPIC_PROVISIONER_MAX_PARTITIONS: "1"
+          # OMN-19415: this stack is postgres and redpanda; it runs no settings
+          # store and states it, as the laptop profile does.
+          ONEX_SETTINGS_STORE_ABSENT: "true"
         run: |
           set -euo pipefail
           # Background the runtime so subsequent health-wait steps can probe it.
@@ -515,6 +518,7 @@ jobs:
         env:
           KAFKA_TIMEOUT_SECONDS: "120"
           ONEX_TOPIC_PROVISIONER_MAX_PARTITIONS: "1"
+          ONEX_SETTINGS_STORE_ABSENT: "true"
         run: |
           set -euo pipefail
           # runtime-effects listens on :8086 and consumes under a distinct

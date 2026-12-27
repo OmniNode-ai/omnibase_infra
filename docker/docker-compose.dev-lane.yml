@@ -201,6 +201,8 @@ x-dev-lane-gateway-env: &dev_lane_gateway_env
 # routing refuses every local rung. Every value is a reference to the deploy environment, which the
 # settings store render and the secret store fill; no value is written in this file.
 x-dev-lane-settings-store-env: &dev_lane_settings_store_env
+  # OMN-28606: a store is named here, so the base file's statement of none is emptied.
+  ONEX_SETTINGS_STORE_ABSENT: ""
   ONEX_SETTINGS_STORE_KIND: ${ONEX_SETTINGS_STORE_KIND:?ONEX_SETTINGS_STORE_KIND required - the store backend kind, from the settings store render and the secret store (OMN-27465)}
   ONEX_SETTINGS_STORE_ADDRESS: ${ONEX_SETTINGS_STORE_ADDRESS:?ONEX_SETTINGS_STORE_ADDRESS required - the store address, from the settings store render and the secret store (OMN-27465)}
   ONEX_SETTINGS_STORE_PORT: ${ONEX_SETTINGS_STORE_PORT:?ONEX_SETTINGS_STORE_PORT required - the store port, from the settings store render and the secret store (OMN-27465)}
@@ -1393,7 +1395,7 @@ services:
     build: *dev_lane_composed_runtime_build
     profiles: !override ["runtime", "full"]
     environment:
-      !!merge <<: [*dev_lane_analytics_env, *dev_lane_strict_wiring_env, *dev_lane_broker_auth_env]
+      !!merge <<: [*dev_lane_analytics_env, *dev_lane_strict_wiring_env, *dev_lane_broker_auth_env, *dev_lane_settings_store_env]
     labels: !override
       - "com.omninode.service=tenant-projection-writer"
       - "com.omninode.layer=runtime"

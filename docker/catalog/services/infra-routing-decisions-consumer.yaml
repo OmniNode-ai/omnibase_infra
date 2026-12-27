@@ -6,6 +6,8 @@ container_name: omninode-infra-routing-decisions-consumer
 required_env:
   - POSTGRES_PASSWORD
 hardcoded_env:
+  # OMN-28606: the catalog names no settings store and says so.
+  ONEX_SETTINGS_STORE_ABSENT: 'true'
   OMNIBASE_INFRA_ROUTING_DECISIONS_POSTGRES_DSN: 'postgresql://postgres:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}@postgres:5432/omnibase_infra'
   OMNIBASE_INFRA_ROUTING_DECISIONS_KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
   OMNIBASE_INFRA_ROUTING_DECISIONS_HEALTH_CHECK_PORT: '8097'

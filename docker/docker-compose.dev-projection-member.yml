@@ -61,6 +61,8 @@ services:
     ports:
       - "127.0.0.1:${DEV_PROJECTION_MEMBER_HEALTH_PORT:-48088}:8085"
     environment:
+      # OMN-28606: this member names no settings store and says so.
+      ONEX_SETTINGS_STORE_ABSENT: "true"
       RUNTIME_PROFILE: main
       ONEX_RUNTIME_NODE_SELECTION: ${DEV_PROJECTION_MEMBER_NODE_SELECTION:?set DEV_PROJECTION_MEMBER_NODE_SELECTION from config/dev_member_hosts.yaml}
       ONEX_RUNTIME_CAPABILITIES: projection.writer

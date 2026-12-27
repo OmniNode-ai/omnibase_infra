@@ -140,6 +140,9 @@ x-runtime-base: &runtime-base
 # When INFISICAL_ADDR is set, the runtime prefetches most config from Infisical.
 # Only bootstrap-essential vars remain here; all others come from Infisical.
 x-runtime-env: &runtime-env
+  # OMN-28606: this file names no settings store and says so. A lane overlay that
+  # names one empties this statement in its settings store anchor.
+  ONEX_SETTINGS_STORE_ABSENT: "true"
   # --- Bootstrap essentials (always needed) ---
   POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}
   POSTGRES_USER: ${POSTGRES_USER:-postgres}
@@ -1876,6 +1879,8 @@ services:
         condition: service_healthy
     command: ["python", "-m", "omnibase_infra.services.observability.skill_lifecycle.consumer"]
     environment:
+      # OMN-28606: this file names no settings store and says so.
+      ONEX_SETTINGS_STORE_ABSENT: "true"
       # OMN-3431: Local Docker Redpanda
       OMNIBASE_INFRA_SKILL_LIFECYCLE_KAFKA_BOOTSTRAP_SERVERS: "redpanda:9092"
       # OMN-5831: Docker-internal DB URL
@@ -1926,6 +1931,8 @@ services:
         condition: service_healthy
     command: ["python", "-m", "omnibase_infra.services.observability.context_audit.consumer"]
     environment:
+      # OMN-28606: this file names no settings store and says so.
+      ONEX_SETTINGS_STORE_ABSENT: "true"
       # OMN-3431: Local Docker Redpanda
       OMNIBASE_INFRA_CONTEXT_AUDIT_KAFKA_BOOTSTRAP_SERVERS: "redpanda:9092"
       # OMN-5831: Docker-internal DB URL
