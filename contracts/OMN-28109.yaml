@@ -4,7 +4,7 @@ schema_version: 1.0.0
 ticket_id: OMN-28109
 title: A refused runtime login is logged in again, and an unreadable login reads not attached
 summary: >-
-  A store read refused with 401 or 403 logs in again once and retries, and a refusal that stays raises a typed error naming the status. The attach keeper reads not attached while the login cannot be read and attaches again when it can. AC4 is claimed here as a draft only, with no accepted ac_bindings record: these checks cover the login, the status and the attached flag, not the alarm the criterion also names, which no existing alarm condition can raise for this workload. Do not accept the binding on these checks. Evidence bound to AC2 below is from the earlier attach answer change.
+  A store read refused with 401 or 403 logs in again once and retries, and a refusal that stays raises a typed error naming the status. The attach keeper reads not attached while the login cannot be read and attaches again when it can. AC4 is claimed here as a draft only, with no accepted ac_bindings record: these checks cover the login, the status and the attached flag, not the alarm the criterion also names, which is outside this change. Do not accept the binding on these checks. Evidence bound to AC2 below is from the earlier attach answer change.
 delivers: [AC4]
 is_seam_ticket: false
 interface_change: false
@@ -43,7 +43,7 @@ dod_evidence:
         cwd: .
   - id: dod-omn28109-login-refused
     description: >-
-      A refused read logs in again and names the status, and the keeper reads not attached while the login cannot be read, then attaches again. Fails at the merge base. Does not cover the alarm.
+      A refused read logs in again and names the status, and the keeper reads not attached while the login cannot be read, then attaches again. Fails at the merge base. The alarm is outside this check.
     source: manual
     execution_scope: hosted_and_local
     binds_ac: [AC4]
