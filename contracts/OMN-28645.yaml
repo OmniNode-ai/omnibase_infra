@@ -1,0 +1,66 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: 1.0.0
+ticket_id: OMN-28645
+title: "Delete the unused session, capability query, node selector and stale registration services"
+summary: >-
+  Removes the session and session_projector packages, service_capability_query.py, service_node_selector.py and service_stale_registration_cleanup.py, the tests of only those files, their package exports and their baseline, allowlist and audit entries. No protocol of another package, table, migration or contract changes. services/session_registry and services/snapshot stay.
+delivers: [AC1, AC2]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn28645-services-removed
+    statement: The five unused service parts are removed and nothing imports them.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: the session and session_projector packages and the three service files are gone and nothing in src, tests or scripts imports them -- falsifier: git grep -nE "services[.](<session%7Csession_projector%7Cservice_capability_query%7Cservice_node_selector%7Cservice_stale_registration_cleanup>)( |$|\[.\])" -- src tests scripts prints a line'
+      - id: AC2
+        statement: 'AC2: the allowlist and baseline entries of the deleted files are removed and no other entry is added or widened -- falsifier: the diff of .onex_ratchets and imperative-contract-allowlist.yaml adds a line, or a deleted path is still listed there'
+evidence_requirements:
+  - kind: tests
+    description: The pinned allowlist and the configuration audit accept the shrunk lists.
+    command: uv run --frozen pytest tests/ci/test_config_value_audit_omn26732.py tests/unit/contracts/test_protocol_ownership.py -q -n 0 --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn28645-services-gone
+    description: >-
+      No file of the two packages or three services is tracked and no line of src, tests or scripts names one of them as an import. Fails at the merge base.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC1]
+    checks:
+      - check_type: command
+        check_value: 'test -z "$(git ls-files src/omnibase_infra/services/session/ src/omnibase_infra/services/session_projector/ src/omnibase_infra/services/service_capability_query.py src/omnibase_infra/services/service_node_selector.py src/omnibase_infra/services/service_stale_registration_cleanup.py)" && { git grep -nE "services[.](session|session_projector|service_capability_query|service_node_selector|service_stale_registration_cleanup)( |$|[.])" -- src tests scripts; test $? -eq 1; }'
+        cwd: .
+  - id: dod-omn28645-entries-removed
+    description: >-
+      The ratchet files and the imperative allowlist list none of the deleted files. Fails at the merge base.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC2]
+    checks:
+      - check_type: command
+        check_value: 'git grep -nE "services[./](session[./:]|session_projector|service_capability_query|service_node_selector|service_stale_registration_cleanup)" -- .onex_ratchets imperative-contract-allowlist.yaml; test $? -eq 1'
+        cwd: .
+  - id: dod-omn28645-deploy-import
+    description: >-
+      Deploy check: the services package of the tree a deploy installs imports, resolves every name it exports and offers none of the deleted modules. Fails at the merge base. It binds no criterion.
+    source: manual
+    execution_scope: hosted_and_local
+    checks:
+      - check_type: command
+        check_value: 'uv run --frozen python -c "import importlib.util as u, omnibase_infra.services as s; [getattr(s, n) for n in s.__all__]; assert not [m for m in (''session'', ''session_projector'', ''service_capability_query'', ''service_node_selector'', ''service_stale_registration_cleanup'') if u.find_spec(''omnibase_infra.services.'' + m)]"'
+        cwd: .
+  - id: dod-omn28645-deploy-head-exports
+    description: >-
+      Deploy check: the services package file a deploy installs, read at the head, names none of the deleted modules. A failed read fails the check. It binds no criterion.
+    source: manual
+    execution_scope: hosted_and_local
+    checks:
+      - check_type: command
+        check_value: 'body="$(curl --fail --silent --show-error "https://raw.githubusercontent.com/OmniNode-ai/omnibase_infra/$(git rev-parse HEAD)/src/omnibase_infra/services/__init__.py")" && { printf "%s" "$body" | grep -qE "services\.(session\"|service_capability_query|service_node_selector)"; test $? -eq 1; }'
+        cwd: .
