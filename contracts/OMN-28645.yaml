@@ -64,3 +64,31 @@ dod_evidence:
       - check_type: command
         check_value: 'body="$(curl --fail --silent --show-error "https://raw.githubusercontent.com/OmniNode-ai/omnibase_infra/$(git rev-parse HEAD)/src/omnibase_infra/services/__init__.py")" && { printf "%s" "$body" | grep -qE "services\.(session\"|service_capability_query|service_node_selector)"; test $? -eq 1; }'
         cwd: .
+  - id: dod-omn28645-services-gone-accepted
+    description: AC1 binding accepted by a second lane, on the same check as dod-omn28645-services-gone.
+    source: manual
+    execution_scope: hosted_and_local
+    checks:
+      - check_type: command
+        check_value: 'test -z "$(git ls-files src/omnibase_infra/services/session/ src/omnibase_infra/services/session_projector/ src/omnibase_infra/services/service_capability_query.py src/omnibase_infra/services/service_node_selector.py src/omnibase_infra/services/service_stale_registration_cleanup.py)" && { git grep -nE "services[.](session|session_projector|service_capability_query|service_node_selector|service_stale_registration_cleanup)( |$|[.])" -- src tests scripts; test $? -eq 1; }'
+        cwd: .
+    ac_bindings:
+      - label: AC1
+        criterion_hash: fa0a10e5e69271a03e38cd6a4f9df01e9d1bd08b3222fa3b8fb2febfdc1197c0
+        proposed_by: lane=q-delsession-1730
+        accepted_by: q-rd7065-1955
+        accepted_at: '2026-12-27T21:12:11Z'
+  - id: dod-omn28645-entries-removed-accepted
+    description: AC2 binding accepted by a second lane, on the same check as dod-omn28645-entries-removed.
+    source: manual
+    execution_scope: hosted_and_local
+    checks:
+      - check_type: command
+        check_value: 'git grep -nE "services[./](session[./:]|session_projector|service_capability_query|service_node_selector|service_stale_registration_cleanup)" -- .onex_ratchets imperative-contract-allowlist.yaml; test $? -eq 1'
+        cwd: .
+    ac_bindings:
+      - label: AC2
+        criterion_hash: ee830ab0657cd8dfae82bb5ab4ae4ea2389d1798b0a18c3bf264b578e3bb8c25
+        proposed_by: lane=q-delsession-1730
+        accepted_by: q-rd7065-1955
+        accepted_at: '2026-12-27T21:12:11Z'
