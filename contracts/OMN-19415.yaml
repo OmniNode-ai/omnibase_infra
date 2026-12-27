@@ -20,7 +20,9 @@ context:
 requirements:
   - id: req-omn19415-main-runtime-limits
     statement: The covered pools take a stored limit and refuse without one.
-    acceptance: [AC6]
+    acceptance:
+      - id: AC6
+        statement: 'AC6: isolated: the db_handler, state_io, contract_dependency, baselines_compute, savings_correlation, dlq_plugin, context_audit_consumer, skill_lifecycle_consumer and infra_routing_decisions_consumer pools take their connection limit from the declared settings store key and refuse, naming the key, when none is stored -- falsifier: `uv run pytest tests/unit/infra/test_service_connection_limits_omn19415.py -q -n 0 --no-cov` in omnibase_infra fails at the merge base and passes on the change'
 evidence_requirements:
   - kind: tests
     description: The connection limit tests pass at the pushed head.
