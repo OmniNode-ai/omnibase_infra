@@ -16,6 +16,7 @@ from omnibase_infra.runtime.runtime_host_process import (
     prefetch_runtime_config,
 )
 from omnibase_infra.services.health_checker import ServiceHealth
+from tests.helpers.runtime_helpers import injected_host_parts
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 
@@ -45,6 +46,7 @@ async def test_prefetch_before_construction_preserves_native_runtime_health(
     health = ServiceHealth(container=container, port=0, version="test")
     await health.start()
     runtime = RuntimeHostProcess(
+        **injected_host_parts(),
         container=container,
         event_bus=EventBusInmemory(),
         handler_registry=RegistryProtocolBinding(),

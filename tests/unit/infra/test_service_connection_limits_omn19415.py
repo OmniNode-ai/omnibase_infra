@@ -18,7 +18,7 @@ from omnibase_infra.handlers.handler_db import HandlerDb
 from omnibase_infra.models import model_db_connection_limit as limits
 from omnibase_infra.models.model_db_connection_budget import (
     ModelDbConnectionBudget,
-    ModelDbServiceConnections,
+    ModelDbPoolLimit,
 )
 from omnibase_infra.models.model_db_connection_limit import ModelDbConnectionLimit
 from omnibase_infra.runtime.auto_wiring import handler_wiring
@@ -152,12 +152,10 @@ def _budget(server_limit: int) -> ModelDbConnectionBudget:
         server_max_connections=server_limit,
         reserved_connections=3,
         services=(
-            ModelDbServiceConnections(
+            ModelDbPoolLimit(
                 service="db_handler", max_connections=10, rollout_copies=2
             ),
-            ModelDbServiceConnections(
-                service="state_io", max_connections=5, rollout_copies=2
-            ),
+            ModelDbPoolLimit(service="state_io", max_connections=5, rollout_copies=2),
         ),
     )
 

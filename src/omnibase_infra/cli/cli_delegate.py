@@ -279,6 +279,10 @@ from omnibase_infra.handlers.store_delegate_run_control import (
 from omnibase_infra.handlers.store_delegate_run_control import (
     hard_timeout as _hard_timeout,
 )
+from omnibase_infra.handlers.store_delegate_stale_receipt import (
+    close_stale_receipts,
+    read_in_flight_receipt,
+)
 from omnibase_infra.models.delegation.delegate_flag_checks import (
     validate_backend_pin as _validate_backend_pin,
 )
@@ -1436,15 +1440,8 @@ def _settle_in_flight_receipt(
     replacing it, so it is rewritten as ``failed`` and says so; the writer's own
     error is on stderr and in the capture log, and is not guessed at here.
     """
-    receipt_path = state_root / "runs" / run_id / "receipt.json"
-    try:
-        current = json.loads(receipt_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return
-    if (
-        not isinstance(current, dict)
-        or current.get("terminal_class") != EnumDelegateIncompleteClass.IN_FLIGHT.value
-    ):
+    current = read_in_flight_receipt(state_root / "runs" / run_id / "receipt.json")
+    if not current:
         return
     _write_incomplete_run_files(
         run_id=run_id,
@@ -3858,6 +3855,7 @@ def run_delegate(
     """
     phase_stopwatch = DelegatePhaseStopwatch()
     phase_stopwatch.begin(EnumDelegatePhase.STARTUP)
+    close_stale_receipts(state_root)  # OMN-18925: runs a killed client left open
     # OMN-13930: ``DELEGATE_NODE_NAME`` is an omnimarket-provided node, so
     # this surface carries the same stale/absent co-install exposure as
     # ``onex skill`` and ``onex node`` -- it was simply the one of the three
@@ -4469,11 +4467,6 @@ def run_delegate(
                             queue_depth_observer=observe_queue,
                         ),
                     )
-            # OMN-17427: a run that returned normally but whose writer did not
-            # replace the in-flight receipt (a writer that raised, a renderer
-            # that stopped it) must not leave "pending" behind a finished
-            # process. Settled here, from the exit code this process is about
-            # to return.
             _settle_in_flight_receipt(
                 run_id=str(run_id),
                 correlation_id=str(correlation_id),

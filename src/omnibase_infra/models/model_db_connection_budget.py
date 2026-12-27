@@ -12,7 +12,7 @@ from omnibase_infra.enums import EnumInfraTransportType
 from omnibase_infra.errors import ModelInfraErrorContext, ProtocolConfigurationError
 
 
-class ModelDbServiceConnections(BaseModel):
+class ModelDbPoolLimit(BaseModel):
     """One service's stored limit and the copies a rollout runs at once."""
 
     model_config = ConfigDict(frozen=True, extra="forbid", from_attributes=True)
@@ -29,7 +29,7 @@ class ModelDbConnectionBudget(BaseModel):
 
     server_max_connections: int = Field(..., ge=1)
     reserved_connections: int = Field(..., ge=0)
-    services: tuple[ModelDbServiceConnections, ...] = Field(..., min_length=1)
+    services: tuple[ModelDbPoolLimit, ...] = Field(..., min_length=1)
 
     @property
     def total_connections(self) -> int:

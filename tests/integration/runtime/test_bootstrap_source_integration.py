@@ -45,6 +45,7 @@ from omnibase_infra.runtime.handler_registry import (
 )
 from omnibase_infra.runtime.runtime_host_process import RuntimeHostProcess
 from omnibase_infra.testing import is_ci_environment
+from tests.helpers.runtime_helpers import injected_host_parts
 
 # Evaluated at import time intentionally; CI env vars are set before pytest runs.
 # is_ci_environment() checks two environment variables:
@@ -163,6 +164,7 @@ class TestBootstrapSourceRuntimeIntegration:
         """
         event_bus = EventBusInmemory()
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             input_topic="test.input",
             config={
@@ -211,6 +213,7 @@ class TestBootstrapSourceRuntimeIntegration:
         with patch.object(RegistryProtocolBinding, "register", tracking_register):
             event_bus = EventBusInmemory()
             process = RuntimeHostProcess(
+                **injected_host_parts(),
                 event_bus=event_bus,
                 input_topic="test.input",
                 config={
@@ -301,6 +304,7 @@ class TestBootstrapSourceRuntimeIntegration:
             MockBootstrapSource.return_value = mock_source
 
             process = RuntimeHostProcess(
+                **injected_host_parts(),
                 event_bus=event_bus,
                 input_topic="test.input",
                 config={
@@ -340,6 +344,7 @@ class TestBootstrapSourceRuntimeIntegration:
         """
         event_bus = EventBusInmemory()
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             input_topic="test.input",
             config={
@@ -396,6 +401,7 @@ class TestBootstrapSourceErrorHandling:
         with patch("importlib.import_module", side_effect=failing_import):
             with caplog.at_level(logging.WARNING):
                 process = RuntimeHostProcess(
+                    **injected_host_parts(),
                     event_bus=event_bus,
                     input_topic="test.input",
                     config={
@@ -464,6 +470,7 @@ class TestBootstrapSourceErrorHandling:
             isolated_registry = RegistryProtocolBinding()
 
             process = RuntimeHostProcess(
+                **injected_host_parts(),
                 event_bus=event_bus,
                 input_topic="test.input",
                 config={
