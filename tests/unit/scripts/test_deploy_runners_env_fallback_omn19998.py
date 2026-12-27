@@ -29,8 +29,9 @@ pytestmark = pytest.mark.unit
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = REPO_ROOT / "scripts" / "deploy-runners.sh"
 POLICY = ModelRunnerLabHostTablePolicy()
-HOST = "omnidad"  # a host row that is its own pool: no slice unit, nothing else to stub
-RUNNER = "omnidad-ci-mq-runner-1"
+HOST = "h053"
+POOL = "hp053-ci-mq-runner"  # a merge-queue pool with no slice unit of its own
+RUNNER = f"{POOL}-1"
 GROUP = "private-queue-group"
 ORG = "https://example.invalid/an-org"
 FILE_TOKEN = "token-from-the-file-0123456789"
@@ -91,6 +92,7 @@ def _run(
             "bash",
             str(SCRIPT),
             f"--host={HOST}",
+            f"--pool={POOL}",
             "--limit=1",
             "--skip-build",
             *args,

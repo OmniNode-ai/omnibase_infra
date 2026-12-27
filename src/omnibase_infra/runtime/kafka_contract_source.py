@@ -76,6 +76,7 @@ import json
 import logging
 import threading
 from collections.abc import Mapping
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, cast, get_args, runtime_checkable
 from uuid import UUID, uuid4
@@ -90,6 +91,14 @@ from omnibase_core.models.events import (
     ModelContractRegisteredEvent,
 )
 from omnibase_infra.enums import EnumHandlerErrorType, EnumHandlerSourceType
+from omnibase_infra.handlers.contract_result_appliers import StartupWiringInputs
+from omnibase_infra.handlers.contract_sent_wiring import (
+    activate_sent_contract,
+    build_handler_routing,
+    build_materialization_contract,
+    is_node_contract,
+    node_contract_descriptor,
+)
 from omnibase_infra.models.errors import ModelHandlerValidationError
 from omnibase_infra.models.handlers import (
     LiteralHandlerKind,
@@ -121,12 +130,6 @@ if TYPE_CHECKING:
         ModelDeploymentTopology,
     )
     from omnibase_infra.runtime.auto_wiring.models import ModelDiscoveredContract
-    from omnibase_infra.runtime.auto_wiring.models.model_event_bus_wiring import (
-        ModelEventBusWiring,
-    )
-    from omnibase_infra.runtime.auto_wiring.models.model_handler_routing import (
-        ModelHandlerRouting,
-    )
 from omnibase_infra.runtime.protocol_contract_source import ProtocolContractSource
 from omnibase_infra.utils import sanitize_error_message
 
@@ -268,6 +271,16 @@ class ContractYamlParser:  # ai-slop-ok: pre-existing
         if not contract_data:
             raise ValueError("Contract YAML is empty or invalid")
 
+        # A node contract.yaml, the shape start-up boots, is read by the parser
+        # start-up uses (OMN-28534).
+        if is_node_contract(contract_data):
+            return node_contract_descriptor(
+                node_name,
+                contract_data,
+                contract_yaml,
+                _resolve_handler_class_from_routing(contract_data),
+            )
+
         # Validate the canonical handler contract without discarding typed node
         # extensions retained in ``contract_config``. Core deliberately forbids
         # unknown root fields, including the retired top-level ``handler`` shape.
@@ -302,7 +315,8 @@ class ContractYamlParser:  # ai-slop-ok: pre-existing
             validation_data = {
                 key: value
                 for key, value in contract_data.items()
-                if key not in {"db_io", "event_bus", "handler_routing"}
+                if key
+                not in {"db_io", "event_bus", "handler_routing", "terminal_event"}
             }
 
         # Validate against ModelHandlerContract
@@ -803,6 +817,7 @@ class KafkaContractSource(MixinTypedContractEvents, ProtocolContractSource):
         "_materialization_lock",
         "_materialized_contracts",
         "_parser",
+        "_pending_contracts",
     )
 
     def __init__(
@@ -830,6 +845,7 @@ class KafkaContractSource(MixinTypedContractEvents, ProtocolContractSource):
         # handler namespace allowlist check before dynamic imports as defense
         # in depth.
         self._materialized_contracts: set[tuple[str, str]] = set()
+        self._pending_contracts: set[tuple[str, str]] = set()
         self._materialization_lock = threading.Lock()
 
         logger.info(
@@ -1138,46 +1154,6 @@ class KafkaContractSource(MixinTypedContractEvents, ProtocolContractSource):
     def _fingerprint_handler_path(handler_path: str) -> str:
         return "sha256:" + hashlib.sha256(handler_path.encode("utf-8")).hexdigest()
 
-    def _reserve_materialization_key(
-        self, node_name: str, canon_hash: str
-    ) -> ModelDynamicMaterializationResult | tuple[str, str]:
-        with self._materialization_lock:
-            key = (node_name, canon_hash)
-            if key in self._materialized_contracts:
-                return ModelDynamicMaterializationResult(
-                    contract_name=node_name,
-                    contract_hash=canon_hash,
-                    status=EnumMaterializationStatus.ALREADY_MATERIALIZED,
-                )
-
-            existing_hashes = [
-                existing_hash
-                for existing_node, existing_hash in self._materialized_contracts
-                if existing_node == node_name
-            ]
-            if existing_hashes:
-                logger.warning(
-                    "Version conflict: node already materialized with different contract_hash",
-                    extra={
-                        "node_name": node_name,
-                        "existing_hash": existing_hashes[0],
-                        "incoming_hash": canon_hash,
-                    },
-                )
-                return ModelDynamicMaterializationResult(
-                    contract_name=node_name,
-                    contract_hash=canon_hash,
-                    status=EnumMaterializationStatus.REJECTED,
-                    reason=EnumMaterializationRejection.VERSION_CONFLICT,
-                )
-
-            self._materialized_contracts.add(key)
-            return key
-
-    def _release_materialization_key(self, key: tuple[str, str]) -> None:
-        with self._materialization_lock:
-            self._materialized_contracts.discard(key)
-
     @staticmethod
     def _handler_namespace_prefixes(environment: str | None) -> tuple[str, ...]:
         if environment == "test":
@@ -1214,60 +1190,7 @@ class KafkaContractSource(MixinTypedContractEvents, ProtocolContractSource):
 
         return None
 
-    @staticmethod
-    def _build_event_bus_wiring(
-        config: Mapping[str, object],
-    ) -> ModelEventBusWiring | None:
-        from omnibase_infra.runtime.auto_wiring.models.model_event_bus_wiring import (
-            ModelEventBusWiring,
-        )
-
-        eb_raw = config.get("event_bus")
-        if isinstance(eb_raw, dict):
-            return ModelEventBusWiring.model_validate(eb_raw)
-
-        consumed_raw = config.get("yaml_consumed_events")
-        published_raw = config.get("yaml_published_events")
-        subscribe_topics = (
-            tuple(
-                str(item.get("event_type"))
-                for item in consumed_raw
-                if isinstance(item, dict) and item.get("event_type")
-            )
-            if isinstance(consumed_raw, list)
-            else ()
-        )
-        publish_topics = (
-            tuple(
-                str(item.get("event_type") or item.get("topic"))
-                for item in published_raw
-                if isinstance(item, dict)
-                and (item.get("event_type") or item.get("topic"))
-            )
-            if isinstance(published_raw, list)
-            else ()
-        )
-        if not subscribe_topics and not publish_topics:
-            return None
-        return ModelEventBusWiring(
-            subscribe_topics=subscribe_topics,
-            publish_topics=publish_topics,
-            consumer_purpose=None,
-            plugin_managed=False,
-        )
-
-    @staticmethod
-    def _build_handler_routing(
-        config: Mapping[str, object],
-    ) -> ModelHandlerRouting | None:
-        from omnibase_infra.runtime.auto_wiring.discovery import (
-            _parse_handler_routing,
-        )
-
-        hr_raw = config.get("handler_routing")
-        if not isinstance(hr_raw, dict):
-            return None
-        return _parse_handler_routing(hr_raw)
+    _build_handler_routing = staticmethod(build_handler_routing)
 
     def _build_materialization_contract(
         self,
@@ -1275,49 +1198,8 @@ class KafkaContractSource(MixinTypedContractEvents, ProtocolContractSource):
         descriptor: ModelHandlerDescriptor,
         environment: str | None,
     ) -> ModelDiscoveredContract:
-        from omnibase_core.models.contracts.subcontracts.model_db_ownership_subcontract import (
-            ModelDbOwnershipSubcontract,
-        )
-        from omnibase_infra.runtime.auto_wiring.models import ModelDiscoveredContract
-        from omnibase_infra.runtime.auto_wiring.models.model_contract_version import (
-            ModelContractVersion,
-        )
-
-        ver = descriptor.version
-        effective_env = environment or self._environment
-        config = descriptor.contract_config or {}
-        db_io_raw = config.get("db_io")
-        db_io = (
-            ModelDbOwnershipSubcontract.model_validate(db_io_raw)
-            if db_io_raw is not None
-            else None
-        )
-        event_bus = self._build_event_bus_wiring(config)
-        root_terminal_event = config.get("terminal_event")
-        terminal_event = (
-            root_terminal_event
-            if isinstance(root_terminal_event, str)
-            else event_bus.terminal_event
-            if event_bus is not None
-            else None
-        )
-        return ModelDiscoveredContract(
-            name=node_name,
-            node_type=descriptor.handler_kind,
-            description=descriptor.description or "",
-            contract_version=ModelContractVersion(
-                major=ver.major,
-                minor=ver.minor,
-                patch=ver.patch,
-            ),
-            node_version=str(descriptor.version),
-            contract_path=Path(f"/kafka/{effective_env}/{node_name}/contract.yaml"),
-            entry_point_name=f"kafka.{node_name}",
-            package_name="dynamic",
-            terminal_event=terminal_event,
-            event_bus=event_bus,
-            handler_routing=self._build_handler_routing(config),
-            db_io=db_io,
+        return build_materialization_contract(
+            node_name, descriptor, environment or self._environment
         )
 
     async def materialize_cached_contract(
@@ -1328,11 +1210,12 @@ class KafkaContractSource(MixinTypedContractEvents, ProtocolContractSource):
         environment: str | None = None,
         container: object | None = None,
         topology: ModelDeploymentTopology | None = None,
+        startup_inputs: StartupWiringInputs | None = None,
     ) -> ModelDynamicMaterializationResult:
         """Materialize a cached contract descriptor into the live dispatch engine.
 
         Takes a previously cached descriptor (from on_contract_registered) and
-        wires it into the dispatch engine using _wire_single_contract. This makes
+        wires it into the dispatch engine as start-up does. This makes
         the handler live without a container restart.
 
         Idempotent: same (node_name, contract_hash) pair wires exactly once per
@@ -1351,6 +1234,8 @@ class KafkaContractSource(MixinTypedContractEvents, ProtocolContractSource):
             container: Optional DI container for handler resolution.
             topology: Checked-in deployment topology. Required when the
                 dynamically registered contract declares ``db_io``.
+            startup_inputs: The appliers and constructor dependencies start-up
+                wired with.
 
         Returns:
             ModelDynamicMaterializationResult with enum status and topology data.
@@ -1399,80 +1284,24 @@ class KafkaContractSource(MixinTypedContractEvents, ProtocolContractSource):
             )
 
         canon_hash = self._canonical_contract_hash(descriptor)
-        reservation = self._reserve_materialization_key(node_name, canon_hash)
-        if isinstance(reservation, ModelDynamicMaterializationResult):
-            return reservation
-        key = reservation
-
         from omnibase_infra.runtime.auto_wiring.handler_wiring import (
             _wire_single_contract,
         )
-        from omnibase_infra.runtime.auto_wiring.report import EnumWiringOutcome
 
-        try:
-            from omnibase_spi.protocols.runtime import ProtocolDispatchEngine
-
-            result = await _wire_single_contract(
-                contract=contract,
-                dispatch_engine=cast("ProtocolDispatchEngine", dispatch_engine),
-                event_bus=event_bus,
-                environment=effective_env,
-                container=container,
-                topology=topology,
-                dynamic_materialization_authorized=True,
-            )
-
-            if result.outcome == EnumWiringOutcome.WIRED:
-                # Key was already reserved before wiring; no second add needed.
-                logger.info(
-                    "Contract materialized into live dispatch engine",
-                    extra={
-                        "node_name": node_name,
-                        "handler_id": descriptor.handler_id,
-                        "dispatchers": result.dispatchers_registered,
-                        "topics": result.topics_subscribed,
-                    },
-                )
-                return ModelDynamicMaterializationResult(
-                    contract_name=node_name,
-                    contract_hash=canon_hash,
-                    subscribed_topics=result.topics_subscribed,
-                    registered_handlers=result.dispatchers_registered,
-                    materialization_correlation_id=uuid4(),
-                    status=EnumMaterializationStatus.MATERIALIZED,
-                )
-
-            # Wiring skipped — release the reservation so a future retry can attempt.
-            self._release_materialization_key(key)
-            logger.warning(
-                "Contract materialization skipped",
-                extra={
-                    "node_name": node_name,
-                    "outcome": result.outcome.value,
-                    "reason": result.reason,
-                },
-            )
-            return ModelDynamicMaterializationResult(
-                contract_name=node_name,
-                contract_hash=canon_hash,
-                status=EnumMaterializationStatus.REJECTED,
-            )
-
-        except Exception as exc:  # noqa: BLE001 — wiring boundary; log and return REJECTED
-            # Release the reservation so a future retry can attempt.
-            self._release_materialization_key(key)
-            logger.warning(
-                "Contract materialization failed",
-                extra={
-                    "node_name": node_name,
-                    "error": sanitize_error_message(exc),
-                    "error_type": type(exc).__name__,
-                },
-            )
-            return ModelDynamicMaterializationResult(
-                contract_name=node_name,
-                status=EnumMaterializationStatus.REJECTED,
-            )
+        return await activate_sent_contract(
+            contract=contract,
+            canon_hash=canon_hash,
+            lock=self._materialization_lock,
+            reserved=self._materialized_contracts,
+            pending=self._pending_contracts,
+            dispatch_engine=dispatch_engine,
+            event_bus=event_bus,
+            environment=effective_env,
+            container=container,
+            topology=topology,
+            startup_inputs=startup_inputs,
+            wire_contract=_wire_single_contract,
+        )
 
     def clear_cache(self) -> int:
         """Clear all cached descriptors.
