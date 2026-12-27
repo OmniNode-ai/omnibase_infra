@@ -41,7 +41,8 @@ async def test_pool_opened_by_service_name_takes_the_stored_limit() -> None:
         startups.append(await reader.readexactly(size - 4))
         writer.write(_GREETING)
         await writer.drain()
-        await reader.read()
+        # The client waits for this side to close once it says Terminate.
+        await reader.read(1)
         writer.close()
 
     async with await asyncio.start_server(serve, "127.0.0.1", 0) as server:
@@ -55,7 +56,7 @@ async def test_pool_opened_by_service_name_takes_the_stored_limit() -> None:
             assert pool.get_min_size() == 1
             assert pool.get_size() == 1
         finally:
-            await pool.close()
+            await asyncio.wait_for(pool.close(), timeout=10)
 
     assert len(startups) == 1
     assert b"database\x00d\x00" in startups[0]
