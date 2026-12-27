@@ -42,8 +42,16 @@ REFUSAL = (
 
 
 def _execution(body: bytes) -> AdapterONEXToolExecution:
+    # The JSON body is answered as a real 402 is: with its content type and a
+    # payment-required header, so neither can switch the body into the result.
+    headers = (
+        {"content-type": "application/json", "payment-required": "x402-offer"}
+        if body.startswith(b"{")
+        else {}
+    )
+
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(402, content=body)
+        return httpx.Response(402, content=body, headers=headers)
 
     return AdapterONEXToolExecution(
         container=MagicMock(),
