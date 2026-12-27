@@ -4,8 +4,8 @@ schema_version: 1.0.0
 ticket_id: OMN-28279
 title: "The forward-migration runner carries the code job count table"
 summary: >-
-  omnibase_infra vendors migrations 0003 and 0004 of omnimarket's node_projection_delegation_capability_map byte for byte from omnimarket#9331, and lists delegation_capability_code_jobs for tenant_projection_writer in the topology. This change does not count any job: AC3 is delivered by omnimarket#9331. No lane database was changed.
-delivers: [AC3]
+  omnibase_infra vendors migrations 0003 and 0004 of omnimarket's node_projection_delegation_capability_map byte for byte from omnimarket#9331, and lists delegation_capability_code_jobs for tenant_projection_writer in the topology. This change counts no job; of the ticket's criteria it delivers AC6 only. No lane database was changed.
+delivers: [AC6]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -13,8 +13,8 @@ requirements:
   - id: req-omn28279-code-job-counts-table
     statement: The table the code job count is written to is vendored, fenced and granted.
     acceptance:
-      - id: AC3
-        statement: "AC3: passed, failed and cut off code jobs are counted per served model and size band in the existing capability map, and the same event read twice changes no count -- falsifier: uv run pytest tests/nodes/node_projection_delegation_capability_map -k code_job_size_band -v in omnimarket, failing at the merge base"
+      - id: AC6
+        statement: "AC6: isolated: omnibase_infra carries, byte for byte, the delegation_capability_code_jobs migrations 0003 and 0004 that omnimarket#9331 adds, with their ledger rows, classes and FORCE RLS fence, and lists the table for tenant_projection_writer -- falsifier: uv run pytest tests/ci/test_omn28279_code_jobs_vendor.py -q in omnibase_infra, failing at the merge base"
 evidence_requirements:
   - kind: tests
     description: The vendor test passes at the pushed head.
@@ -26,12 +26,10 @@ emergency_bypass:
 dod_evidence:
   - id: dod-omn28279-code-jobs-vendored
     description: >-
-      Both files are the omnimarket source by git blob id, have one ledger row each and the class forward-only, only the FORCE step is fenced, and every topology instance lists the table for the writer. The cases fail at the merge base. It proves the table and grant, not the counting of AC3, which omnimarket#9331 delivers.
+      Both files are the omnimarket source by git blob id, have one ledger row each and the class forward-only, only the FORCE step is fenced, and every topology instance lists the table for the writer. The cases fail at the merge base. It proves the table and the grant, not the counting of AC3.
     source: manual
     execution_scope: hosted_and_local
-    delivered_by:
-      - label: AC3
-        change: OmniNode-ai/omnimarket#9331
+    binds_ac: [AC6]
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_omn28279_code_jobs_vendor.py -q -n 0 --no-cov
