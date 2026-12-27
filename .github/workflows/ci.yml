@@ -5860,6 +5860,24 @@ jobs:
             tests/integration/migrations/test_omninode_internal_live_acl_gate_omn17886.py \
             -v --tb=short -p no:randomly
 
+      # OMN-28369: the required_contexts sequence-owner proof below judges the
+      # migrated sequence against the ownership manifest at the committed pin,
+      # and refuses a checkout at any other revision.
+      - name: Resolve the omnimarket contract pin (OMN-28369)
+        id: resolve-omnimarket-pin
+        shell: bash
+        run: python3 scripts/resolve_omnimarket_contract_pin.py
+
+      - name: Checkout omnimarket ownership at the committed pin (OMN-28369)
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          repository: OmniNode-ai/omnimarket
+          ref: ${{ steps.resolve-omnimarket-pin.outputs.sha }}
+          path: .proof-dependencies/omnimarket-pin
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+
       # OMN-19550: the EphemeralPostgres live-apply proofs. Each test needs its
       # own throwaway cluster (it creates and drops cluster-wide roles), which
       # the sharded splits cannot provide, so the splits deselect the
@@ -5881,6 +5899,7 @@ jobs:
             tests/integration/migrations/test_contract_persistence_handlers_sql_live.py \
             tests/integration/migrations/test_contract_registry_chain_upserts_omn21031.py \
             tests/integration/migrations/test_c28_live_groups_reader_omn28024.py \
+            tests/integration/migrations/test_required_contexts_sequence_owner_omn28369.py \
             -m ephemeral_pg \
             -v -rs --tb=short -p no:randomly
 
