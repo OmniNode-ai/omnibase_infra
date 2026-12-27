@@ -127,10 +127,10 @@ def test_job_directories_are_nvme_binds_not_tmpfs(
         home = "${RUNNER_USER_HOME:-/home/runner}"
         assert f"{home}/actions-runner/_work" in targets
         assert str(PurePosixPath(home, "tmp")) in targets
-        # OMN-27865: two directories per runner (work, tmp), never shared between two; seven caches, one copy per pool
+        # OMN-27865: two directories per runner (work, tmp), never shared between two; seven caches and the terraform plugin cache (OMN-24054), one copy per pool
         assert len([v for v in bound if v.startswith(own)]) == 2
-        assert len([v for v in bound if v.startswith(shared)]) == 7
-        assert len(bound) == 9
+        assert len([v for v in bound if v.startswith(shared)]) == 8
+        assert len(bound) == 10
 
 
 def test_the_pool_slice_is_the_hosts_aggregate_and_holds_the_measured_peak() -> None:
