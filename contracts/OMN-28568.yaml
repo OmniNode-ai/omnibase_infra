@@ -1,0 +1,42 @@
+schema_version: "1.0.0"
+ticket_id: OMN-28568
+title: Two retired merge-queue runner pools leave the runner fleet declaration
+summary: The fleet rows, compose files and memory-need rows of the omnidad and omni-minipc1 merge-queue pools are removed; the pools on h051, h053 and h202 stay.
+is_seam_ticket: true
+interface_change: false
+interfaces_touched: []
+delivers:
+  - AC1
+requirements:
+  - id: req-omn28568-fleet-rows
+    statement: The runner fleet declaration holds no row for the two retired pools.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: the runner fleet declaration holds no row for the two retired pools, and the hosts that declare a job directory root are the ones left -- falsifier: uv run pytest tests/unit/observability/runner_health/test_runner_fleet_config.py tests/unit/observability/runner_health/test_runner_fleet_hosts.py fails at the merge base'
+evidence_requirements:
+  - kind: tests
+    description: The declared fleet hosts and job directory roots are read from the fleet config.
+    command: uv run --frozen pytest tests/unit/observability/runner_health/test_runner_fleet_config.py tests/unit/observability/runner_health/test_runner_fleet_hosts.py -q -n 0 --no-cov -p no:cacheprovider
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn28568-fleet-rows
+    description: The fleet config declares neither retired pool.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/observability/runner_health/test_runner_fleet_config.py tests/unit/observability/runner_health/test_runner_fleet_hosts.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: "."
+    binds_ac:
+      - AC1
+  - id: dod-omn28568-integration-proof-retired-runners
+    description: The live runner list names no runner of either retired pool and still names the h053 merge-queue pool.
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: >-
+          onex scm runner-list OmniNode-ai/omnibase_infra --lane "${ONEX_LANE:?}" | python3 -c 'import sys; t = sys.stdin.read(); assert "hp053-ci-mq-runner" in t; assert "omnidad-ci-mq-runner" not in t and "omni-minipc1-ci-mq-runner" not in t'
+        cwd: "."
