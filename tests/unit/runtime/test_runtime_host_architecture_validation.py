@@ -69,7 +69,11 @@ from omnibase_infra.nodes.node_architecture_validator import (
 
 # Import RuntimeHostProcess (should always be available)
 from omnibase_infra.runtime.runtime_host_process import RuntimeHostProcess
-from tests.helpers.runtime_helpers import make_runtime_config, seed_mock_handlers
+from tests.helpers.runtime_helpers import (
+    injected_host_parts,
+    make_runtime_config,
+    seed_mock_handlers,
+)
 
 # =============================================================================
 # Quick Reference: Handler Semantics (see module docstring for full details)
@@ -149,7 +153,9 @@ class TestNoRulesConfigured:
     @pytest.mark.asyncio
     async def test_validation_skipped_when_no_rules(self) -> None:
         """Validation is skipped when no rules are configured."""
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
 
         # Mock the rest of start() to prevent actual startup
         with (
@@ -173,7 +179,7 @@ class TestNoRulesConfigured:
     async def test_validation_skipped_with_empty_rules_tuple(self) -> None:
         """Validation is skipped when empty rules tuple is provided."""
         process = RuntimeHostProcess(
-            architecture_rules=(), config=make_runtime_config()
+            **injected_host_parts(), architecture_rules=(), config=make_runtime_config()
         )
 
         with (
@@ -228,6 +234,7 @@ class TestErrorSeverityBlocksStartup:
         mock_container = MagicMock()
 
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             container=mock_container,
             architecture_rules=(failing_rule,),
             config=make_runtime_config(),
@@ -283,6 +290,7 @@ class TestErrorSeverityBlocksStartup:
 
         mock_container = MagicMock()
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             container=mock_container,
             architecture_rules=(rule1, rule2),
             config=make_runtime_config(),
@@ -319,6 +327,7 @@ class TestErrorSeverityBlocksStartup:
         )
 
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             architecture_rules=(failing_rule,),
             config=make_runtime_config(),
         )
@@ -362,6 +371,7 @@ class TestWarningSeverityDoesntBlock:
 
         mock_container = MagicMock()
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             container=mock_container,
             architecture_rules=(warning_rule,),
             config=make_runtime_config(),
@@ -408,6 +418,7 @@ class TestWarningSeverityDoesntBlock:
 
         mock_container = MagicMock()
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             container=mock_container,
             architecture_rules=(warning_rule,),
             config=make_runtime_config(),
@@ -463,6 +474,7 @@ class TestValidationOrder:
         )
 
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             architecture_rules=(failing_rule,),
             config=make_runtime_config(),
         )
@@ -535,6 +547,7 @@ class TestContainerHandling:
         )
 
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             container=mock_container,
             architecture_rules=(passing_rule,),
             config=make_runtime_config(),
@@ -597,6 +610,7 @@ class TestContainerHandling:
 
         # No container provided
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             architecture_rules=(passing_rule,),
             config=make_runtime_config(),
         )
@@ -664,6 +678,7 @@ class TestPassingValidation:
 
         mock_container = MagicMock()
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             container=mock_container,
             architecture_rules=(passing_rule,),
             config=make_runtime_config(),
@@ -700,6 +715,7 @@ class TestPassingValidation:
 
         mock_container = MagicMock()
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             container=mock_container,
             architecture_rules=(passing_rule,),
             config=make_runtime_config(),

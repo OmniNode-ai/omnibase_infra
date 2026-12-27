@@ -24,7 +24,11 @@ from omnibase_infra.runtime.models.model_local_runtime_ingress_response import (
 )
 from omnibase_infra.runtime.runtime_host_process import RuntimeHostProcess
 from omnibase_infra.services.health_checker import ServiceHealth
-from tests.helpers.runtime_helpers import make_runtime_config, seed_mock_handlers
+from tests.helpers.runtime_helpers import (
+    injected_host_parts,
+    make_runtime_config,
+    seed_mock_handlers,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -90,7 +94,9 @@ class TestServiceHealthSkillEndpointIntegration:
     async def test_skill_endpoint_dispatches_and_returns_ok(self) -> None:
         """POST /skill with a valid request reaches dispatch and returns ok=True."""
         event_bus = EventBusInmemory()
-        runtime = RuntimeHostProcess(event_bus=event_bus, config=_SKILL_TEST_CONFIG)
+        runtime = RuntimeHostProcess(
+            **injected_host_parts(), event_bus=event_bus, config=_SKILL_TEST_CONFIG
+        )
         ingress_ok = _ok_ingress_response("test_command")
 
         async def noop_populate() -> None:
@@ -130,7 +136,9 @@ class TestServiceHealthSkillEndpointIntegration:
     async def test_skill_endpoint_returns_400_on_invalid_json(self) -> None:
         """POST /skill with malformed JSON returns 400 with validation_error."""
         event_bus = EventBusInmemory()
-        runtime = RuntimeHostProcess(event_bus=event_bus, config=_SKILL_TEST_CONFIG)
+        runtime = RuntimeHostProcess(
+            **injected_host_parts(), event_bus=event_bus, config=_SKILL_TEST_CONFIG
+        )
 
         async def noop_populate() -> None:
             pass
@@ -162,7 +170,9 @@ class TestServiceHealthSkillEndpointIntegration:
     async def test_skill_endpoint_propagates_correlation_id_from_header(self) -> None:
         """X-Correlation-ID header is propagated into the ingress request."""
         event_bus = EventBusInmemory()
-        runtime = RuntimeHostProcess(event_bus=event_bus, config=_SKILL_TEST_CONFIG)
+        runtime = RuntimeHostProcess(
+            **injected_host_parts(), event_bus=event_bus, config=_SKILL_TEST_CONFIG
+        )
         corr_id = uuid4()
         ingress_ok = _ok_ingress_response("session_orchestrator")
 

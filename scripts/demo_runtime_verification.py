@@ -39,13 +39,7 @@ import yaml
 
 
 def _find_project_root() -> Path:
-    """Walk up from this file to find the project root (contains pyproject.toml).
-
-    Note: The canonical shared implementation lives in
-    ``tests.helpers.path_utils.find_project_root``.  This script is a
-    standalone entry point that cannot import from the tests package, so the
-    logic is duplicated here.
-    """
+    """Walk up from this file to find the project root (contains pyproject.toml)."""
     current = Path(__file__).resolve().parent
     while current != current.parent:
         if (current / "pyproject.toml").exists():
@@ -170,11 +164,9 @@ async def verify_runtime_startup(results: VerificationResult) -> None:
 
     Starts a runtime with in-memory event bus, measures startup time, and
     verifies health status. Records pass/fail based on SLA compliance.
-
-    Args:
-        results: VerificationResult to record step outcome and timing.
     """
     from omnibase_infra.event_bus.event_bus_inmemory import EventBusInmemory
+    from omnibase_infra.handlers import handler_runtime_introspection_startup as hris
     from omnibase_infra.runtime.runtime_host_process import RuntimeHostProcess
 
     print("\n--- Step 1: Runtime Startup Timing ---")
@@ -186,7 +178,11 @@ async def verify_runtime_startup(results: VerificationResult) -> None:
         "env": "demo",
         "version": "v1",
     }
-    runtime = RuntimeHostProcess(event_bus=event_bus, config=config)
+    runtime = RuntimeHostProcess(
+        event_bus=event_bus,
+        config=config,
+        introspection_startup=hris.HandlerRuntimeIntrospectionStartup(),
+    )
 
     async def noop_populate() -> None:  # stub-ok: intentional no-op mock
         pass

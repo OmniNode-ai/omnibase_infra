@@ -36,7 +36,9 @@ _BUSY = 42
 _UNREADABLE = 43
 # Only a CI pool is retired here. A deploy, verify or customer-plane pool shares hosts and name stems with CI pools
 # and serves other work; retiring one needs its own declared verb.
-_RETIRABLE_CLASSES = frozenset({"action", "action-multiarch", "merge-queue"})
+_RETIRABLE_CLASSES = frozenset(
+    {"action", "action-multiarch", "lab-kube", "merge-queue"}
+)
 _DOCKER_ENV = (
     'export PATH="/usr/local/bin:/opt/homebrew/bin:$PATH"; '
     'if test -f "$HOME/.omnibase/runners/docker-cli/config.json"; then '

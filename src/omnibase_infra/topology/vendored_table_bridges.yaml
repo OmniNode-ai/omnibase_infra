@@ -80,3 +80,12 @@
   prefix: ""
   opts: {access: write, role: criterion_reading}
   tables: [criterion_readings]
+# OMN-28369: infra vendors required_contexts (node_projection_required_contexts 0001)
+# ahead of the omnimarket db_io block (omnimarket#9192); 0002 grants omninode_runtime
+# SELECT, INSERT, UPDATE and no DELETE. Retired when the omnimarket pin declares the table.
+- ticket: OMN-28369 # omnimarket#9192
+  node: node_projection_required_contexts
+  create: 0001_required_contexts.sql
+  prefix: ""
+  opts: {access: read_write, role: required_contexts}
+  tables: [required_contexts]
