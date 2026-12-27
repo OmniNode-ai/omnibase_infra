@@ -114,6 +114,7 @@ x-runner-base: &runner-base
     RUNNER_TOKEN: ${RUNNER_TOKEN}
     RUNNER_GROUP: ${MQ_RUNNER_GROUP:?MQ_RUNNER_GROUP must be set (settings store /shared/env, or the installer's environment) to a runner group that admits no public repository}
     ACTIONS_RUNNER_HOOK_JOB_STARTED: /opt/onex-runner-hooks/runner-job-started.sh
+    RUNNER_DIAG_LOG_MAX_AGE_DAYS: "3"
     # OMN-28212: the host's git mirror, reached through the host gateway alias.
     OMNI_GIT_MIRROR_HOST: host.docker.internal
     UV_CONCURRENT_DOWNLOADS: "1"
@@ -131,6 +132,8 @@ x-runner-base: &runner-base
   volumes:
     - /var/run/docker.sock:/var/run/docker.sock
     - ./runners:/opt/onex-runner-hooks:ro
+    # OMN-24054: the pool's one terraform plugin cache; runner-job-started.sh links CI's TF_PLUGIN_CACHE_DIR to it.
+    - /scratch/runners/merge-queue/shared-cache/terraform-plugins:/opt/onex-terraform-plugin-cache
     - *runner-disk-admission-pause
     - *runner-lab-credentials
     - *lab-host-table
@@ -163,6 +166,8 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; runner-job-started.sh links CI's TF_PLUGIN_CACHE_DIR to it.
+      - /scratch/runners/merge-queue/shared-cache/terraform-plugins:/opt/onex-terraform-plugin-cache
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
@@ -188,6 +193,8 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; runner-job-started.sh links CI's TF_PLUGIN_CACHE_DIR to it.
+      - /scratch/runners/merge-queue/shared-cache/terraform-plugins:/opt/onex-terraform-plugin-cache
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
@@ -213,6 +220,8 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; runner-job-started.sh links CI's TF_PLUGIN_CACHE_DIR to it.
+      - /scratch/runners/merge-queue/shared-cache/terraform-plugins:/opt/onex-terraform-plugin-cache
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
@@ -238,6 +247,8 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; runner-job-started.sh links CI's TF_PLUGIN_CACHE_DIR to it.
+      - /scratch/runners/merge-queue/shared-cache/terraform-plugins:/opt/onex-terraform-plugin-cache
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
@@ -271,6 +282,16 @@ configs:
       home="$${RUNNER_HOME:-}"
       [ -n "$${home}" ] || home="$${HOME:-}/actions-runner"
       home="$$(realpath -m -- "$${home}")"
+      # OMN-24054: runner log files older than the declared limit go. A log still being written has a new modification time.
+      days="$${RUNNER_DIAG_LOG_MAX_AGE_DAYS:-}"
+      case "$${days}" in
+        ''|*[!0-9]*) ;;
+        *)
+          if [ -d "$${home}/_diag" ] && ! find "$${home}/_diag" -type f -name '*.log' -mmin "+$$((days * 1440))" -delete 2>/dev/null; then
+            echo "[runner-job-completed] could not remove every old log under $${home}/_diag" >&2
+          fi
+          ;;
+      esac
       work="$$(realpath -m -- "$${home}/$${RUNNER_WORK_DIR:-_work}")"
       case "$${work}" in "$${home}"/?*) ;; *) echo "[runner-job-completed] refusing $${work}: not under the runner home" >&2; exit 0 ;; esac
       [ -d "$${work}" ] || exit 0

@@ -1396,8 +1396,21 @@ disk_admission_gate || exit 1
 # can change whether the cache is wired, and a defect here can never fail a job.
 wire_pypi_cache || true
 
+# OMN-24054: CI sets TF_PLUGIN_CACHE_DIR to `<tool cache>/terraform-plugin-cache`. That path becomes a link to the pool's one shared
+# cache mount, and a per-runner copy left there goes.
+wire_shared_terraform_cache() {
+    local shared="${RUNNER_TERRAFORM_PLUGIN_CACHE_DIR:-/opt/onex-terraform-plugin-cache}"
+    local tools="${RUNNER_TOOL_CACHE:-${AGENT_TOOLSDIRECTORY:-${WORK_ROOT}/_tool}}"
+    local link="${tools}/terraform-plugin-cache"
+    [[ -d "${shared}" && -w "${shared}" ]] || return 0
+    [[ -L "${link}" && "$(readlink -- "${link}")" == "${shared}" ]] && return 0
+    mkdir -p -- "${tools}" && rm -rf -- "${link}" && ln -s -- "${shared}" "${link}" ||
+        echo "[runner-terraform-cache] could not link ${link} to ${shared}" >&2
+}
+
 reset_job_workspace || { [[ $? -ne 3 ]] || exit 0; exit 1; }
 mkdir -p -- "${canonical_workspace}"
+wire_shared_terraform_cache || true
 seed_workspace_from_mirror "${canonical_workspace}"
 wire_uv_git_mirror_rewrite "${canonical_workspace}" || true
 wire_sibling_checkout_mirror_rewrite "${canonical_workspace}" || true

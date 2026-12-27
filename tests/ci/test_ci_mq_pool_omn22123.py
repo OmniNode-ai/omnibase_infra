@@ -123,6 +123,8 @@ IN_MEMORY_TARGETS = {
 # The only mounts, besides the tmpfs ones, a memory-host runner may have: the socket, its own hooks, the pause directory, the credentials, the
 # host table and the timezone database. None is a job directory or a cache.
 ALLOWED_BIND_TARGETS = {
+    # OMN-24054: the pool's shared terraform plugin cache, on the NVMe. Not a job directory, and not on the data disk.
+    "/opt/onex-terraform-plugin-cache",
     "/var/run/docker.sock",
     "/opt/onex-runner-hooks",
     f"{RUNNER_HOME}/.onex-disk-admission-pause",

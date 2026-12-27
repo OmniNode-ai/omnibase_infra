@@ -3,8 +3,8 @@
 """OMN-27865: a job's work folder is removed when the job ends.
 
 runner-job-started.sh has always reset the workspace BEFORE a job. Nothing removed it AFTER, so every runner kept its last job's
-checkouts (and every sibling checkout) on disk: 5 to 26 GiB of `_work` per runner on h053 and h051, read 2026-12-18. The two general
-pools now declare a ``runner-job-completed`` Compose config (its content is the hook, so no new script file exists) and point
+checkouts (and every sibling checkout) on disk: 5 to 26 GiB of `_work` per runner on h053 and h051, read 2026-12-18. Every runner
+pool declares a ``runner-job-completed`` Compose config (its content is the hook, so no new script file exists) and point
 ACTIONS_RUNNER_HOOK_JOB_COMPLETED at it. These tests take the hook text out of each pool's compose file, undo Compose's ``$$``
 escape and run it against a scratch runner home.
 
@@ -14,18 +14,70 @@ A job that finished is never failed by its own tidy-up, so every case below ends
 from __future__ import annotations
 
 import os
+import re
 import stat
 import subprocess
+import time
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 import yaml
 
+from omnibase_infra.models.model_runner_tmp_policy import ModelRunnerTmpPolicy
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
-COMPOSES = (
-    "docker-compose.runners-hp053-ci-runner.yml",
-    "docker-compose.runners-hp051-omnibase-ci-runner.yml",
+# OMN-24054: every runner pool of every runner host. A new pool file is picked up by the glob and fails until it is declared.
+COMPOSES = tuple(
+    sorted(p.name for p in (REPO_ROOT / "docker").glob("docker-compose.runners*.yml"))
 )
+TF_TARGET = "/opt/onex-terraform-plugin-cache"
+HOOK_TARGET = "/usr/local/bin/runner-job-completed.sh"
+TF_VOLUME = "onex-terraform-plugin-cache"
+# The shared directory each pool declares, off its host's system disk (the OMN-27865 `shared-cache/` layout). A host that declares no
+# second disk (`TF_VOLUME`) has one named volume, out of every container layer; where Docker keeps it is that host's data root.
+def _shared(disk: str, pool: str) -> str:
+    return f"{disk}/runners/{pool}/shared-cache/terraform-plugins"
+
+
+_H051 = "/mnt/h051-nvme"
+_H053 = "/mnt/h053-nvme"
+_H202 = "/scratch"
+TF_SOURCES = {
+    f"docker-compose.runners-{stem}.yml": source
+    for stem, source in {
+        "hp051-ci-mq-runner": _shared(_H051, "hp051-ci-mq-runner"),
+        "hp051-ci-runner": _shared(_H051, "hp051-ci-runner"),
+        "hp051-omnibase-ci-runner": _shared(_H051, "hp051-omnibase-ci-runner"),
+        "hp051-omnibase-ci-runner-ephemeral": _shared(_H051, "hp051-omnibase-ci-runner"),
+        "hp053-ci-runner": _shared(_H053, "hp053-ci-runner"),
+        "hp053-ci-mq-runner": _shared(_H053, "hp053-ci-mq-runner"),
+        "h202-ci-mq-runner": _shared(_H202, "merge-queue"),
+        "omnipc2-ci-runner": _shared(_H202, "general"),
+        "omnipc2-customer-plane-runner": _shared(_H202, "customer-plane"),
+        "omnipc2-verify-runner": _shared(_H202, "verify"),
+        "ephemeral-proof": TF_VOLUME,
+        "omninode-air-runner": TF_VOLUME,
+        "omninode-mini-runner": TF_VOLUME,
+        "omninode-studio-runner": TF_VOLUME,
+        "omninode-studio-ci-runner": TF_VOLUME,
+    }.items()
+} | {"docker-compose.runners.yml": TF_VOLUME}
+
+
+def _document(compose: str) -> dict[str, Any]:
+    return cast(
+        "dict[str, Any]",
+        yaml.safe_load((REPO_ROOT / "docker" / compose).read_text(encoding="utf-8")),
+    )
+
+
+def _mount(volume: object) -> tuple[str, str]:
+    if isinstance(volume, dict):
+        return str(volume.get("source", "")), str(volume["target"])
+    text = re.sub(r"\$\{[^}]*\}", "VAR", str(volume))
+    source, target = [*text.split(":"), ""][:2]
+    return source, target
 
 
 def _has_gnu_realpath_m() -> bool:
@@ -74,8 +126,13 @@ def _run_completed(
     *,
     work_dir: str | None = None,
     refuse_sudo_in: Path | None = None,
+    diag_days: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     env = dict(os.environ)
+    env.pop("RUNNER_DIAG_LOG_MAX_AGE_DAYS", None)
+    env.pop("RUNNER_WORK_DIR", None)
+    if diag_days is not None:
+        env["RUNNER_DIAG_LOG_MAX_AGE_DAYS"] = diag_days
     env["RUNNER_HOME"] = str(runner_home)
     if refuse_sudo_in is not None:
         # a lab host lets its user sudo, a runner image lets the runner user sudo one rm only: the scoped fallback is not under test
@@ -236,3 +293,136 @@ def test_the_pre_job_reset_also_removes_the_checkouts_an_earlier_job_left(
     ]
     assert workspace.is_dir()
     assert not (workspace / "build.log").exists()
+
+
+@pytest.mark.parametrize("compose", COMPOSES)
+def test_every_runner_runs_the_hook_with_a_declared_log_age_limit(compose: str) -> None:
+    for name, service in _document(compose)["services"].items():
+        env = service["environment"]
+        assert env["ACTIONS_RUNNER_HOOK_JOB_COMPLETED"] == HOOK_TARGET, name
+        assert int(env["RUNNER_DIAG_LOG_MAX_AGE_DAYS"]) > 0, name
+        assert {"source": "runner-job-completed", "target": HOOK_TARGET} in service[
+            "configs"
+        ], name
+
+
+@pytest.mark.parametrize("compose", COMPOSES)
+def test_every_runner_mounts_the_one_shared_terraform_plugin_cache(
+    compose: str,
+) -> None:
+    document = _document(compose)
+    for name, service in document["services"].items():
+        sources = [s for s, t in map(_mount, service["volumes"]) if t == TF_TARGET]
+        assert sources == [TF_SOURCES[compose]], name
+    if TF_SOURCES[compose] == TF_VOLUME:
+        assert document["volumes"][TF_VOLUME]["name"] == TF_VOLUME
+
+
+def test_the_installer_treats_the_terraform_cache_as_a_cache_mount() -> None:
+    """A cache mount is created owned by the runner user and held to the host's declared volume writers."""
+    assert ModelRunnerTmpPolicy().is_cache_target(TF_TARGET)
+
+
+def test_the_entrypoint_hands_the_terraform_cache_mount_to_the_runner_user() -> None:
+    text = (REPO_ROOT / "docker" / "runners" / "entrypoint.sh").read_text("utf-8")
+    assert f'$5 == "{TF_TARGET}"' in text
+
+
+@needs_gnu
+def test_runner_log_files_older_than_the_limit_are_removed(
+    hook: Path, tmp_path: Path
+) -> None:
+    runner_home = tmp_path / "actions-runner"
+    diag = runner_home / "_diag"
+    (diag / "blocks").mkdir(parents=True)
+    old = time.time() - 5 * 86400
+    for name in ("Worker_old.log", "blocks/old.log"):
+        (diag / name).write_text("x")
+        os.utime(diag / name, (old, old))
+    (diag / "Runner_live.log").write_text("x")
+
+    result = _run_completed(hook, runner_home, diag_days="3")
+
+    assert result.returncode == 0, result.stderr
+    assert sorted(p.name for p in diag.rglob("*.log")) == ["Runner_live.log"]
+
+
+@needs_gnu
+def test_no_declared_limit_removes_no_log(hook: Path, tmp_path: Path) -> None:
+    runner_home = tmp_path / "actions-runner"
+    (runner_home / "_diag").mkdir(parents=True)
+    (runner_home / "_diag" / "Worker.log").write_text("x")
+    os.utime(runner_home / "_diag" / "Worker.log", (0, 0))
+
+    result = _run_completed(hook, runner_home)
+
+    assert result.returncode == 0, result.stderr
+    assert (runner_home / "_diag" / "Worker.log").is_file()
+
+
+# The pools whose uv cache is inside the work folder and whose hook does not check it (OMN-28167 has its own test).
+UV_IN_WORK_COMPOSES = tuple(
+    name
+    for name in COMPOSES
+    if any(
+        "/_work/" in str(service["environment"].get("UV_CACHE_DIR", ""))
+        for service in _document(name)["services"].values()
+    )
+    and "RUNNER_UV_CACHE_DROP_PERCENT" not in _hook_text(name)
+)
+
+
+@needs_gnu
+@pytest.mark.parametrize("compose", UV_IN_WORK_COMPOSES)
+def test_a_uv_cache_that_lives_in_the_work_folder_is_kept(
+    compose: str, tmp_path: Path
+) -> None:
+    hook_path = tmp_path / "runner-job-completed.sh"
+    hook_path.write_text(_hook_text(compose), encoding="utf-8")
+    runner_home = tmp_path / "actions-runner"
+    work = _populate(runner_home)
+    (work / ".uv-cache" / "wheels").mkdir(parents=True)
+
+    result = _run_completed(hook_path, runner_home)
+
+    assert result.returncode == 0, result.stderr
+    assert (work / ".uv-cache" / "wheels").is_dir()
+    assert not (work / "sibling_checkout").exists()
+
+
+@needs_gnu
+def test_the_pre_job_reset_points_the_tool_cache_at_the_shared_terraform_cache(
+    tmp_path: Path,
+) -> None:
+    """CI's `<tool cache>/terraform-plugin-cache` becomes a link to the shared mount; a per-runner copy left there goes."""
+    runner_home = tmp_path / "actions-runner"
+    work = _populate(runner_home)
+    shared = tmp_path / "shared-terraform"
+    shared.mkdir()
+    (work / "_tool" / "terraform-plugin-cache" / "old").mkdir(parents=True)
+    workspace = work / "omnibase_infra" / "omnibase_infra"
+    event = tmp_path / "event.json"
+    event.write_text('{"repository": {"private": true}}', encoding="utf-8")
+    env = dict(os.environ)
+    env.pop("RUNNER_TOOL_CACHE", None)
+    env.pop("AGENT_TOOLSDIRECTORY", None)
+    env["RUNNER_HOME"] = str(runner_home)
+    env["GITHUB_WORKSPACE"] = str(workspace)
+    env["GITHUB_EVENT_PATH"] = str(event)
+    env["RUNNER_TERRAFORM_PLUGIN_CACHE_DIR"] = str(shared)
+
+    for _ in range(2):
+        result = subprocess.run(
+            ["bash", str(REPO_ROOT / "docker" / "runners" / "runner-job-started.sh")],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        assert result.returncode == 0, result.stderr
+
+    link = work / "_tool" / "terraform-plugin-cache"
+    assert link.is_symlink()
+    assert link.resolve() == shared.resolve()
+    assert not list(shared.iterdir())

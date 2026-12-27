@@ -108,6 +108,8 @@ x-runner-base: &runner-base
     RUNNER_TOKEN: ${RUNNER_TOKEN}
     RUNNER_GROUP: ${MQ_RUNNER_GROUP:?MQ_RUNNER_GROUP must be set (settings store /shared/env, or the installer's environment) to a runner group that admits no public repository}
     ACTIONS_RUNNER_HOOK_JOB_STARTED: /opt/onex-runner-hooks/runner-job-started.sh
+    ACTIONS_RUNNER_HOOK_JOB_COMPLETED: /usr/local/bin/runner-job-completed.sh
+    RUNNER_DIAG_LOG_MAX_AGE_DAYS: "3"
     UV_CONCURRENT_DOWNLOADS: "1"
     UV_CONCURRENT_BUILDS: "1"
     UV_CONCURRENT_INSTALLS: "1"
@@ -116,9 +118,14 @@ x-runner-base: &runner-base
     # so uv hardlinks wheel contents into a venv instead of copying them. See the header.
     UV_CACHE_DIR: ${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work/.uv-cache
     TMPDIR: ${RUNNER_USER_HOME:-/home/runner}/tmp
+  configs:
+    - source: runner-job-completed
+      target: /usr/local/bin/runner-job-completed.sh
   volumes:
     - /var/run/docker.sock:/var/run/docker.sock
     - ./runners:/opt/onex-runner-hooks:ro
+    # OMN-24054: the pool's one terraform plugin cache; runner-job-started.sh links CI's TF_PLUGIN_CACHE_DIR to it.
+    - /mnt/h053-nvme/runners/hp053-ci-mq-runner/shared-cache/terraform-plugins:/opt/onex-terraform-plugin-cache
     - *runner-disk-admission-pause
     - *runner-lab-credentials
     - *lab-host-table
@@ -145,9 +152,14 @@ services:
       !!merge <<: *runner-env
       RUNNER_NAME: hp053-ci-mq-runner-1
     entrypoint: ["/opt/onex-runner-hooks/entrypoint.sh"]
+    configs:
+      - source: runner-job-completed
+        target: /usr/local/bin/runner-job-completed.sh
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; runner-job-started.sh links CI's TF_PLUGIN_CACHE_DIR to it.
+      - /mnt/h053-nvme/runners/hp053-ci-mq-runner/shared-cache/terraform-plugins:/opt/onex-terraform-plugin-cache
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
@@ -170,9 +182,14 @@ services:
       !!merge <<: *runner-env
       RUNNER_NAME: hp053-ci-mq-runner-2
     entrypoint: ["/opt/onex-runner-hooks/entrypoint.sh"]
+    configs:
+      - source: runner-job-completed
+        target: /usr/local/bin/runner-job-completed.sh
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; runner-job-started.sh links CI's TF_PLUGIN_CACHE_DIR to it.
+      - /mnt/h053-nvme/runners/hp053-ci-mq-runner/shared-cache/terraform-plugins:/opt/onex-terraform-plugin-cache
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
@@ -195,9 +212,14 @@ services:
       !!merge <<: *runner-env
       RUNNER_NAME: hp053-ci-mq-runner-3
     entrypoint: ["/opt/onex-runner-hooks/entrypoint.sh"]
+    configs:
+      - source: runner-job-completed
+        target: /usr/local/bin/runner-job-completed.sh
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; runner-job-started.sh links CI's TF_PLUGIN_CACHE_DIR to it.
+      - /mnt/h053-nvme/runners/hp053-ci-mq-runner/shared-cache/terraform-plugins:/opt/onex-terraform-plugin-cache
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
@@ -220,9 +242,14 @@ services:
       !!merge <<: *runner-env
       RUNNER_NAME: hp053-ci-mq-runner-4
     entrypoint: ["/opt/onex-runner-hooks/entrypoint.sh"]
+    configs:
+      - source: runner-job-completed
+        target: /usr/local/bin/runner-job-completed.sh
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; runner-job-started.sh links CI's TF_PLUGIN_CACHE_DIR to it.
+      - /mnt/h053-nvme/runners/hp053-ci-mq-runner/shared-cache/terraform-plugins:/opt/onex-terraform-plugin-cache
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
@@ -247,3 +274,32 @@ volumes:
     name: hp053-ci-mq-runner-3-creds
   hp053-ci-mq-runner-4-creds:
     name: hp053-ci-mq-runner-4-creds
+configs:
+  # OMN-24054: the post-job clean every runner pool runs (OMN-27865), one text in every pool file.
+  runner-job-completed:
+    content: |
+      #!/usr/bin/env bash
+      home="$${RUNNER_HOME:-}"
+      [ -n "$${home}" ] || home="$${HOME:-}/actions-runner"
+      home="$$(realpath -m -- "$${home}")"
+      # OMN-24054: runner log files older than the declared limit go. A log still being written has a new modification time.
+      days="$${RUNNER_DIAG_LOG_MAX_AGE_DAYS:-}"
+      case "$${days}" in
+        ''|*[!0-9]*) ;;
+        *)
+          if [ -d "$${home}/_diag" ] && ! find "$${home}/_diag" -type f -name '*.log' -mmin "+$$((days * 1440))" -delete 2>/dev/null; then
+            echo "[runner-job-completed] could not remove every old log under $${home}/_diag" >&2
+          fi
+          ;;
+      esac
+      work="$$(realpath -m -- "$${home}/$${RUNNER_WORK_DIR:-_work}")"
+      case "$${work}" in "$${home}"/?*) ;; *) echo "[runner-job-completed] refusing $${work}: not under the runner home" >&2; exit 0 ;; esac
+      [ -d "$${work}" ] || exit 0
+      if find "$${work}" -mindepth 1 -maxdepth 1 ! -name _tool ! -name _actions ! -name _temp ! -name _PipelineMapping ! -name .pnpm-store ! -name .uv-cache -exec rm -rf -- {} + 2>/dev/null; then
+        echo "[runner-job-completed] cleaned $${work}"
+      elif find "$${work}" -mindepth 1 -maxdepth 1 ! -name _tool ! -name _actions ! -name _temp ! -name _PipelineMapping ! -name .pnpm-store ! -name .uv-cache -exec sudo -n /bin/rm -rf -- {} + 2>/dev/null; then
+        echo "[runner-job-completed] cleaned $${work} (scoped sudo)"
+      else
+        echo "[runner-job-completed] could not remove everything under $${work}" >&2
+      fi
+      exit 0

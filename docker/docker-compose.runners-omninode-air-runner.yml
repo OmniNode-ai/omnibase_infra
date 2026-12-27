@@ -63,6 +63,8 @@ services:
       RUNNER_TOKEN: ${AIR_RUNNER_TOKEN}
       RUNNER_GROUP: omnibase-deploy
       ACTIONS_RUNNER_HOOK_JOB_STARTED: /opt/onex-runner-hooks/runner-job-started.sh
+      ACTIONS_RUNNER_HOOK_JOB_COMPLETED: /usr/local/bin/runner-job-completed.sh
+      RUNNER_DIAG_LOG_MAX_AGE_DAYS: "3"
       # Points kubectl at the least-privilege lab-ci-reader ServiceAccount
       # token in the read-only credentials directory below, never at a node
       # admin kubeconfig (OMN-18188).
@@ -90,6 +92,9 @@ services:
         install -o "$${runner_uid}" -g "$${runner_gid}" -m 0400 \
           /run/omnibase-operator.env ${RUNNER_USER_HOME:-/home/runner}/.runner-creds/operator.env
         exec /opt/onex-runner-hooks/entrypoint.sh
+    configs:
+      - source: runner-job-completed
+        target: /usr/local/bin/runner-job-completed.sh
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       # Read-only lab credentials DIRECTORY, the same shape as the primary
@@ -99,6 +104,8 @@ services:
       - ${AIR_RUNNER_LAB_CREDENTIALS_HOST_DIR:?AIR_RUNNER_LAB_CREDENTIALS_HOST_DIR must be set (host path of the read-only lab credentials directory)}:${RUNNER_USER_HOME:-/home/runner}/.lab-credentials:ro
       - ${AIR_RUNNER_OPERATOR_ENV_FILE:?AIR_RUNNER_OPERATOR_ENV_FILE must be set (host path of the operator env file)}:/run/omnibase-operator.env:ro
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; runner-job-started.sh links CI's TF_PLUGIN_CACHE_DIR to it.
+      - onex-terraform-plugin-cache:/opt/onex-terraform-plugin-cache
       # OMN-19070: the disk-admission self-pause marker directory, the same
       # mount every primary-host runner carries (OMN-16363). Without it the
       # job-started hook logs `self-pause skipped ... not mounted` and a runner
@@ -120,4 +127,36 @@ services:
         max-size: "10m"
         max-file: "3"
 volumes:
+  # OMN-24054: this host declares no second disk; one named volume, shared by its runner projects.
+  onex-terraform-plugin-cache:
+    name: onex-terraform-plugin-cache
   omninode-air-runner-1-creds:
+configs:
+  # OMN-24054: the post-job clean every runner pool runs (OMN-27865), one text in every pool file.
+  runner-job-completed:
+    content: |
+      #!/usr/bin/env bash
+      home="$${RUNNER_HOME:-}"
+      [ -n "$${home}" ] || home="$${HOME:-}/actions-runner"
+      home="$$(realpath -m -- "$${home}")"
+      # OMN-24054: runner log files older than the declared limit go. A log still being written has a new modification time.
+      days="$${RUNNER_DIAG_LOG_MAX_AGE_DAYS:-}"
+      case "$${days}" in
+        ''|*[!0-9]*) ;;
+        *)
+          if [ -d "$${home}/_diag" ] && ! find "$${home}/_diag" -type f -name '*.log' -mmin "+$$((days * 1440))" -delete 2>/dev/null; then
+            echo "[runner-job-completed] could not remove every old log under $${home}/_diag" >&2
+          fi
+          ;;
+      esac
+      work="$$(realpath -m -- "$${home}/$${RUNNER_WORK_DIR:-_work}")"
+      case "$${work}" in "$${home}"/?*) ;; *) echo "[runner-job-completed] refusing $${work}: not under the runner home" >&2; exit 0 ;; esac
+      [ -d "$${work}" ] || exit 0
+      if find "$${work}" -mindepth 1 -maxdepth 1 ! -name _tool ! -name _actions ! -name _temp ! -name _PipelineMapping ! -name .pnpm-store ! -name .uv-cache -exec rm -rf -- {} + 2>/dev/null; then
+        echo "[runner-job-completed] cleaned $${work}"
+      elif find "$${work}" -mindepth 1 -maxdepth 1 ! -name _tool ! -name _actions ! -name _temp ! -name _PipelineMapping ! -name .pnpm-store ! -name .uv-cache -exec sudo -n /bin/rm -rf -- {} + 2>/dev/null; then
+        echo "[runner-job-completed] cleaned $${work} (scoped sudo)"
+      else
+        echo "[runner-job-completed] could not remove everything under $${work}" >&2
+      fi
+      exit 0

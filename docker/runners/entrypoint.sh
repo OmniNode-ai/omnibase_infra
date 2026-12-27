@@ -101,7 +101,7 @@ _fix_docker_socket_gid() {
 RUNNER_USER_HOME="${RUNNER_USER_HOME:-/home/runner}"
 if [[ "$(id -u)" -eq 0 ]]; then
     _fix_docker_socket_gid
-    mkdir -p "${RUNNER_USER_HOME}/.cache" "${RUNNER_HOME:-${RUNNER_USER_HOME}/actions-runner}/${RUNNER_WORK_DIR:-_work}" && chown runner:runner "${RUNNER_USER_HOME}/.cache" "${RUNNER_HOME:-${RUNNER_USER_HOME}/actions-runner}/${RUNNER_WORK_DIR:-_work}" $(awk -v h="${RUNNER_USER_HOME}" '$5 == h "/.npm" || index($5, h "/.cache/") == 1 { print $5 }' "${RUNNER_MOUNTINFO:-/proc/self/mountinfo}") || exit "$?"
+    mkdir -p "${RUNNER_USER_HOME}/.cache" "${RUNNER_HOME:-${RUNNER_USER_HOME}/actions-runner}/${RUNNER_WORK_DIR:-_work}" && chown runner:runner "${RUNNER_USER_HOME}/.cache" "${RUNNER_HOME:-${RUNNER_USER_HOME}/actions-runner}/${RUNNER_WORK_DIR:-_work}" $(awk -v h="${RUNNER_USER_HOME}" '$5 == h "/.npm" || index($5, h "/.cache/") == 1 || $5 == "/opt/onex-terraform-plugin-cache" { print $5 }' "${RUNNER_MOUNTINFO:-/proc/self/mountinfo}") || exit "$?"
 fi
 
 # ---------------------------------------------------------------------------
