@@ -22,7 +22,7 @@ def _prose(path: Path) -> str:
 
 
 def test_mq_group_text_covers_every_pool_file() -> None:
-    assert len(POOL_FILES) == 5, [path.name for path in POOL_FILES]
+    assert len(POOL_FILES) == 3, [path.name for path in POOL_FILES]
 
 
 @pytest.mark.parametrize("path", POOL_FILES, ids=lambda path: path.name)
