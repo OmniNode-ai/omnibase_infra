@@ -1,0 +1,49 @@
+# SPDX-FileCopyrightText: 2026 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: 1.0.0
+ticket_id: OMN-20608
+title: A 402 in the LLM transport mixin is a typed terminal refusal, one attempt and no breaker failure
+summary: The product change merged in pull request 4593. The bound checks pass --noconftest because the test file is self-contained and the current conftest does not import in the control tree at that change. This contract binds AC1 and AC2 to checks that fail without it. The ticket's AC3, AC4 and AC5 are not delivered here and have no owner lane.
+delivers:
+  - AC1
+  - AC2
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn20608-402
+    statement: A 402 from an LLM backend ends the attempt and does not count against the breaker.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: A 402 makes exactly one HTTP attempt -- falsifier: pytest with an httpx.MockTransport asserts the mock transport call count is 1 for max_retries=3 (tests/unit/mixins/test_mixin_llm_http_transport_402.py)'
+      - id: AC2
+        statement: 'AC2: A 402 leaves the breaker failure count unchanged -- falsifier: pytest asserts the mixin''s breaker counter is equal before and after the 402'
+evidence_requirements:
+  - kind: tests
+    description: The 402 unit tests pass at the head.
+    command: uv run --frozen pytest tests/unit/mixins/test_mixin_llm_http_transport_402.py -q --no-cov -n 0 -p no:randomly --noconftest
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn20608-ac1
+    description: A 402 with max_retries=3 reaches the mock transport once.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/mixins/test_mixin_llm_http_transport_402.py -q --no-cov -n 0 -p no:randomly --noconftest -k exactly_one_http_attempt
+        cwd: .
+  - id: dod-omn20608-ac2
+    description: A 402 neither adds to nor resets a breaker failure count of one.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac:
+      - AC2
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/mixins/test_mixin_llm_http_transport_402.py -q --no-cov -n 0 -p no:randomly --noconftest -k breaker_failure_count_unchanged
+        cwd: .

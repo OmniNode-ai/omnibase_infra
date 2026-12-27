@@ -16,9 +16,9 @@ import httpx
 import pytest
 
 from omnibase_infra.errors import (
-    InfraPaymentRequiredError,
     InfraRequestRejectedError,
     InfraUnavailableError,
+    RuntimeHostError,
 )
 from omnibase_infra.mixins.mixin_llm_http_transport import MixinLlmHttpTransport
 
@@ -65,21 +65,54 @@ def _harness(
 
 @pytest.mark.unit
 class TestPaymentRequired:
-    async def test_402_is_one_attempt_with_no_breaker_failure(self) -> None:
+    async def test_402_makes_exactly_one_http_attempt(self) -> None:
+        """A 402 is a single attempt raising a typed payment-required error."""
         harness, calls = _harness(
             402, {"content-type": "application/json", HEADER_NAME: "abc"}, b"{}"
         )
-        before = harness._circuit_breaker_failures
-        with pytest.raises(InfraPaymentRequiredError) as exc_info:
+        with pytest.raises(RuntimeHostError) as exc_info:
             await harness._execute_llm_http_call(
                 url=URL, payload=PAYLOAD, correlation_id=uuid4(), max_retries=3
             )
         assert len(calls) == 1
-        assert harness._circuit_breaker_failures == before
+        from omnibase_infra.errors import InfraPaymentRequiredError
+
+        assert isinstance(exc_info.value, InfraPaymentRequiredError)
         assert exc_info.value.status_code == 402
         assert isinstance(exc_info.value, InfraRequestRejectedError)
 
+    async def test_402_leaves_breaker_failure_count_unchanged(self) -> None:
+        """A 402 neither adds to nor resets an existing breaker failure count."""
+        calls: list[int] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            calls.append(1)
+            if len(calls) == 1:
+                return httpx.Response(
+                    500, headers={"content-type": "application/json"}, content=b"{}"
+                )
+            return httpx.Response(
+                402,
+                headers={"content-type": "application/json", HEADER_NAME: "abc"},
+                content=b"{}",
+            )
+
+        harness = _Harness(httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+        with pytest.raises(InfraUnavailableError):
+            await harness._execute_llm_http_call(
+                url=URL, payload=PAYLOAD, correlation_id=uuid4(), max_retries=0
+            )
+        before = harness._circuit_breaker_failures
+        assert before == 1
+        with pytest.raises(RuntimeHostError):
+            await harness._execute_llm_http_call(
+                url=URL, payload=PAYLOAD, correlation_id=uuid4(), max_retries=3
+            )
+        assert harness._circuit_breaker_failures == before
+
     async def test_digest_covers_full_header_and_body_before_truncation(self) -> None:
+        from omnibase_infra.errors import InfraPaymentRequiredError
+
         header = "H" * (20 * 1024)
         body = b'{"pay_to":"' + b"B" * 5000 + b'"}'
         harness, _ = _harness(
@@ -98,6 +131,8 @@ class TestPaymentRequired:
         assert len(err.response_body) < len(body)
 
     async def test_missing_header_has_empty_digest_fields(self) -> None:
+        from omnibase_infra.errors import InfraPaymentRequiredError
+
         harness, _ = _harness(402, {"content-type": "application/json"}, b"{}")
         with pytest.raises(InfraPaymentRequiredError) as exc_info:
             await harness._execute_llm_http_call(
@@ -108,6 +143,8 @@ class TestPaymentRequired:
         assert exc_info.value.header_byte_length == 0
 
     async def test_classification_is_terminal_and_not_a_breaker_failure(self) -> None:
+        from omnibase_infra.errors import InfraPaymentRequiredError
+
         harness, _ = _harness(402, {}, b"")
         error = InfraPaymentRequiredError("402", status_code=402)
         classification = harness._classify_error(error, "op")
