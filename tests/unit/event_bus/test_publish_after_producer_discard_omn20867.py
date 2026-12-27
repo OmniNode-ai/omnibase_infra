@@ -12,7 +12,8 @@ attempt had captured its own. The runtime tick loop sits inside that publish.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+import contextlib
+from collections.abc import Callable, Coroutine
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import uuid4
@@ -22,7 +23,7 @@ from aiokafka.errors import OutOfOrderSequenceNumber
 
 from omnibase_infra.errors import InfraTimeoutError
 from omnibase_infra.event_bus.event_bus_kafka import EventBusKafka
-from omnibase_infra.event_bus.models import ModelEventHeaders
+from omnibase_infra.event_bus.models import ModelEventHeaders, ModelPublishReceipt
 from omnibase_infra.event_bus.models.config import ModelKafkaEventBusConfig
 from omnibase_infra.runtime.models import ModelRuntimeSchedulerConfig
 from omnibase_infra.runtime.runtime_scheduler import RuntimeScheduler
@@ -91,6 +92,66 @@ class _HangingProducer(_Producer):
         raise AssertionError("unreachable")
 
 
+class _SilentProducer(_Producer):
+    """``send()`` returns, and the acknowledgement never arrives."""
+
+    async def send(
+        self, *_args: object, **_kwargs: object
+    ) -> asyncio.Future[SimpleNamespace]:
+        self.sends += 1
+        return asyncio.get_running_loop().create_future()
+
+
+class _UnstoppableProducer(_SilentProducer):
+    """``stop()`` returns only once the server is back.
+
+    An idempotent aiokafka producer never expires a batch in flight, and
+    ``stop()`` flushes before it closes.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.server_back = asyncio.Event()
+
+    async def stop(self) -> None:
+        self.stopped = True
+        await self.server_back.wait()
+
+
+class _StopFailsProducer(_SilentProducer):
+    async def stop(self) -> None:
+        self.stopped = True
+        raise RuntimeError("stop failed")
+
+
+class _StopFailsRejectingProducer(_Producer):
+    """The send is rejected by sequence number and ``stop()`` raises."""
+
+    async def send(
+        self, *_args: object, **_kwargs: object
+    ) -> asyncio.Future[SimpleNamespace]:
+        self.sends += 1
+        raise OutOfOrderSequenceNumber
+
+    async def stop(self) -> None:
+        self.stopped = True
+        raise RuntimeError("stop failed")
+
+
+class _NeverStartsProducer(_SilentProducer):
+    """A replacement producer whose ``start()`` and ``stop()`` both raise."""
+
+    async def start(self) -> None:
+        raise ConnectionError("start failed")
+
+    async def stop(self) -> None:
+        raise RuntimeError("stop failed")
+
+
+def _publish(bus: EventBusKafka) -> Coroutine[object, object, ModelPublishReceipt]:
+    return bus.publish(TOPIC, None, b"{}", _headers())
+
+
 def _bus(first: _Producer, later: Callable[[], _Producer]) -> EventBusKafka:
     bus = EventBusKafka(
         config=ModelKafkaEventBusConfig(
@@ -151,7 +212,7 @@ async def test_send_that_never_returns_ends_within_the_bus_timeout() -> None:
         with pytest.raises(InfraTimeoutError):
             await bus.publish(TOPIC, None, b"{}", _headers())
 
-    assert hung.stopped
+    await _until(lambda: hung.stopped)
     assert bus._producer is None
 
 
@@ -201,3 +262,142 @@ async def test_scheduler_emits_a_later_tick_after_two_rejected_publishes() -> No
                 await asyncio.sleep(0.02)
     finally:
         await scheduler.stop()
+
+
+async def test_send_never_acknowledged_ends_within_the_bus_timeout() -> None:
+    silent = _SilentProducer()
+    bus = _bus(silent, _Producer)
+    bus._max_retry_attempts = 0
+
+    async with asyncio.timeout(BUS_TIMEOUT_SECONDS * 5):
+        with pytest.raises(InfraTimeoutError):
+            await _publish(bus)
+
+
+@pytest.mark.parametrize("bus_timeout", [0.4, 2.0])
+async def test_the_bound_is_the_bus_timeout(bus_timeout: float) -> None:
+    bus = _bus(_HangingProducer(), _Producer)
+    bus._max_retry_attempts = 0
+    vars(bus)["_timeout_seconds"] = bus_timeout
+    loop = asyncio.get_running_loop()
+    began = loop.time()
+
+    async with asyncio.timeout(bus_timeout * 5):
+        with pytest.raises(InfraTimeoutError):
+            await _publish(bus)
+
+    # The loop clock may fire a timer a moment early.
+    assert bus_timeout * 0.95 <= loop.time() - began < bus_timeout * 2
+
+
+async def test_every_retry_is_bounded() -> None:
+    first = _SilentProducer()
+    made: list[_Producer] = []
+
+    def later() -> _Producer:
+        made.append(_SilentProducer())
+        return made[-1]
+
+    bus = _bus(first, later)
+    bus._max_retry_attempts = 1
+
+    async with asyncio.timeout(BUS_TIMEOUT_SECONDS * 6):
+        with pytest.raises(InfraTimeoutError):
+            await _publish(bus)
+
+    assert [first.sends, *(p.sends for p in made)] == [1, 1]
+
+
+async def test_late_timeout_keeps_the_newer_producer() -> None:
+    first, newer = _SilentProducer(), _Producer()
+    bus = _bus(first, _Producer)
+    bus._max_retry_attempts = 1
+    publish = asyncio.create_task(_publish(bus))
+    await _until(lambda: first.sends == 1)
+    vars(bus)["_producer"] = newer
+
+    async with asyncio.timeout(5):
+        await publish
+
+    assert newer.sends == 1
+    assert not newer.stopped
+    assert bus._producer is newer
+
+
+async def test_stop_that_does_not_return_does_not_hold_the_senders() -> None:
+    stuck = _UnstoppableProducer()
+    bus = _bus(stuck, _Producer)
+    bus._max_retry_attempts = 1
+
+    async with asyncio.timeout(BUS_TIMEOUT_SECONDS * 5):
+        await _publish(bus)  # its own retry, on a new producer
+        await _publish(bus)  # and the next sender
+
+    assert stuck.stopped
+    stuck.server_back.set()
+
+
+async def test_cancelled_sender_does_not_leave_the_stopped_producer() -> None:
+    stuck = _UnstoppableProducer()
+    bus = _bus(stuck, _Producer)
+    bus._max_retry_attempts = 1
+
+    # The caller gives up after the bus has started to discard the producer.
+    with contextlib.suppress(TimeoutError):
+        await asyncio.wait_for(_publish(bus), BUS_TIMEOUT_SECONDS * 1.5)
+
+    assert stuck.stopped
+    assert bus._producer is not stuck
+    async with asyncio.timeout(5):
+        assert (await _publish(bus)).offset == 1
+    stuck.server_back.set()
+
+
+async def test_close_waits_for_a_discarded_producer_no_longer_than_the_bound() -> None:
+    stuck = _UnstoppableProducer()
+    bus = _bus(stuck, _Producer)
+    bus._max_retry_attempts = 0
+    with pytest.raises(InfraTimeoutError):
+        await _publish(bus)
+    await _until(lambda: stuck.stopped)
+
+    async with asyncio.timeout(BUS_TIMEOUT_SECONDS * 5):
+        await bus.close()
+
+    assert not bus._discarded_producer_stops
+
+
+@pytest.mark.parametrize(
+    "producer_type", [_StopFailsProducer, _StopFailsRejectingProducer]
+)
+async def test_error_from_stop_does_not_reach_the_sender(
+    producer_type: type[_Producer],
+) -> None:
+    failing = producer_type()
+    bus = _bus(failing, _Producer)
+    bus._max_retry_attempts = 1
+
+    async with asyncio.timeout(5):
+        receipt = await _publish(bus)
+
+    assert receipt.offset == 1
+    assert failing.stopped
+    assert bus._producer is not failing
+
+
+async def test_producer_that_failed_to_start_is_not_kept() -> None:
+    made: list[_Producer] = []
+
+    def later() -> _Producer:
+        made.append(_Producer() if made else _NeverStartsProducer())
+        return made[-1]
+
+    bus = _bus(_Producer(), later)
+    vars(bus)["_producer"] = None  # as after a discard
+    bus._max_retry_attempts = 1
+
+    async with asyncio.timeout(5):
+        receipt = await _publish(bus)
+
+    assert receipt.offset == 1
+    assert bus._producer is made[1]
