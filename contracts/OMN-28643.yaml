@@ -1,0 +1,48 @@
+schema_version: "1.0.0"
+ticket_id: "OMN-28643"
+title: "Delete the unused binding config resolver from the runtime"
+summary: "The binding config resolver and its eight model and enum files have no caller and are deleted, with the tests that cover only them, their package exports and their entries in the baselines and records."
+delivers: [AC1]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: "req-delete-binding-config-resolver"
+    statement: "The resolver and the files only it uses are removed from the runtime, and nothing that stays refers to them."
+    acceptance:
+      - id: "AC1"
+        statement: 'AC1: no file under src, tests or scripts names BindingConfigResolver, ModelBindingConfig, ModelConfigRef or EnumConfigRefScheme, and the nine files are gone -- falsifier: git grep -nwE "BindingConfigResolver|ModelBindingConfig|ModelConfigRef|EnumConfigRefScheme" -- src tests scripts prints a line'
+      - id: "AC2"
+        statement: "AC2: the exemption, allowlist and baseline entries of the nine files are removed and no other entry is added or widened -- falsifier: the diff of .onex_ratchets, .secretresolver_allowlist and validation_exemptions.yaml adds a line, or a deleted path is still listed there"
+      - id: "AC3"
+        statement: "AC3: every remaining test module still imports after the deletion -- falsifier: uv run pytest tests --collect-only -q reports an error that the merge base does not report"
+      - id: "AC4"
+        statement: "AC4: integrated: on a lab host, the runtime built from the branch starts, reports ready and loads the same contracts as the merge base -- falsifier: on the lab host, read back, the two start-up reports name different contracts, or the runtime of the branch does not report ready"
+evidence_requirements:
+  - kind: "tests"
+    description: "No file under src, tests or scripts names the deleted classes."
+    command: "bash -c 'git grep -nwE \"BindingConfigResolver|ModelBindingConfig|ModelConfigRef|EnumConfigRefScheme\" -- src tests scripts; test $? -eq 1'"
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: "dod-omn28643-ac1"
+    description: "No file under src, tests or scripts names the deleted classes, and the nine files are absent."
+    source: "manual"
+    binds_ac: ["AC1"]
+    checks:
+      - check_type: "command"
+        check_value: "bash -c 'git grep -nwE \"BindingConfigResolver|ModelBindingConfig|ModelConfigRef|EnumConfigRefScheme\" -- src tests scripts; test $? -eq 1'"
+        cwd: "."
+      - check_type: "command"
+        check_value: "bash -c 'cd src/omnibase_infra/runtime && for f in binding_config_resolver.py enums/enum_config_ref_scheme.py models/model_binding_config.py models/model_binding_config_cache_stats.py models/model_binding_config_resolver_config.py models/model_config_cache_entry.py models/model_config_ref.py models/model_config_ref_parse_result.py models/model_retry_policy.py; do test ! -e \"$f\" || exit 1; done'"
+        cwd: "."
+  - id: "dod-omn28643-deploy"
+    description: "The runtime package at the pushed commit no longer exports the deleted resolver."
+    source: "manual"
+    binds_ac: []
+    checks:
+      - check_type: "command"
+        check_value: "bash -o pipefail -c 'b=$(gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/runtime/__init__.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d) && ! grep -q BindingConfigResolver <<<\"$b\"'"
+        cwd: "."
