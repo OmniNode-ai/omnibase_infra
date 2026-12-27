@@ -75,6 +75,7 @@ handler_routing:
 # deploy time under <HOST>_RUNNER_JOBS_AT_ONCE. No number is written here or in the fleet config.
 runner_jobs_at_once:
   store_timeout_seconds: 10
+  ssh_timeout_seconds: 40
 capabilities:
   - name: runner.jobs-at-once.read
     description: Answer how many runners a deploy stands up on a host, from the settings store where the pool is named for it, and refuse by the key's name when the store gives no usable number (OMN-26093).

@@ -8,6 +8,7 @@ It prints ``<declared> <count>``; a refusal prints its reason to stderr and exit
 
 from __future__ import annotations
 
+import asyncio
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -25,7 +26,7 @@ def main(argv: Sequence[str]) -> int:
     )
     try:
         handler = HandlerRunnerJobsAtOnce()
-        result = handler.handle(request)
+        result = asyncio.run(handler.handle(request))
     except ValueError as exc:
         sys.stderr.write(f"[deploy-runners] ERROR: {exc}\n")
         return 1

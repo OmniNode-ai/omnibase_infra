@@ -27,6 +27,10 @@ def _store_timeout_seconds() -> int:
     return int(str(_declared()["store_timeout_seconds"]))
 
 
+def _ssh_timeout_seconds() -> int:
+    return int(str(_declared()["ssh_timeout_seconds"]))
+
+
 class ModelRunnerJobsAtOnceRequest(BaseModel):
     """Which fleet host, and which of its further pools when the deploy names one."""
 
@@ -36,3 +40,4 @@ class ModelRunnerJobsAtOnceRequest(BaseModel):
     host: str = Field(min_length=1)
     pool: str = ""
     store_timeout_seconds: int = Field(default_factory=_store_timeout_seconds, gt=0)
+    ssh_timeout_seconds: int = Field(default_factory=_ssh_timeout_seconds, gt=0)

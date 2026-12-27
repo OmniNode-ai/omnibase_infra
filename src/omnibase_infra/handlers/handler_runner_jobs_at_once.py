@@ -13,7 +13,7 @@ stop runners, so a value that leaves some of them running above it is refused an
 
 from __future__ import annotations
 
-import subprocess
+import asyncio
 from pathlib import Path
 
 import yaml
@@ -33,6 +33,8 @@ from omnibase_infra.observability.runner_health.model_runner_fleet_host import (
 )
 
 _SETTING = "RUNNER_JOBS_AT_ONCE"
+#: The line the host prints when its store reader fails, so no value from a failed read is used.
+_UNREAD = "store_read_failed"
 _READER = '"$HOME"/.omnibase/runners/src/omnibase_infra/nodes/node_setup_local_provision_effect/runtime_host_store_env.py'
 _IDENTITY = '"$HOME"/.omnibase/.env'
 
@@ -49,7 +51,7 @@ def remote_read(timeout_seconds: int) -> str:
     return (
         ModelRunnerFleetStoreSettings().host_prefix_script(_IDENTITY)
         + f'echo "key={key}"; python3 {_READER} --folder /shared/env --timeout-seconds {timeout_seconds} '
-        f'{_IDENTITY} "{_SETTING}={key}"'
+        f'{_IDENTITY} "{_SETTING}={key}" || echo "{_UNREAD}=1"'
     )
 
 
@@ -64,7 +66,27 @@ class HandlerRunnerJobsAtOnce:
     def handler_category(self) -> EnumHandlerTypeCategory:
         return EnumHandlerTypeCategory.EFFECT
 
-    def handle(
+    async def _remote(self, host: str, command: str, timeout: int) -> str:
+        """Run one command on a declared host: its stdout, or OSError or TimeoutError when it cannot."""
+        process = await asyncio.create_subprocess_exec(
+            "ssh",
+            "--",
+            host,
+            command,
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+        )
+        try:
+            stdout, _ = await asyncio.wait_for(process.communicate(), timeout)
+        except TimeoutError:
+            process.kill()
+            await process.wait()
+            raise
+        if process.returncode:
+            raise OSError(f"SSH exited {process.returncode}")
+        return stdout.decode()
+
+    async def handle(
         self, request: ModelRunnerJobsAtOnceRequest
     ) -> ModelRunnerJobsAtOnceResult:
         document = yaml.safe_load(request.fleet_config.read_text(encoding="utf-8"))
@@ -79,21 +101,22 @@ class HandlerRunnerJobsAtOnce:
         declared = row.expected_count
         if not row.jobs_at_once_from_store:
             return ModelRunnerJobsAtOnceResult(declared=declared, count=declared)
-        done = subprocess.run(
-            ["ssh", row.host, remote_read(request.store_timeout_seconds)],
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        try:
+            output = await self._remote(
+                row.host,
+                remote_read(request.store_timeout_seconds),
+                request.ssh_timeout_seconds,
+            )
+        except (OSError, TimeoutError):
+            output = ""
         answer = dict(
             line.removeprefix("export ").split("=", 1)
-            for line in done.stdout.splitlines()
+            for line in output.splitlines()
             if "=" in line
         )
         key = answer.get("key", f"<HOST>_{_SETTING}")
         value = answer.get(_SETTING, "").strip("'")
-        if done.returncode or not value.isdigit():
+        if _UNREAD in answer or not value.isdigit():
             raise ValueError(
                 f"settings store folder /shared/env gave no whole number for {key}; host {row.host} takes its jobs "
                 "at once from it. Nothing was changed."
@@ -111,27 +134,25 @@ class HandlerRunnerJobsAtOnce:
             for n in range(jobs - others + 1, declared + 1)
         ]
         if surplus:
-            self._refuse_running(row.host, surplus, f"{key}={jobs}")
+            await self._refuse_running(
+                row.host, surplus, f"{key}={jobs}", request.ssh_timeout_seconds
+            )
         return ModelRunnerJobsAtOnceResult(
             declared=declared, count=jobs - others, store_key=key
         )
 
-    @staticmethod
-    def _refuse_running(host: str, surplus: list[str], setting: str) -> None:
+    async def _refuse_running(
+        self, host: str, surplus: list[str], setting: str, timeout_seconds: int
+    ) -> None:
         """Refuse while a runner above the stored value runs, or while the host cannot say whether one does."""
-        done = subprocess.run(
-            ["ssh", host, _RUNNING],
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if done.returncode:
+        try:
+            output = await self._remote(host, _RUNNING, timeout_seconds)
+        except (OSError, TimeoutError) as exc:
             raise ValueError(
                 f"{setting} leaves runners surplus on host {host} and its running containers could not be read. "
                 "Nothing was changed."
-            )
-        running = sorted(set(surplus) & set(done.stdout.split()))
+            ) from exc
+        running = sorted(set(surplus) & set(output.split()))
         if running:
             raise ValueError(
                 f"{setting} is below what runs on host {host}: {', '.join(running)} still take jobs. Stop each one "
