@@ -72,6 +72,15 @@ repos:
         files: ^(contracts/[^/]+\.yaml|tests/ci/test_contracts_strict_load_omn20945\.py|\.pre-commit-config\.yaml)$
         pass_filenames: false
         stages: [pre-commit]
+      # OMN-28617: no test file uses the retired work record file or its path variable.
+      # The same test runs in the CI test splits.
+      - id: no-work-record-file-in-tests
+        name: No test file uses the retired work record file (OMN-28617)
+        entry: uv run --frozen pytest tests/ci/test_no_work_record_file_in_tests_omn24239.py -q -n 0 -p no:randomly
+        language: system
+        files: ^(tests/|scripts/.+/tests/|config/ledger_file_census_ratchet\.yaml|\.pre-commit-config\.yaml)
+        pass_filenames: false
+        stages: [pre-commit]
       # OMN-26460: a node-exclusion profile whose lane no runtime declares is a
       # list nothing reads. The same test runs in the CI test splits.
       - id: runtime-lane-profile-declared
