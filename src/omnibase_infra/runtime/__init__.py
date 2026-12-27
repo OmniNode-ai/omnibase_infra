@@ -105,7 +105,6 @@ if TYPE_CHECKING:
     from omnibase_infra.runtime.registry_policy import RegistryPolicy
     from omnibase_infra.runtime.protocol_policy import ProtocolPolicy
     from omnibase_infra.runtime.protocols import (
-        ProtocolRuntimeScheduler,
         ProtocolTransitionNotificationPublisher,
     )
     from omnibase_infra.runtime.mixins import (
@@ -192,9 +191,6 @@ if TYPE_CHECKING:
     )
 
     # Handler discovery protocol and implementation (OMN-1133)
-    from omnibase_infra.runtime.protocol_handler_discovery import (
-        ProtocolHandlerDiscovery,
-    )
     from omnibase_infra.runtime.contract_handler_discovery import (
         ContractHandlerDiscovery,
     )
@@ -221,14 +217,8 @@ if TYPE_CHECKING:
         validate_handler_security,
     )
 
-    # Transition notification publisher and outbox (OMN-1139)
+    # Transition notification constants (OMN-1139)
     from omnibase_infra.runtime.constants_notification import FROM_STATE_INITIAL
-    from omnibase_infra.runtime.transition_notification_publisher import (
-        TransitionNotificationPublisher,
-    )
-    from omnibase_infra.runtime.transition_notification_outbox import (
-        TransitionNotificationOutbox,
-    )
 
     # Topic-scoped publisher (OMN-1621)
     from omnibase_infra.runtime.publisher_topic_scoped import PublisherTopicScoped
@@ -344,13 +334,11 @@ _LAZY_EXPORTS: dict[str, str] = {
     "ProjectorSchemaError": "omnibase_infra.runtime.projector_schema_manager",
     "ProjectorSchemaValidator": "omnibase_infra.runtime.projector_schema_manager",
     "ProjectorShell": "omnibase_infra.runtime.projector_shell",
-    "ProtocolHandlerDiscovery": "omnibase_infra.runtime.protocol_handler_discovery",
     "ProtocolHandlerPluginLoader": "omnibase_infra.runtime.protocol_handler_plugin_loader",
     "ProtocolMessageDispatcher": "omnibase_infra.runtime.registry_dispatcher",
     "ProtocolMessageTypeRegistry": "omnibase_infra.runtime.registry",
     "ProtocolPolicy": "omnibase_infra.runtime.protocol_policy",
     "ProtocolProjectorNotificationContext": "omnibase_infra.runtime.mixins",
-    "ProtocolRuntimeScheduler": "omnibase_infra.runtime.protocols",
     "ProtocolTransitionNotificationPublisher": "omnibase_infra.runtime.protocols",
     "PublisherTopicScoped": "omnibase_infra.runtime.publisher_topic_scoped",
     "RegistryDispatcher": "omnibase_infra.runtime.registry_dispatcher",
@@ -369,8 +357,6 @@ _LAZY_EXPORTS: dict[str, str] = {
     "SecurityViolationError": "omnibase_infra.runtime.invocation_security_enforcer",
     "TRUSTED_HANDLER_NAMESPACE_PREFIXES": "omnibase_infra.runtime.constants_security",
     "TRUSTED_PLUGIN_NAMESPACE_PREFIXES": "omnibase_infra.runtime.constants_security",
-    "TransitionNotificationOutbox": "omnibase_infra.runtime.transition_notification_outbox",
-    "TransitionNotificationPublisher": "omnibase_infra.runtime.transition_notification_publisher",
     "VALID_CONTEXT_PATHS": "omnibase_infra.runtime.binding_resolver",
     "VALID_SOURCES": "omnibase_infra.runtime.binding_resolver",
     "extract_handler_config": "omnibase_infra.runtime.handler_contract_config_loader",
@@ -453,8 +439,6 @@ __all__: list[str] = [
     "ProtocolPolicy",
     # Dispatcher registry
     "RegistryDispatcher",
-    # Runtime scheduler (OMN-953)
-    "ProtocolRuntimeScheduler",
     # Transition notification (OMN-1139)
     "ProtocolTransitionNotificationPublisher",
     # Projector notification context protocol (OMN-1139)
@@ -531,7 +515,6 @@ __all__: list[str] = [
     "VALID_SOURCES",
     # Handler discovery protocol and implementation (OMN-1133)
     "ContractHandlerDiscovery",
-    "ProtocolHandlerDiscovery",
     # Projector schema validation (OMN-1168) and shell (OMN-1169)
     "ProjectorSchemaError",
     "ProjectorPluginLoader",
@@ -543,9 +526,6 @@ __all__: list[str] = [
     # Security metadata validator (OMN-1137)
     "SecurityMetadataValidator",
     "validate_handler_security",
-    # Transition notification publisher and outbox (OMN-1139)
-    "TransitionNotificationOutbox",
-    "TransitionNotificationPublisher",
     # Topic-scoped publisher (OMN-1621)
     "PublisherTopicScoped",
     # Event bus subcontract wiring (OMN-1621)

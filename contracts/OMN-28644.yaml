@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: 2026 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: "1.0.0"
+ticket_id: OMN-28644
+title: Delete the unused notification outbox, payload registry and stray protocols from the runtime
+summary: Twenty-two runtime files with no caller are removed with their package exports, their own tests and their baseline and exemption entries. No protocol, table, migration or public behaviour of the runtime changes.
+delivers:
+  - AC1
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn28644-unused-runtime-files
+    statement: The twenty-two unused runtime files are gone and nothing imports them.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: the twenty-two files are gone and no import of them is left in src, tests or scripts -- falsifier: git grep -nE "import .*(TransitionNotificationOutbox|TransitionNotificationPublisher|RegistryPayload|ProtocolRuntimeScheduler|ProtocolHandlerDiscovery|ProtocolContractDescriptor)" -- src tests scripts prints a line'
+evidence_requirements:
+  - kind: tests
+    description: The tests of the modules that kept code and lost an import pass at the head.
+    command: uv run --frozen pytest tests/unit/contracts/test_protocol_ownership.py tests/unit/models/test_model_serialization_roundtrip.py tests/unit/models/operational_timeouts -q -n 0 --no-cov -p no:randomly
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn28644-ac1
+    description: None of the deleted paths exists and no import line names a deleted class. The match is whole-word, so the unrelated RegistryPayloadHttp is not counted. It fails at the merge base.
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: command
+        check_value: |-
+          uv run --frozen python -c "import pathlib,sys; r='src/omnibase_infra/runtime/'; n='transition_notification_outbox transition_notification_publisher registry/registry_payload registry/mixin_payload_query registry/mixin_payload_registration protocols/protocol_runtime_scheduler protocol_handler_discovery protocol_contract_descriptor enums/enum_contract_source models/model_runtime_aggregate_health models/model_event_bus_aggregate_health models/model_failed_component models/model_shutdown_batch_result models/model_protocol_registration_config models/model_runtime_node_graph models/model_node_config models/model_node_edge models/model_policy_type_filter models/model_transition_notification_outbox_config models/model_optional_correlation_id models/model_optional_string models/model_optional_uuid'.split(); left=[x for x in n if pathlib.Path(r+x+'.py').exists()]; print(len(n), left); sys.exit(1 if left or len(n)!=22 else 0)" && ! grep -rnwE "import .*(TransitionNotificationOutbox|TransitionNotificationPublisher|RegistryPayload|ProtocolRuntimeScheduler|ProtocolHandlerDiscovery|ProtocolContractDescriptor)" src tests scripts --include=*.py --include=*.sh
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn28644-deploy-probe
+    description: Deploy probe. The runtime directory at the checked-out commit no longer holds the outbox or publisher module; the probe lists it from GitHub at that commit and exits nonzero on a tree that still has either, so it fails at the merge base. The readout after the deploy agent rolls the image is a runtime that starts ready with the same loaded contracts.
+    source: manual
+    checks:
+      - check_type: command
+        check_value: gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/runtime?ref=$(git rev-parse HEAD)" --jq '[.[].name | select(startswith("transition_notification_"))] | length' | grep -qx 0
+        cwd: ${OMNI_HOME}/omnibase_infra

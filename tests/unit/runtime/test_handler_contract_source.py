@@ -29,10 +29,6 @@ from pathlib import Path
 
 import pytest
 
-from omnibase_infra.runtime.protocol_contract_descriptor import (
-    ProtocolContractDescriptor,
-)
-
 # Protocol imports from omnibase_infra - HandlerContractSource implements
 # ProtocolContractSource, NOT omnibase_spi's ProtocolHandlerSource.
 #
@@ -51,7 +47,6 @@ from tests.helpers.mock_helpers import create_mock_stat_result
 
 # Alias for test readability - HandlerContractSource implements ProtocolContractSource
 ProtocolHandlerSource = ProtocolContractSource
-ProtocolHandlerDescriptor = ProtocolContractDescriptor
 
 # Import the actual model returned by HandlerContractSource
 
@@ -322,7 +317,7 @@ class TestHandlerContractSourceDiscovery:
 
         # Verify each descriptor has required attributes (duck-typing convention)
         for descriptor in result.descriptors:
-            # Check for required ProtocolContractDescriptor attributes
+            # Check for required contract descriptor attributes
             assert hasattr(descriptor, "handler_id"), "Missing handler_id attribute"
             assert hasattr(descriptor, "name"), "Missing name attribute"
             assert hasattr(descriptor, "version"), "Missing version attribute"

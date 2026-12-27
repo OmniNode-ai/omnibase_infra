@@ -92,7 +92,6 @@ from omnibase_infra.runtime.models.model_detailed_health_response import (
 from omnibase_infra.runtime.models.model_duplicate_response import (
     ModelDuplicateResponse,
 )
-from omnibase_infra.runtime.models.model_failed_component import ModelFailedComponent
 from omnibase_infra.runtime.models.model_lifecycle_result import ModelLifecycleResult
 from omnibase_infra.runtime.models.model_local_runtime_ingress_config import (
     ModelLocalRuntimeIngressConfig,
@@ -110,7 +109,6 @@ from omnibase_infra.runtime.models.model_local_runtime_ingress_response import (
     ModelLocalRuntimeIngressResponse,
 )
 from omnibase_infra.runtime.models.model_logging_config import ModelLoggingConfig
-from omnibase_infra.runtime.models.model_optional_string import ModelOptionalString
 from omnibase_infra.runtime.models.model_pattern_b_broker_config import (
     ModelPatternBBrokerConfig,
 )
@@ -179,18 +177,14 @@ UNCOVERED_MODELS: dict[str, str] = {
     "ModelKafkaProducerConfig": "Kafka-specific config with broker validation",
     "ModelMaterializedResources": "Resource tracking with complex state",
     "ModelMaterializerConfig": "Config with path/resource dependencies",
-    "ModelOptionalCorrelationId": "Thin wrapper, similar to ModelOptionalString",
-    "ModelOptionalUUID": "Thin wrapper, similar to ModelOptionalString",
     "ModelPolicyContext": "Requires complex policy chain construction",
     "ModelPolicyKey": "Requires EnumPolicyType + version normalization",
     "ModelPolicyRegistration": "Requires callable protocol references",
     "ModelPolicyResult": "Uses extra='allow' with dynamic fields",
-    "ModelPolicyTypeFilter": "Requires EnumPolicyType enum dependency",
     "ModelPostgresPoolConfig": "Config with connection pool validation",
     "ModelProjectionResultLocal": "Projection result with complex state",
     "ModelProjectorNotificationConfig": "Config with notification channel deps",
     "ModelProjectorPluginLoaderConfig": "Config with plugin path dependencies",
-    "ModelProtocolRegistrationConfig": "Config with protocol enum dependencies",
     "ModelRuntimeConfig": "Top-level config aggregating many nested configs",
     "ModelRuntimeContractConfig": "Config with contract path dependencies",
     # Not deferred work: this roundtrip is structurally impossible, and the
@@ -228,19 +222,12 @@ UNCOVERED_MODELS: dict[str, str] = {
     "ModelSecretSourceInfo": "Source info with enum dependencies",
     "ModelSecretSourceSpec": "Source spec with validation chain",
     "ModelSecurityConfig": "Config with security policy dependencies",
-    "ModelShutdownBatchResult": "Batch result with nested lifecycle models",
-    "ModelTransitionNotificationOutboxConfig": "Config with outbox dependencies",
     "ModelTransitionNotificationOutboxMetrics": "Metrics model, low priority",
     "ModelTransitionNotificationPublisherMetrics": "Metrics model, low priority",
     "ModelRuntimeNodeGraphConfig": "Runtime config loaded from contracts dir with env overrides",
-    "ModelNodeConfig": "Declarative node graph config model with contract-derived fields",
-    "ModelNodeEdge": "Edge definition in runtime node graph (source/target/topic)",
-    "ModelRuntimeNodeGraph": "Aggregate runtime node graph model with nodes and edges lists",
     "ModelPatternBBrokerConfig": "Runtime config for Pattern B broker; tested via live integration",
     # OMN-9266: Aggregate health response models — round-trip covered in
     # tests/unit/runtime/models/test_model_runtime_aggregate_health.py
-    "ModelEventBusAggregateHealth": "Round-trip covered in test_model_runtime_aggregate_health; extra='allow' complicates generic factory",
-    "ModelRuntimeAggregateHealth": "Round-trip covered in test_model_runtime_aggregate_health; extra='allow' complicates generic factory",
     "ModelDynamicMaterializationResult": "Covered by test_kafka_contract_source_materialization.py",
     "ModelLocalStateStoreEntry": "Internal entry model for ModelLocalStateStore; covered by test_node_invocation_adapter.py",
     "ModelPluginDiscoveryEntry": "Converted from dataclass in OMN-12184; covered by test_model_plugin_discovery_report.py",
@@ -451,13 +438,6 @@ def _make_lifecycle_result() -> ModelLifecycleResult:
     return ModelLifecycleResult.succeeded("kafka")
 
 
-def _make_failed_component() -> ModelFailedComponent:
-    return ModelFailedComponent(
-        component_name="EventBusKafka",
-        error_message="Connection timeout during shutdown",
-    )
-
-
 def _make_logging_config() -> ModelLoggingConfig:
     return ModelLoggingConfig(
         level="WARNING",
@@ -470,10 +450,6 @@ def _make_shutdown_config() -> ModelShutdownConfig:
         grace_period_seconds=60,
         handler_shutdown_timeout_seconds=15.0,
     )
-
-
-def _make_optional_string() -> ModelOptionalString:
-    return ModelOptionalString(value="test-correlation-context")
 
 
 def _make_runtime_tick() -> ModelRuntimeTick:
@@ -634,7 +610,6 @@ MODEL_FACTORIES: dict[type[BaseModel], Any] = {
     ModelContractAttachGateStatus: _make_contract_attach_gate_status,
     ModelDetailedHealthResponse: _make_detailed_health_response,
     ModelDuplicateResponse: _make_duplicate_response,
-    ModelFailedComponent: _make_failed_component,
     ModelLifecycleResult: _make_lifecycle_result,
     ModelLoggingConfig: _make_logging_config,
     ModelLocalRuntimeIngressConfig: _make_local_runtime_ingress_config,
@@ -642,7 +617,6 @@ MODEL_FACTORIES: dict[type[BaseModel], Any] = {
     ModelLocalRuntimeIngressHealth: _make_local_runtime_ingress_health,
     ModelLocalRuntimeIngressRequest: _make_local_runtime_ingress_request,
     ModelLocalRuntimeIngressResponse: _make_local_runtime_ingress_response,
-    ModelOptionalString: _make_optional_string,
     ModelPatternBBrokerConfig: _make_pattern_b_broker_config,
     ModelRetryPolicy: _make_retry_policy,
     ModelRuntimeSchedulerConfig: _make_runtime_scheduler_config,

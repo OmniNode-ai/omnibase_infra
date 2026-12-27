@@ -20,10 +20,10 @@ Notification Publishing:
     for orchestrator coordination without tight coupling to reducers.
 
     Example:
-        >>> from omnibase_infra.runtime import ProjectorShell, TransitionNotificationPublisher
+        >>> from omnibase_infra.runtime import ProjectorShell
         >>> from omnibase_infra.runtime.models import ModelProjectorNotificationConfig
         >>>
-        >>> publisher = TransitionNotificationPublisher(event_bus, topic="transitions.v1")
+        >>> publisher = my_publisher  # a ProtocolTransitionNotificationPublisher
         >>> config = ModelProjectorNotificationConfig(
         ...     topic="transitions.v1",
         ...     state_column="current_state",
@@ -286,10 +286,9 @@ class ProjectorShell(MixinProjectorNotificationPublishing, MixinProjectorSqlOper
                 )
 
         Example:
-            >>> from omnibase_infra.runtime import TransitionNotificationPublisher
             >>> from omnibase_infra.runtime.models import ModelProjectorNotificationConfig
             >>>
-            >>> publisher = TransitionNotificationPublisher(event_bus, "transitions.v1")
+            >>> publisher = my_publisher  # a ProtocolTransitionNotificationPublisher
             >>> config = ModelProjectorNotificationConfig(
             ...     expected_topic="transitions.v1",
             ...     state_column="current_state",

@@ -1142,7 +1142,6 @@ src/omnibase_infra/runtime/entrypoint_preflight.py
 src/omnibase_infra/runtime/enums/__init__.py
 src/omnibase_infra/runtime/enums/enum_config_ref_scheme.py
 src/omnibase_infra/runtime/enums/enum_contract_attach_gate_phase.py
-src/omnibase_infra/runtime/enums/enum_contract_source.py
 src/omnibase_infra/runtime/enums/enum_materialization_rejection.py
 src/omnibase_infra/runtime/enums/enum_materialization_status.py
 src/omnibase_infra/runtime/enums/enum_rsd_live_delegation_preflight_failure.py
@@ -1222,9 +1221,7 @@ src/omnibase_infra/runtime/models/model_domain_plugin_result.py
 src/omnibase_infra/runtime/models/model_duplicate_response.py
 src/omnibase_infra/runtime/models/model_dynamic_materialization.py
 src/omnibase_infra/runtime/models/model_enabled_protocols_config.py
-src/omnibase_infra/runtime/models/model_event_bus_aggregate_health.py
 src/omnibase_infra/runtime/models/model_event_bus_config.py
-src/omnibase_infra/runtime/models/model_failed_component.py
 src/omnibase_infra/runtime/models/model_handshake_check_result.py
 src/omnibase_infra/runtime/models/model_handshake_result.py
 src/omnibase_infra/runtime/models/model_health_check_response.py
@@ -1242,11 +1239,6 @@ src/omnibase_infra/runtime/models/model_local_state_store_entry.py
 src/omnibase_infra/runtime/models/model_logging_config.py
 src/omnibase_infra/runtime/models/model_materialized_resources.py
 src/omnibase_infra/runtime/models/model_materializer_config.py
-src/omnibase_infra/runtime/models/model_node_config.py
-src/omnibase_infra/runtime/models/model_node_edge.py
-src/omnibase_infra/runtime/models/model_optional_correlation_id.py
-src/omnibase_infra/runtime/models/model_optional_string.py
-src/omnibase_infra/runtime/models/model_optional_uuid.py
 src/omnibase_infra/runtime/models/model_pattern_b_broker_config.py
 src/omnibase_infra/runtime/models/model_plugin_discovery_entry.py
 src/omnibase_infra/runtime/models/model_plugin_discovery_report.py
@@ -1254,12 +1246,10 @@ src/omnibase_infra/runtime/models/model_policy_context.py
 src/omnibase_infra/runtime/models/model_policy_key.py
 src/omnibase_infra/runtime/models/model_policy_registration.py
 src/omnibase_infra/runtime/models/model_policy_result.py
-src/omnibase_infra/runtime/models/model_policy_type_filter.py
 src/omnibase_infra/runtime/models/model_postgres_pool_config.py
 src/omnibase_infra/runtime/models/model_projection_result_local.py
 src/omnibase_infra/runtime/models/model_projector_notification_config.py
 src/omnibase_infra/runtime/models/model_projector_plugin_loader_config.py
-src/omnibase_infra/runtime/models/model_protocol_registration_config.py
 src/omnibase_infra/runtime/models/model_retry_policy.py
 src/omnibase_infra/runtime/models/model_rsd_artifact_source_relation.py
 src/omnibase_infra/runtime/models/model_rsd_live_delegation_authority_envelope.py
@@ -1269,11 +1259,9 @@ src/omnibase_infra/runtime/models/model_rsd_live_delegation_preflight_result.py
 src/omnibase_infra/runtime/models/model_rsd_live_delegation_result_anchor.py
 src/omnibase_infra/runtime/models/model_rsd_model_artifact_provenance.py
 src/omnibase_infra/runtime/models/model_rsd_postgres_acceptance_overlay.py
-src/omnibase_infra/runtime/models/model_runtime_aggregate_health.py
 src/omnibase_infra/runtime/models/model_runtime_config.py
 src/omnibase_infra/runtime/models/model_runtime_contract_config.py
 src/omnibase_infra/runtime/models/model_runtime_manifest_published.py
-src/omnibase_infra/runtime/models/model_runtime_node_graph.py
 src/omnibase_infra/runtime/models/model_runtime_node_graph_config.py
 src/omnibase_infra/runtime/models/model_runtime_policy_contract.py
 src/omnibase_infra/runtime/models/model_runtime_process_policy.py
@@ -1289,9 +1277,7 @@ src/omnibase_infra/runtime/models/model_secret_resolver_metrics.py
 src/omnibase_infra/runtime/models/model_secret_source_info.py
 src/omnibase_infra/runtime/models/model_secret_source_spec.py
 src/omnibase_infra/runtime/models/model_security_config.py
-src/omnibase_infra/runtime/models/model_shutdown_batch_result.py
 src/omnibase_infra/runtime/models/model_shutdown_config.py
-src/omnibase_infra/runtime/models/model_transition_notification_outbox_config.py
 src/omnibase_infra/runtime/models/model_transition_notification_outbox_metrics.py
 src/omnibase_infra/runtime/models/model_transition_notification_publisher_metrics.py
 src/omnibase_infra/runtime/models/rsd_live_delegation_schema.py
@@ -1316,10 +1302,8 @@ src/omnibase_infra/runtime/projection_tenant_authority.py
 src/omnibase_infra/runtime/projector_plugin_loader.py
 src/omnibase_infra/runtime/projector_schema_manager.py
 src/omnibase_infra/runtime/projector_shell.py
-src/omnibase_infra/runtime/protocol_contract_descriptor.py
 src/omnibase_infra/runtime/protocol_contract_source.py
 src/omnibase_infra/runtime/protocol_domain_plugin.py
-src/omnibase_infra/runtime/protocol_handler_discovery.py
 src/omnibase_infra/runtime/protocol_handler_plugin_loader.py
 src/omnibase_infra/runtime/protocol_lifecycle_executor.py
 src/omnibase_infra/runtime/protocol_lockfile.py
@@ -1329,7 +1313,6 @@ src/omnibase_infra/runtime/protocols/__init__.py
 src/omnibase_infra/runtime/protocols/protocol_contract_scoped_dispatch_engine.py
 src/omnibase_infra/runtime/protocols/protocol_delegation_dispatch_port.py
 src/omnibase_infra/runtime/protocols/protocol_intent_payload.py
-src/omnibase_infra/runtime/protocols/protocol_runtime_scheduler.py
 src/omnibase_infra/runtime/providers/__init__.py
 src/omnibase_infra/runtime/providers/provider_http_client.py
 src/omnibase_infra/runtime/providers/provider_kafka_producer.py
@@ -1338,11 +1321,8 @@ src/omnibase_infra/runtime/publisher_topic_scoped.py
 src/omnibase_infra/runtime/registry/__init__.py
 src/omnibase_infra/runtime/registry/mixin_message_type_query.py
 src/omnibase_infra/runtime/registry/mixin_message_type_registration.py
-src/omnibase_infra/runtime/registry/mixin_payload_query.py
-src/omnibase_infra/runtime/registry/mixin_payload_registration.py
 src/omnibase_infra/runtime/registry/registry_event_bus_binding.py
 src/omnibase_infra/runtime/registry/registry_message_type.py
-src/omnibase_infra/runtime/registry/registry_payload.py
 src/omnibase_infra/runtime/registry/registry_protocol_binding.py
 src/omnibase_infra/runtime/registry_compute.py
 src/omnibase_infra/runtime/registry_dispatcher.py
@@ -1374,8 +1354,6 @@ src/omnibase_infra/runtime/state_io/state_store_adapter.py
 src/omnibase_infra/runtime/strip_runtime_entry_points.py
 src/omnibase_infra/runtime/tracing.py
 src/omnibase_infra/runtime/tracing_contract_descriptor.py
-src/omnibase_infra/runtime/transition_notification_outbox.py
-src/omnibase_infra/runtime/transition_notification_publisher.py
 src/omnibase_infra/runtime/util_container_wiring.py
 src/omnibase_infra/runtime/util_contract_content_hash.py
 src/omnibase_infra/runtime/util_db_ownership.py
