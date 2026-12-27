@@ -31,3 +31,5 @@ dod_evidence:
       - label: AC1
         criterion_hash: 7a68130e4c0c8d733b2f5f4b3dd44277a36c76bc20b0bdc1cb9bd139d15e6215
         proposed_by: lane=q-fwh428055-1803
+        accepted_by: lane=accept8-0040
+        accepted_at: '2026-12-27T02:01:31Z'
