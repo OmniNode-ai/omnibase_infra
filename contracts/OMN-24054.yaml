@@ -47,8 +47,8 @@ dod_evidence:
       - label: AC5
         criterion_hash: sha256:586f9a9072752f5bf2f4f84f3142f7b70a7a5956a5b352baf23bba2d7ab04369
         proposed_by: lane=q-runnercachefix24054-0925
-        accepted_by: lane=q-rd7055-1206
-        accepted_at: '2026-12-27T12:35:00Z'
+        accepted_by: lane=q-rd7055c-1532
+        accepted_at: '2026-12-27T16:50:00Z'
     checks:
       - check_type: test_passes
         check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/scripts/test_runner_job_completed_clean_omn27865.py -q -n 0 --no-cov
