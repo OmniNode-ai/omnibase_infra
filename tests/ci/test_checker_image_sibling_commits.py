@@ -376,6 +376,10 @@ def test_the_workflow_refuses_before_it_scans_or_pushes() -> None:
     assert step["env"]["PINNED_REPO"] == "${{ inputs.pinned_repo }}"
     assert step["env"]["PINNED_REVISION"] == "${{ inputs.pinned_revision }}"
     assert step["env"]["CANDIDATE_IMAGE"] == "${{ steps.meta.outputs.tags }}"
+    assert (
+        step["env"]["CLONES_ROOT"]
+        == "${{ steps.stage-siblings.outputs.workspace_root }}"
+    )
     assert _CHECKER in step["run"]
     assert "if" not in step and "continue-on-error" not in step
 
