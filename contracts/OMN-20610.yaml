@@ -39,3 +39,5 @@ dod_evidence:
       - label: AC2
         criterion_hash: db00e97befa27e64f7ef82762982fc3900e237ba041b3f2ffc58374a47cfe7da
         proposed_by: lane=q-sprint-omn-20610
+        accepted_by: landing-L71321
+        accepted_at: '2026-12-27T05:49:14Z'
