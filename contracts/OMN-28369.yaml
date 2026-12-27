@@ -9,6 +9,14 @@ delivers: [AC6]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
+context:
+  ac_binding_provenance:
+    dod-omn28369-pinned-sql-owner:
+      - label: "AC6"
+        criterion_hash: "7f63efbc6a5875a7945db0dd7ae5b9a2da266e9f63d2c2380d259add0ac5b339"
+        proposed_by: "lane=q-devred28369-0721"
+        accepted_by: "lane=reader-0835"
+        accepted_at: "2026-12-27T09:07:38Z"
 requirements:
   - id: req-omn28369-required-contexts-vendored
     statement: The create migration is vendored with its ledger row and class.
