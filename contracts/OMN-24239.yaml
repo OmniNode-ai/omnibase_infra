@@ -280,7 +280,6 @@ dod_evidence:
     description: 'Post-deploy probe: the newest report log on h201 carries the dev runtime row and no projection-api row for the retired copy. The host holds the change only after it merges and the maintenance sync installs it, so a pull request runner cannot pass it; only the local Done gate runs it.'
     source: manual
     execution_scope: local_done_gate
-    binds_ac: [AC51]
     checks:
       - check_type: command
         check_value: ssh h201 'f=$(ls -t /data/maintenance/logs/omninode-system-slack-report-*.log | head -n1) && grep -q runtime-dev- "$f" && ! grep -q projection-api-13002 "$f"'
