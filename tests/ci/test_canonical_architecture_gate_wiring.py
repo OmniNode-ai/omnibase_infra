@@ -130,7 +130,14 @@ def test_a_handler_its_contract_names_is_accepted(tmp_path: Path) -> None:
 def test_the_pinned_check_still_gives_the_recorded_answer(
     tmp_path: Path, recorded_response: dict[str, object]
 ) -> None:
-    """A real merged change that grew an old file by one line is refused with the recorded finding."""
+    """A real merged change that grew an old file is refused with the recorded finding.
+
+    The recording names the commit that gave the answer, so a moved pin needs a new recording.
+    """
+    provenance = recorded_response["_provenance"]
+    assert isinstance(provenance, dict)
+    (pin,) = PIN.findall(str(_hooks()[1]["entry"]))
+    assert str(provenance["source"]).endswith(f"/omnimarket@{pin}")
     facts = tmp_path / ".onex_state/canonical_architecture/facts.json"
     facts.parent.mkdir(parents=True)
     facts.write_text(json.dumps(recorded_response["request"]), encoding="utf-8")

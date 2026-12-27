@@ -1,33 +1,44 @@
 {
  "_provenance": {
-  "source": "OmniNode-ai/omnibase_infra@8f8670fa2ba0810fd28fe32b601f884d1311ce38 against its first parent, read by node_canonical_architecture_facts_effect and judged by node_canonical_architecture_check_compute at OmniNode-ai/omnimarket@54903033f7d7c2facdeff020b143eabca7ce60a7",
-  "captured_utc": "2026-12-27T19:26:33Z",
-  "source_sha256": "e26b882ca61b456d05103c71f69bb905917ba7c3b2ca39d185b3dc534882cfbc",
+  "source": "OmniNode-ai/omnibase_infra@8f8670fa2ba0810fd28fe32b601f884d1311ce38 against its first parent, read by node_canonical_architecture_facts_effect and judged by node_canonical_architecture_check_compute at OmniNode-ai/omnimarket@9ff171b890ebc692293be7e4c6e9b60ae0f8dd52",
+  "captured_utc": "2026-12-27T21:05:11Z",
+  "source_sha256": "5a7f27be38f16d198a411a335f178b6842489e63a9afd62b1f4a72a5fe482c63",
   "ticket": "OMN-28642",
   "note": "source_sha256 covers the facts file as the first node wrote it; request is that file parsed, response is the second node's answer"
  },
  "request": {
   "changes": [
    {
+    "path": "contracts/OMN-28023.yaml",
+    "old_path": null,
+    "base_text": null,
+    "head_text": "# SPDX-FileCopyrightText: 2026 OmniNode.ai Inc.\n# SPDX-License-Identifier: MIT\nschema_version: \"1.0.0\"\nticket_id: \"OMN-28023\"\ntitle: \"C15 chain canary check passes a writable state root and runs off the event loop\"\nsummary: >-\n  The C15 check consumer ran the chain_canary skill with no state root, so on the lab dev bus, where the runtime pod's root filesystem is read-only, every tick read could_not_run. The handler now names a per-run directory under the system temp directory and runs the skill through asyncio.to_thread.\ndelivers: [\"AC1\", \"AC2\", \"AC3\"]\nis_seam_ticket: false\ninterface_change: false\ninterfaces_touched: []\nrequirements:\n  - id: \"req-omn28023-writable-state-root\"\n    statement: >-\n      The C15 check runs the chain_canary skill with a writable state root and without blocking the runtime event loop, so a tick on a read-only root filesystem reads pass or fail.\n    acceptance:\n      - id: \"AC1\"\n        statement: \"AC1: the chain_canary skill argv carries --state-root naming a per-run directory under the system temp directory -- falsifier: uv run pytest tests/unit/handlers/test_handler_chain_canary_check_state_root.py -q fails when the flag is absent or names the working directory\"\n      - id: \"AC2\"\n        statement: \"AC2: the handler runs the skill off the event loop -- falsifier: uv run pytest tests/unit/handlers/test_handler_chain_canary_check_state_root.py -q fails when the skill runs on the loop\"\n      - id: \"AC3\"\n        integrated: true\n        statement: \"AC3: integrated: the real chain_canary skill, run from a read-only working directory the way the lab runtime pod runs it, writes its receipt under the per-run state root -- falsifier: uv run pytest tests/integration/ci/test_chain_canary_check_read_only_root_omn28023.py -q fails with an empty receipt when the state root is absent\"\nevidence_requirements:\n  - kind: \"tests\"\n    description: \"The handler tests hold the state root, its removal after the run and the unblocked loop; the file is absent at the merge base.\"\n    command: \"uv run --frozen pytest tests/unit/handlers/test_handler_chain_canary_check_state_root.py -q --no-cov\"\nemergency_bypass:\n  enabled: false\n  justification: \"\"\n  follow_up_ticket_id: \"\"\ndod_evidence:\n  - id: \"dod-omn28023-state-root-argv\"\n    description: \"The skill argv names a per-run state root under the system temp directory and the root is removed with the run; the test file is absent at the merge base.\"\n    source: \"manual\"\n    binds_ac: [\"AC1\"]\n    checks:\n      - check_type: \"test_passes\"\n        check_value: \"uv run --frozen pytest tests/unit/handlers/test_handler_chain_canary_check_state_root.py -q --no-cov -k 'state_root'\"\n        cwd: \".\"\n  - id: \"dod-omn28023-read-only-root-receipt\"\n    description: \"The real chain_canary skill run from a read-only working directory leaves a readable receipt; the test fails at the merge base with an empty receipt.\"\n    source: \"manual\"\n    binds_ac: [\"AC1\", \"AC3\"]\n    checks:\n      - check_type: \"test_passes\"\n        check_value: \"uv run --frozen pytest tests/integration/ci/test_chain_canary_check_read_only_root_omn28023.py -q --no-cov\"\n        cwd: \".\"\n  - id: \"dod-omn28023-off-loop\"\n    description: \"A canary that runs for half a second leaves the event loop free to tick at least five times.\"\n    source: \"manual\"\n    binds_ac: [\"AC2\"]\n    checks:\n      - check_type: \"test_passes\"\n        check_value: \"uv run --frozen pytest tests/unit/handlers/test_handler_chain_canary_check_state_root.py -q --no-cov -k 'block'\"\n        cwd: \".\"\n  - id: \"dod-omn28023-deploy-state-root\"\n    description: \"Hosted-runner probe that reads the committed handler from GitHub at the checked-out commit and requires the --state-root flag in it.\"\n    source: \"manual\"\n    binds_ac: [\"AC1\", \"AC2\"]\n    checks:\n      - check_type: \"command\"\n        check_value: >-\n          gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/handler_chain_canary_check.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | awk 'index($0, \"--state-root\") { found = 1 } END { exit !found }'\n        cwd: \"${OMNI_HOME}/omnibase_infra\"\n  - id: \"dod-omn28023-lab-reading\"\n    execution_scope: \"local_done_gate\"\n    description: \"The last reading on the C15 terminal topic, read from the running member pod on the lab host, is a pass or a fail and not could_not_run. It reads the lab member after a tick, which a hosted runner does not have, so only the local Done gate runs it and it binds no acceptance criterion.\"\n    source: \"manual\"\n    checks:\n      - check_type: \"behavior_proven\"\n        check_value: \"${LAB_KUBECTL} -n ${LAB_NAMESPACE} exec deploy/${CHECK_CONSUMER_MEMBER} -c omninode-runtime -- /app/.venv/bin/python /tmp/readout.py | grep -q '\\\"outcome\\\": \\\"\\\\(pass\\\\|fail\\\\)\\\"'\"\n        cwd: \".\"\n",
+    "contract_text": null,
+    "base_contract_text": null
+   },
+   {
     "path": "src/omnibase_infra/handlers/handler_chain_canary_check.py",
     "old_path": null,
     "base_text": "# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.\n# SPDX-License-Identifier: MIT\n\"\"\"Run the end-to-end chain canary and report its verdict (OMN-26963).\n\nThe canary is the ``chain_canary`` skill the chain-canary workflow runs, so the\nscheduled node and the workflow read one receipt. Only a green verdict reads\nsuccess; a disabled canary, a missing or unreadable receipt is ``could_not_run``,\nnever a pass.\n\"\"\"\n\nfrom __future__ import annotations\n\nimport json\nimport subprocess\nimport sys\n\nfrom omnibase_infra.enums import EnumHandlerType, EnumHandlerTypeCategory\nfrom omnibase_infra.models.model_chain_canary_check_request import (\n    ModelChainCanaryCheckRequest,\n)\nfrom omnibase_infra.models.model_chain_canary_check_result import (\n    ModelChainCanaryCheckResult,\n)\n\n_VERDICT_GREEN = \"green\"\n_VERDICT_DISABLED = \"skipped_disabled\"\n\n_FLAGS = (\n    (\"probe_url\", \"--probe-url\"),\n    (\"tenant\", \"--tenant-id\"),\n    (\"task_type\", \"--task-type\"),\n    (\"budget_ms\", \"--budget-ms\"),\n    (\"terminal_bootstrap_servers\", \"--terminal-bootstrap-servers\"),\n    (\"quarantine_bootstrap_servers\", \"--quarantine-bootstrap-servers\"),\n    (\"projection_dsn_env\", \"--projection-dsn-env\"),\n    (\"ledger_dsn_env\", \"--ledger-dsn-env\"),\n    (\"expected_ledger_hops\", \"--expected-ledger-hops\"),\n    (\"deploy_agent_url\", \"--deploy-agent-url\"),\n    (\"deploy_wait_seconds\", \"--deploy-wait-seconds\"),\n)\n\n\ndef _skill_argv(request: ModelChainCanaryCheckRequest) -> list[str]:\n    argv = [\n        sys.executable,\n        \"-m\",\n        \"omnibase_core.cli.cli_commands\",\n        \"skill\",\n        \"chain_canary\",\n    ]\n    for field, flag in _FLAGS:\n        value = getattr(request, field)\n        if value not in (\"\", 0):\n            argv += [flag, str(value)]\n    return argv\n\n\ndef _could_not_run(reason: str) -> ModelChainCanaryCheckResult:\n    return ModelChainCanaryCheckResult(\n        success=False, outcome=\"could_not_run\", error_message=reason\n    )\n\n\ndef _receipt_text(request: ModelChainCanaryCheckRequest) -> str:\n    if request.replay_path:\n        with open(request.replay_path, encoding=\"utf-8\") as handle:\n            return handle.read()\n    done = subprocess.run(\n        _skill_argv(request),\n        capture_output=True,\n        text=True,\n        check=False,\n        timeout=request.timeout_seconds,\n    )\n    return done.stdout\n\n\nclass HandlerChainCanaryCheck:\n    \"\"\"Run or replay the chain canary; only a green chain reads success.\"\"\"\n\n    @property\n    def handler_type(self) -> EnumHandlerType:\n        return EnumHandlerType.INFRA_HANDLER\n\n    @property\n    def handler_category(self) -> EnumHandlerTypeCategory:\n        return EnumHandlerTypeCategory.EFFECT\n\n    async def handle(\n        self, request: ModelChainCanaryCheckRequest\n    ) -> ModelChainCanaryCheckResult:\n        try:\n            envelope = json.loads(_receipt_text(request))\n        except (OSError, ValueError, subprocess.TimeoutExpired) as exc:\n            return _could_not_run(f\"chain canary left no readable receipt: {exc}\")\n        result = envelope.get(\"result\") if isinstance(envelope, dict) else None\n        if not isinstance(result, dict):\n            return _could_not_run(\"chain canary receipt carries no result object\")\n        verdict = str(result.get(\"verdict\", \"\"))\n        detail = str(result.get(\"detail\", \"\"))\n        if not verdict or verdict == _VERDICT_DISABLED:\n            return _could_not_run(\n                detail or f\"chain canary verdict {verdict or 'unknown'}\"\n            )\n        passed = verdict == _VERDICT_GREEN and result.get(\"success\") is True\n        return ModelChainCanaryCheckResult(\n            success=passed,\n            outcome=\"pass\" if passed else \"fail\",\n            verdict=verdict,\n            detail=detail,\n            links_proven=int(result.get(\"links_proven\", 0)),\n            links_total=int(result.get(\"links_total\", 0)),\n            error_message=None if passed else detail or f\"verdict {verdict}\",\n        )\n",
     "head_text": "# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.\n# SPDX-License-Identifier: MIT\n\"\"\"Run the end-to-end chain canary and report its verdict (OMN-26963).\n\nThe canary is the ``chain_canary`` skill the chain-canary workflow runs, so the\nscheduled node and the workflow read one receipt. Only a green verdict reads\nsuccess; a disabled canary, a missing or unreadable receipt is ``could_not_run``,\nnever a pass.\n\"\"\"\n\nfrom __future__ import annotations\n\nimport asyncio\nimport json\nimport subprocess\nimport sys\nimport tempfile\n\nfrom omnibase_infra.enums import EnumHandlerType, EnumHandlerTypeCategory\nfrom omnibase_infra.models.model_chain_canary_check_request import (\n    ModelChainCanaryCheckRequest,\n)\nfrom omnibase_infra.models.model_chain_canary_check_result import (\n    ModelChainCanaryCheckResult,\n)\n\n_VERDICT_GREEN = \"green\"\n_VERDICT_DISABLED = \"skipped_disabled\"\n\n_FLAGS = (\n    (\"probe_url\", \"--probe-url\"),\n    (\"tenant\", \"--tenant-id\"),\n    (\"task_type\", \"--task-type\"),\n    (\"budget_ms\", \"--budget-ms\"),\n    (\"terminal_bootstrap_servers\", \"--terminal-bootstrap-servers\"),\n    (\"quarantine_bootstrap_servers\", \"--quarantine-bootstrap-servers\"),\n    (\"projection_dsn_env\", \"--projection-dsn-env\"),\n    (\"ledger_dsn_env\", \"--ledger-dsn-env\"),\n    (\"expected_ledger_hops\", \"--expected-ledger-hops\"),\n    (\"deploy_agent_url\", \"--deploy-agent-url\"),\n    (\"deploy_wait_seconds\", \"--deploy-wait-seconds\"),\n)\n\n\ndef _skill_argv(request: ModelChainCanaryCheckRequest, state_root: str) -> list[str]:\n    argv = [\n        sys.executable,\n        \"-m\",\n        \"omnibase_core.cli.cli_commands\",\n        \"skill\",\n        \"chain_canary\",\n        \"--state-root\",\n        state_root,\n    ]\n    for field, flag in _FLAGS:\n        value = getattr(request, field)\n        if value not in (\"\", 0):\n            argv += [flag, str(value)]\n    return argv\n\n\ndef _could_not_run(reason: str) -> ModelChainCanaryCheckResult:\n    return ModelChainCanaryCheckResult(\n        success=False, outcome=\"could_not_run\", error_message=reason\n    )\n\n\ndef _receipt_text(request: ModelChainCanaryCheckRequest) -> str:\n    if request.replay_path:\n        with open(request.replay_path, encoding=\"utf-8\") as handle:\n            return handle.read()\n    # OMN-28023: the skill writes its capture files under a state root that defaults to\n    # ``.onex_state`` in the working directory, which is read-only in a runtime pod. A per-run\n    # directory under the system temp directory (the pod's writable volume) is its own and is\n    # removed with the run, so no state outlives a tick.\n    with tempfile.TemporaryDirectory(prefix=\"chain-canary-\") as state_root:\n        done = subprocess.run(\n            _skill_argv(request, state_root),\n            capture_output=True,\n            text=True,\n            check=False,\n            timeout=request.timeout_seconds,\n        )\n    return done.stdout\n\n\nclass HandlerChainCanaryCheck:\n    \"\"\"Run or replay the chain canary; only a green chain reads success.\"\"\"\n\n    @property\n    def handler_type(self) -> EnumHandlerType:\n        return EnumHandlerType.INFRA_HANDLER\n\n    @property\n    def handler_category(self) -> EnumHandlerTypeCategory:\n        return EnumHandlerTypeCategory.EFFECT\n\n    async def handle(\n        self, request: ModelChainCanaryCheckRequest\n    ) -> ModelChainCanaryCheckResult:\n        try:\n            # The canary runs for up to the request's timeout; off the loop, so the runtime's\n            # health probe and every other node keep running while it does (OMN-28023).\n            envelope = json.loads(await asyncio.to_thread(_receipt_text, request))\n        except (OSError, ValueError, subprocess.TimeoutExpired) as exc:\n            return _could_not_run(f\"chain canary left no readable receipt: {exc}\")\n        result = envelope.get(\"result\") if isinstance(envelope, dict) else None\n        if not isinstance(result, dict):\n            return _could_not_run(\"chain canary receipt carries no result object\")\n        verdict = str(result.get(\"verdict\", \"\"))\n        detail = str(result.get(\"detail\", \"\"))\n        if not verdict or verdict == _VERDICT_DISABLED:\n            return _could_not_run(\n                detail or f\"chain canary verdict {verdict or 'unknown'}\"\n            )\n        passed = verdict == _VERDICT_GREEN and result.get(\"success\") is True\n        return ModelChainCanaryCheckResult(\n            success=passed,\n            outcome=\"pass\" if passed else \"fail\",\n            verdict=verdict,\n            detail=detail,\n            links_proven=int(result.get(\"links_proven\", 0)),\n            links_total=int(result.get(\"links_total\", 0)),\n            error_message=None if passed else detail or f\"verdict {verdict}\",\n        )\n",
-    "contract_text": null
+    "contract_text": null,
+    "base_contract_text": null
    },
    {
     "path": "tests/integration/ci/test_chain_canary_check_read_only_root_omn28023.py",
     "old_path": null,
     "base_text": null,
     "head_text": "# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.\n# SPDX-License-Identifier: MIT\n\"\"\"The C15 check reads a receipt when the working directory is read-only (OMN-28023).\n\nThe lab dev runtime pod has a read-only root filesystem, and the ``chain_canary`` skill wrote\nits capture files under ``.onex_state`` in the working directory, so every tick left no readable\nreceipt. This runs the real skill command from a read-only working directory and holds that the\ncheck still reads a typed receipt from it.\n\nTicket: OMN-28023\n\"\"\"\n\nfrom __future__ import annotations\n\nimport json\nimport os\nimport stat\nfrom pathlib import Path\n\nimport pytest\n\nfrom omnibase_infra.handlers.handler_chain_canary_check import _receipt_text\nfrom omnibase_infra.models.model_chain_canary_check_request import (\n    ModelChainCanaryCheckRequest,\n)\n\npytestmark = pytest.mark.integration\n\n\n@pytest.mark.skipif(os.geteuid() == 0, reason=\"root ignores directory permissions\")\ndef test_a_read_only_working_directory_still_leaves_a_readable_receipt(\n    tmp_path: Path, monkeypatch: pytest.MonkeyPatch\n) -> None:\n    work = tmp_path / \"readonly\"\n    work.mkdir()\n    work.chmod(stat.S_IRUSR | stat.S_IXUSR)\n    monkeypatch.chdir(work)\n    try:\n        receipt = _receipt_text(\n            ModelChainCanaryCheckRequest(\n                probe_url=\"http://127.0.0.1:9\", timeout_seconds=120.0\n            )\n        )\n    finally:\n        work.chmod(stat.S_IRWXU)\n\n    envelope = json.loads(receipt)\n    assert isinstance(envelope, dict)\n    assert \"status\" in envelope\n    assert not (work / \".onex_state\").exists()\n",
-    "contract_text": null
+    "contract_text": null,
+    "base_contract_text": null
    },
    {
     "path": "tests/unit/handlers/test_handler_chain_canary_check_state_root.py",
     "old_path": null,
     "base_text": null,
     "head_text": "# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.\n# SPDX-License-Identifier: MIT\n\"\"\"The C15 check runs the canary skill with a writable state root, off the loop (OMN-28023).\n\nOn the lab dev bus the consumer's pod has a read-only root filesystem. The\n``chain_canary`` skill writes capture files under ``--state-root``, which defaults\nto ``.onex_state`` in the working directory, so every tick failed with\n``Read-only file system`` and the check read ``could_not_run``. These tests hold\nthat the live run names a per-run state root under the system temp directory, that\nthe directory is gone after the run, and that the run does not block the loop.\n\nTicket: OMN-28023\n\"\"\"\n\nfrom __future__ import annotations\n\nimport asyncio\nimport json\nimport subprocess\nimport tempfile\nimport time\nfrom pathlib import Path\n\nimport pytest\n\nfrom omnibase_infra.handlers import handler_chain_canary_check as module\nfrom omnibase_infra.handlers.handler_chain_canary_check import (\n    HandlerChainCanaryCheck,\n)\nfrom omnibase_infra.models.model_chain_canary_check_request import (\n    ModelChainCanaryCheckRequest,\n)\n\npytestmark = pytest.mark.unit\n\n_GREEN = {\n    \"result\": {\n        \"verdict\": \"green\",\n        \"success\": True,\n        \"detail\": \"terminal on the bus\",\n        \"links_proven\": 5,\n        \"links_total\": 5,\n    }\n}\n\n\nclass _Recorder:\n    \"\"\"A stand-in for ``subprocess.run`` that records the argv and the state root.\"\"\"\n\n    def __init__(self, stdout: str, delay: float = 0.0) -> None:\n        self.stdout = stdout\n        self.delay = delay\n        self.argv: list[str] = []\n        self.state_root_existed = False\n\n    def __call__(\n        self, argv: list[str], **_: object\n    ) -> subprocess.CompletedProcess[str]:\n        self.argv = list(argv)\n        root = Path(argv[argv.index(\"--state-root\") + 1])\n        self.state_root_existed = root.is_dir()\n        if self.delay:\n            time.sleep(self.delay)\n        return subprocess.CompletedProcess(argv, 0, self.stdout, \"\")\n\n\ndef _request() -> ModelChainCanaryCheckRequest:\n    return ModelChainCanaryCheckRequest(\n        probe_url=\"http://probe.example:1\", timeout_seconds=30.0\n    )\n\n\ndef test_live_run_names_a_per_run_state_root_under_the_temp_directory(\n    monkeypatch: pytest.MonkeyPatch,\n) -> None:\n    recorder = _Recorder(json.dumps(_GREEN))\n    monkeypatch.setattr(module.subprocess, \"run\", recorder)\n\n    result = asyncio.run(HandlerChainCanaryCheck().handle(_request()))\n\n    assert result.outcome == \"pass\"\n    root = Path(recorder.argv[recorder.argv.index(\"--state-root\") + 1])\n    assert root.parent == Path(tempfile.gettempdir())\n    assert recorder.state_root_existed\n    assert not root.exists(), \"the state root must not outlive the run\"\n    # The skill's own options come before its flags, and the flags still follow.\n    assert recorder.argv.index(\"--state-root\") < recorder.argv.index(\"--probe-url\")\n\n\ndef test_state_root_is_never_the_working_directory_default(\n    monkeypatch: pytest.MonkeyPatch,\n) -> None:\n    recorder = _Recorder(json.dumps(_GREEN))\n    monkeypatch.setattr(module.subprocess, \"run\", recorder)\n\n    asyncio.run(HandlerChainCanaryCheck().handle(_request()))\n\n    root = recorder.argv[recorder.argv.index(\"--state-root\") + 1]\n    assert Path(root).is_absolute()\n    assert Path(root).name != \".onex_state\"\n\n\ndef test_a_running_canary_does_not_block_the_event_loop(\n    monkeypatch: pytest.MonkeyPatch,\n) -> None:\n    recorder = _Recorder(json.dumps(_GREEN), delay=0.5)\n    monkeypatch.setattr(module.subprocess, \"run\", recorder)\n\n    async def scenario() -> int:\n        ticks = 0\n\n        async def heartbeat() -> None:\n            nonlocal ticks\n            while True:\n                await asyncio.sleep(0.02)\n                ticks += 1\n\n        beat = asyncio.create_task(heartbeat())\n        await HandlerChainCanaryCheck().handle(_request())\n        beat.cancel()\n        return ticks\n\n    # A blocked loop would let the heartbeat run once at most while the canary ran.\n    assert asyncio.run(scenario()) >= 5\n\n\ndef test_an_unreadable_receipt_is_could_not_run(\n    monkeypatch: pytest.MonkeyPatch,\n) -> None:\n    monkeypatch.setattr(module.subprocess, \"run\", _Recorder(\"\"))\n\n    result = asyncio.run(HandlerChainCanaryCheck().handle(_request()))\n\n    assert result.outcome == \"could_not_run\"\n",
-    "contract_text": null
+    "contract_text": null,
+    "base_contract_text": null
    }
   ],
   "policy": {
@@ -48,36 +59,96 @@
     "protocol_"
    ],
    "ignored_dirs": [
-    "tests",
-    "docs",
-    "examples",
-    "fixtures"
+    "tests"
    ],
    "ignored_prefixes": [
     "test_",
     "conftest"
    ],
    "field_rule_decorators": [
-    "field_validator",
-    "model_validator",
-    "field_serializer",
-    "model_serializer"
+    "pydantic.field_validator",
+    "pydantic.model_validator",
+    "pydantic.field_serializer",
+    "pydantic.model_serializer"
+   ],
+   "dataclass_decorators": [
+    "dataclasses.dataclass",
+    "pydantic.dataclasses.dataclass"
+   ],
+   "field_calls": [
+    "pydantic.Field",
+    "dataclasses.field",
+    "pydantic.AfterValidator",
+    "pydantic.BeforeValidator",
+    "pydantic.PlainValidator",
+    "pydantic.PlainSerializer"
+   ],
+   "effect_builtins": [
+    "open",
+    "exec",
+    "eval",
+    "compile",
+    "__import__",
+    "input"
+   ],
+   "effect_methods": [
+    "read_text",
+    "write_text",
+    "read_bytes",
+    "write_bytes",
+    "iterdir",
+    "glob",
+    "rglob",
+    "unlink",
+    "mkdir",
+    "rmdir",
+    "touch",
+    "stat",
+    "exists",
+    "is_file",
+    "is_dir",
+    "isfile",
+    "isdir",
+    "open"
+   ],
+   "effect_names": [
+    "subprocess",
+    "socket",
+    "requests",
+    "httpx",
+    "aiohttp",
+    "urllib.request",
+    "shutil",
+    "runpy",
+    "importlib.import_module",
+    "asyncio.run",
+    "sys.stdin",
+    "os"
+   ],
+   "pure_names": [
+    "os.path",
+    "os.sep",
+    "os.linesep",
+    "os.pathsep",
+    "os.PathLike",
+    "os.fspath"
    ]
   },
+  "modules": {},
   "commits": []
  },
  "response": {
   "status": "failed",
-  "files_judged": 3,
+  "files_judged": 4,
   "findings": [
    {
     "path": "src/omnibase_infra/handlers/handler_chain_canary_check.py",
-    "line": 68,
+    "line": 45,
     "rule": "logic-outside-nodes",
-    "name": "_receipt_text",
-    "logic_lines": 36,
-    "allowed_lines": 35,
-    "message": "src/omnibase_infra/handlers/handler_chain_canary_check.py:68: [logic-outside-nodes] _receipt_text grows this file's logic from 35 to 36 lines and it may only shrink; write it in a handler class with a handle method that the contract names, in src/omnibase_infra/nodes/node_<name>/handlers/handler_<name>.py"
+    "name": "_skill_argv",
+    "logic_size": 266,
+    "allowed_size": 251,
+    "message": "src/omnibase_infra/handlers/handler_chain_canary_check.py:45: [logic-outside-nodes] _skill_argv grows this file's logic from 251 to 266 syntax nodes and it may only shrink; write it in a handler class with a handle method that the contract names, in src/omnibase_infra/nodes/node_<name>/handlers/handler_<name>.py"
    }
   ],
   "shares": []
