@@ -921,6 +921,13 @@ fenced_node_migrations:
   # ruling. No lane release is added here.
   - id: "node:node_projection_delegation_capability_map:0002_force_rls_delegation_capability_cells.sql"
     ticket: "OMN-20169"
+  # OMN-28279: 0004 enables FORCE ROW LEVEL SECURITY on
+  # delegation_capability_code_jobs. It is split out of 0003 (the create and the
+  # writer's grant) and fenced on arrival, so 0003 applies on every lane while
+  # only the FORCE step waits for a separate operator-sequenced release. No lane
+  # release is added here.
+  - id: "node:node_projection_delegation_capability_map:0004_force_rls_delegation_capability_code_jobs.sql"
+    ticket: "OMN-28279"
   # OMN-19991: 0002 enables FORCE ROW LEVEL SECURITY on local_alerts. It is split out of 0000
   # (the create) and fenced on arrival, so 0000 and the 0001 grants apply on a
   # fresh database while only the FORCE step waits. Its release is a separate

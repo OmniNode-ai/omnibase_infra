@@ -114,7 +114,14 @@ def test_only_the_force_rls_step_is_fenced() -> None:
         for entry in manifest["fenced_node_migrations"]
         if entry["id"].startswith(f"node:{_NODE}:")
     ]
-    assert entries == [{"id": f"node:{_NODE}:{_FORCE_RLS}", "ticket": "OMN-20169"}]
+    # OMN-28279 adds the code job table's own FORCE step, fenced the same way.
+    assert entries == [
+        {"id": f"node:{_NODE}:{_FORCE_RLS}", "ticket": "OMN-20169"},
+        {
+            "id": f"node:{_NODE}:0004_force_rls_delegation_capability_code_jobs.sql",
+            "ticket": "OMN-28279",
+        },
+    ]
 
 
 @pytest.mark.parametrize("profile", _PROFILES)
