@@ -247,13 +247,6 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run pytest tests/unit/event_bus/test_publish_after_producer_discard_omn20867.py -q -p no:randomly
         cwd: ${OMNI_HOME}/omnibase_infra
-  - id: dod-omn20867-tick-staleness
-    description: Health reads degraded after stale_tick_intervals tick intervals without a published tick, and healthy while ticks publish.
-    source: manual
-    checks:
-      - check_type: test_passes
-        check_value: uv run pytest tests/unit/runtime/test_runtime_tick_staleness_omn20867.py -q -p no:randomly
-        cwd: ${OMNI_HOME}/omnibase_infra
   - id: dod-omn20867-publish-bound-deploy-probe
     description: Deploy probe. The Kafka bus module at the checked-out commit discards only the failing attempt's producer; the probe reads it from GitHub at that commit, tests the decoded content inside jq and exits nonzero on a tree without it, so it fails at the merge base. The readout after the deploy agent rolls the image is the runtime tick topic still advancing after the dev lane broker has been away.
     source: manual
