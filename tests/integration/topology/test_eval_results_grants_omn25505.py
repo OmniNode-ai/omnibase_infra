@@ -74,9 +74,10 @@ def test_control_removing_the_grant_is_reported_as_missing() -> None:
             assert _declared_from(broken, table) == set(), (profile, table)
 
 
-def test_the_three_eval_results_migrations_are_vendored() -> None:
+def test_the_eval_results_migrations_are_vendored() -> None:
     assert sorted(path.name for path in _VENDORED.glob("*.sql")) == [
         "0000_create_eval_results_tables.sql",
         "0001_grant_tenant_projection_writer_eval_results.sql",
         "0002_force_rls_eval_results_tables.sql",
+        "0003_add_model_call_ids.sql",
     ]
