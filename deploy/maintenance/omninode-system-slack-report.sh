@@ -387,8 +387,15 @@ RUNTIME_LANE_UNPROBED=(
 # runtime port is not probed and its containers' exits are not reported (AC51,
 # OMN-24239). One `<lane> <compose project>` line each. An unreadable manifest
 # retires nothing, so every lane keeps alerting. The path is the census one
-# (OMN-20934).
-manifest="${OMNINODE_CENSUS_MANIFEST:-${ONEX_WORKSPACE_CONFIG_ROOT:-}/config/lab/lane-census/lane-manifest.yaml}"
+# (OMN-20934). The report units name no config root, so without one it is the
+# root the installed lane-census unit of the census owner declares.
+_census_owner_home() {
+  local home
+  home=$(getent passwd "${OMNINODE_CENSUS_OWNER:-jonah}" 2>/dev/null | cut -d: -f6) || true
+  printf '%s' "${home:-$HOME}"
+}
+
+manifest="${OMNINODE_CENSUS_MANIFEST:-${ONEX_WORKSPACE_CONFIG_ROOT:-$(sed -n 's/^Environment=ONEX_WORKSPACE_CONFIG_ROOT=//p' "$(_census_owner_home)/.config/systemd/user/onex-disk-gc.service.d/20-lane-census.conf" 2>/dev/null || true)}/config/lab/lane-census/lane-manifest.yaml}"
 RETIRED_LANES=$([[ ! -r "$manifest" ]] || "${OMNINODE_CENSUS_PYTHON:-python3}" -c 'import sys,yaml;[print(n,s["compose_project"]) for n,s in yaml.safe_load(open(sys.argv[1]))["lanes"].items() if s.get("retired") is True]' "$manifest" || true)
 
 # Resolve a lane's main runtime port, or emit $LANE_PORT_UNRESOLVED. A value that
@@ -1318,12 +1325,6 @@ check_dev_broker() {
 # caller's. Resolve that owner through getent rather than assuming the two are
 # the same account. The repository root is the deployed checkout, the same
 # /data tree this script already reads its env file and writes its logs under.
-_census_owner_home() {
-  local home
-  home=$(getent passwd "${OMNINODE_CENSUS_OWNER:-jonah}" 2>/dev/null | cut -d: -f6)
-  printf '%s' "${home:-$HOME}"
-}
-
 check_census_drift() {
   local live checker python_bin repo owner_home
   owner_home=$(_census_owner_home)

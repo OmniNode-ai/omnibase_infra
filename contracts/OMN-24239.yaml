@@ -266,12 +266,15 @@ dod_evidence:
         check_value: uv run --frozen pytest tests/integration/handlers/test_runner_store_prefix_by_address_omn24239.py -n 0 --no-cov -q
         cwd: .
   - id: dod-omn24239-reporter-retired-copy
-    description: 'The host report skips the runtime port of a lane the lane manifest declares retired, does not report the non-zero exits of that compose project, and no longer probes the retired copy projection port. A test drives the real script with invented project names. Declaring the retired lane in the private lane manifest is a separate change and is not covered.'
+    description: 'The host report skips the runtime port of a lane the lane manifest declares retired, does not report the non-zero exits of that compose project, and no longer probes the retired copy projection port. Tests drive the real script with invented project names, one of them in the installed layout, where no report unit names a config root and the manifest is read under the root the census owner lane-census unit declares. Declaring the retired lane in the private lane manifest is a separate change and is not covered.'
     source: manual
     binds_ac: [AC51]
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/scripts/test_omninode_system_slack_report.py -n 0 --no-cov -q -k retired_copy
+        cwd: .
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/scripts/test_slack_report_retired_copy_installed_layout_omn24239.py -n 0 --no-cov -q
         cwd: .
   - id: dod-omn24239-integration-proof-retired
     description: 'Post-deploy probe: the newest report log on h201 carries the dev runtime row and no projection-api row for the retired copy. The host holds the change only after it merges and the maintenance sync installs it, so a pull request runner cannot pass it; only the local Done gate runs it.'
