@@ -320,6 +320,8 @@ migrations:
   forward/nodes/node_projection_delegation_capability_map/0000_create_delegation_capability_cells.sql: forward-only
   forward/nodes/node_projection_delegation_capability_map/0001_grant_tenant_projection_writer_delegation_capability_cells.sql: expand-only
   forward/nodes/node_projection_delegation_capability_map/0002_force_rls_delegation_capability_cells.sql: forward-only
+  forward/nodes/node_projection_delegation_capability_map/0003_create_delegation_capability_code_jobs.sql: forward-only
+  forward/nodes/node_projection_delegation_capability_map/0004_force_rls_delegation_capability_code_jobs.sql: forward-only
   forward/nodes/node_projection_delegation_disposition/0000_create_delegation_dispositions.sql: forward-only # ALTER COLUMN; ADD CONSTRAINT; ROW LEVEL SECURITY; DROP
   forward/nodes/node_projection_delegation_disposition/0001_grant_tenant_projection_writer_delegation_dispositions.sql: expand-only
   forward/nodes/node_projection_delegation_disposition/0002_force_rls_delegation_dispositions.sql: forward-only # ENABLE/FORCE ROW LEVEL SECURITY; DROP
@@ -572,6 +574,8 @@ migrations:
   forward/nodes/node_savings_estimation_compute/0001_create_savings_signal_tables.sql: forward-only # EXECUTE; ALTER TABLE ADD CONSTRAINT SAVINGS_INJECTION_SIGNALS_PKEY; ALTER TABLE ADD CONSTRAINT SAVINGS_INJECTI
   forward/nodes/node_savings_estimation_compute/0002_create_savings_correlation_finalizations.sql: forward-only # ALTER TABLE ADD CONSTRAINT SAVINGS_CORRELATION_FINALIZATIONS_PKEY
   forward/nodes/node_savings_estimation_compute/0003_grant_role_omnidash_force_rls_select_omn27960.sql: forward-only # DO block with static GRANTs: the grantee is resolved, never named
+  forward/nodes/node_savings_estimation_compute/0004_grant_role_omnidash_force_rls_select_omn28279.sql: forward-only # DO block with static GRANTs: the grantee is resolved, never named
+  forward/nodes/node_savings_estimation_compute/0005_grant_tenant_projection_writer_code_jobs_omn28279.sql: forward-only # GRANT only
   intelligence/000_extensions.sql: expand-only
   intelligence/001_create_fsm_state_table.sql: forward-only # CREATE OR REPLACE; DROP; TRIGGER on an existing table
   intelligence/002_create_fsm_state_history.sql: forward-only # CREATE OR REPLACE; DROP; TRIGGER on an existing table; DELETE

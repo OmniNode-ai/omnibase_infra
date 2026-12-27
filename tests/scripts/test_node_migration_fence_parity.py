@@ -572,6 +572,8 @@ FENCED_LOCAL_ENVIRONMENT_RLS_IDS = (
 # The create and tenant_projection_writer grant apply on every lane.
 FENCED_DELEGATION_CAPABILITY_MAP_RLS_IDS = (
     "node:node_projection_delegation_capability_map:0002_force_rls_delegation_capability_cells.sql",
+    # OMN-28279: the code job table follows the same split; its FORCE step is 0004.
+    "node:node_projection_delegation_capability_map:0004_force_rls_delegation_capability_code_jobs.sql",
 )
 # OMN-19991 and OMN-19986: local_alerts and local_identity follow the same split
 # as local_environment: only the FORCE step, 0002, is fenced on arrival; this
