@@ -1,0 +1,24 @@
+{
+  "_provenance": {
+    "captured_utc": "2026-12-27T06:45:06Z",
+    "source": "ONEX_MIGRATION_PROOF_REQUIRE_PG=1 uv run pytest tests/unit/migrations/test_criterion_readings_omn28328.py -m ephemeral_pg -v -rs --tb=short -p no:randomly -n 0, on a lab host with a throwaway PostgreSQL 16 cluster; the test names that reported PASSED and the summary counts copied",
+    "source_sha256": "77ce872fe11884d286d51cf7d5432dccd07c07be1aa4ff4d6dd6bf90390fbbc1"
+  },
+  "exit_code": 0,
+  "summary": "13 passed, 23 deselected",
+  "passed": [
+    "test_control_columns_apply_twice_to_an_empty_table",
+    "test_control_columns_are_empty_for_every_row_stored_before",
+    "test_control_columns_accept_a_whole_reading",
+    "test_control_columns_refuse_by_name",
+    "test_control_columns_refuse_by_name",
+    "test_control_columns_refuse_by_name",
+    "test_control_columns_refuse_by_name",
+    "test_control_columns_refuse_by_name",
+    "test_control_columns_refuse_by_name",
+    "test_control_columns_refuse_by_name",
+    "test_control_columns_refuse_by_name",
+    "test_control_columns_refuse_by_name",
+    "test_control_columns_leave_the_runtime_without_delete"
+  ]
+}

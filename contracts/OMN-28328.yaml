@@ -3,8 +3,8 @@
 schema_version: 1.0.0
 ticket_id: OMN-28328
 title: The forward-migration runner carries the table of second-worker criterion readings
-summary: "A second worker's lab reading of a requirement is stored in omninode_internal.criterion_readings. The runner reads only this repository's vendored tree, so the migration is declared here and granted to the runtime account in every topology profile. AC3 and AC4 are delivered in omnimarket and this file proves neither of them."
-delivers: [AC1]
+summary: "A second worker's lab reading of a requirement is stored in omninode_internal.criterion_readings. The runner reads only this repository's vendored tree, so the migration is declared here and granted to the runtime account in every topology profile. A second file adds nullable columns for the control of a reading, the reason of a refused one and a contradiction. AC3 to AC6 are delivered in omnimarket and this file proves none of them. A second worker accepted AC7 by hash; the record is on its criterion pin item."
+delivers: [AC7]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -14,6 +14,11 @@ requirements:
     acceptance:
       - id: AC1
         statement: "AC1: the table `omninode_internal.criterion_readings` keeps every reading as its own row, refuses a hash that is not 64 hex characters and an unknown verdict, and gives the runtime role no right to delete a row -- falsifier: `uv run pytest tests/unit/migrations/test_criterion_readings_omn28328.py -q -k criterion_readings` in omnibase_infra fails at the merge base and passes at the branch head"
+  - id: req-omn28328-control-columns
+    statement: The table can keep the control of a reading, the reason of a refused one and a contradiction.
+    acceptance:
+      - id: AC7
+        statement: "AC7: the table keeps the control's command and line, the reason of a refused reading and a contradiction in columns that are empty for every row stored before, no default looks like a control, and the runtime role still has no right to delete a reading -- falsifier: `uv run pytest tests/unit/migrations/test_criterion_readings_omn28328.py -q -k control_columns` in omnibase_infra fails at the merge base and passes at the branch head"
 evidence_requirements: []
 emergency_bypass:
   enabled: false
@@ -29,6 +34,28 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run pytest tests/unit/migrations/test_criterion_readings_omn28328.py -q
         cwd: .
+  - id: dod-omn28328-control-columns
+    description: "AC7: four nullable columns without a default, applied on a real PostgreSQL twice, on an empty table and on rows of each verdict; bad values are refused by name and the runtime holds no DELETE."
+    source: manual
+    binds_ac: [AC7]
+    execution_scope: hosted_and_local
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/migrations/test_criterion_readings_omn28328.py -q -k control_columns
+        cwd: .
+  - id: dod-omn28328-ac7-criterion-pin
+    description: The live AC7 criterion is accepted here by hash. The criterion is bound by dod-omn28328-control-columns; this item carries the pin and no binding.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/migrations/test_criterion_readings_omn28328.py -q -k control_columns
+        cwd: .
+    ac_bindings:
+      - label: AC7
+        criterion_hash: 0a86117d07e09a51fc74139442db3b4710c9d2a558cfae8f137bcfcc33536e3a
+        proposed_by: lane=q-rsd-readingcolumns-0650
+        accepted_by: lane=q-rsd-columnsreader-0800
+        accepted_at: "2026-12-27T08:26:19Z"
   - id: dod-omn28328-integration-proof
     description: Run the criterion readings migration test at the pushed revision on a lab worker. It binds no criterion.
     source: manual
