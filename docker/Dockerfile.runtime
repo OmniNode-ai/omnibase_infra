@@ -690,6 +690,8 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     gh \
     # jq applies the --jq filters of the verifier's GitHub shim (OMN-25856).
     jq \
+    # ps reads the process table for checks the verifier runs (OMN-25856).
+    procps \
     # git is required by gh and session health repo probes.
     # SSH supports runtime-owned host/session probes.
     git \
