@@ -4,7 +4,7 @@ schema_version: 1.0.0
 ticket_id: OMN-28279
 title: "The forward-migration runner carries the code job count table"
 summary: >-
-  omnibase_infra vendors migrations 0003 and 0004 of omnimarket's node_projection_delegation_capability_map byte for byte from omnimarket#9331, and lists delegation_capability_code_jobs for tenant_projection_writer in the topology. This change counts no job; of the ticket's criteria it delivers AC6 only. No lane database was changed.
+  omnibase_infra vendors migrations 0003 and 0004 of omnimarket's node_projection_delegation_capability_map byte for byte from omnimarket#9331, and lists delegation_capability_code_jobs for tenant_projection_writer in the topology. Two infra-owned migrations (node_savings_estimation_compute 0004 and 0005) grant role_omnidash SELECT and tenant_projection_writer SELECT, INSERT and UPDATE on the table. This change counts no job; of the ticket's criteria it delivers AC6 only. No lane database was changed.
 delivers: [AC6]
 is_seam_ticket: false
 interface_change: false

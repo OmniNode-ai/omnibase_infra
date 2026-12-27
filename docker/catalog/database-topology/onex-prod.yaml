@@ -295,6 +295,7 @@ databases:
               - delegation_budget_applied_events
               - delegation_budget_state
               - delegation_capability_cells
+              - delegation_capability_code_jobs
               - delegation_dispositions
               - delegation_eval_item_verdicts
               - delegation_eval_items
@@ -607,5 +608,5 @@ source:
   profile_catalog_path: src/omnibase_infra/topology/application_database_profiles.yaml
   profile_catalog_sha256: 690ada1927fc31465fd1d80435e82c96394fa05d49bd433e30242ea014fa740f
   repository: OmniNode-ai/omnibase_infra
-  sha256: d21cb9f056450a3e3116742ca643131ec41912ad4cdb7ce31fc237e13f4a39bd
+  sha256: ef3b9d9bb4fa41ecdbd21335302b3b24162325bce5ff6d511a6b470e41d406e7
 topology_instance: onex-prod
