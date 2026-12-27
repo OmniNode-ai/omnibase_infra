@@ -500,7 +500,7 @@ def test_a_shared_cache_that_eviction_cannot_bring_under_its_cap_is_emptied(
 
     assert result.returncode == 0, result.stderr
     assert shared.is_dir()
-    assert list(shared.iterdir()) == []
+    assert [p.name for p in shared.iterdir()] == [".lock"]
 
 
 @needs_gnu

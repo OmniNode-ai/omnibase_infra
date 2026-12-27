@@ -641,13 +641,17 @@ configs:
         ''|*[!0-9]*) ;;
         *)
           if [ -d "$${shared}" ] && [ "$$(du -sm -- "$${shared}/" | cut -f1)" -gt "$${cap}" ]; then
-            find "$${shared}/" -mindepth 5 -maxdepth 5 -type d -printf '%T@ %p\n' | sort -n | cut -d' ' -f2- |
-              while IFS= read -r old; do
-                [ "$$(du -sm -- "$${shared}/" | cut -f1)" -gt "$${cap}" ] || break
-                rm -rf -- "$${old}"
-              done
-            [ "$$(du -sm -- "$${shared}/" | cut -f1)" -le "$${cap}" ] || find "$${shared}/" -mindepth 1 -delete
-            echo "[runner-job-completed] terraform plugin cache was over its $${cap} MB cap; trimmed"
+            # OMN-24054: one trim at a time across the pool, and none while a `flock -s` on the cache lock is held.
+            (
+              flock -n 9 || { echo "[runner-job-completed] terraform plugin cache is locked by another runner; not trimmed"; exit 0; }
+              find "$${shared}/" -mindepth 5 -maxdepth 5 -type d -printf '%T@ %p\n' | sort -n | cut -d' ' -f2- |
+                while IFS= read -r old; do
+                  [ "$$(du -sm -- "$${shared}/" | cut -f1)" -gt "$${cap}" ] || break
+                  rm -rf -- "$${old}"
+                done
+              [ "$$(du -sm -- "$${shared}/" | cut -f1)" -le "$${cap}" ] || find "$${shared}/" -mindepth 1 -maxdepth 1 ! -name .lock -exec rm -rf -- {} +
+              echo "[runner-job-completed] terraform plugin cache was over its $${cap} MB cap; trimmed"
+            ) 9>>"$${shared}/.lock" || echo "[runner-job-completed] could not lock the terraform plugin cache; not trimmed" >&2
           fi
           ;;
       esac
