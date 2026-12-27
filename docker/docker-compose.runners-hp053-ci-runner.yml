@@ -149,6 +149,7 @@ x-runner-base: &runner-base
     RUNNER_GROUP: omnibase-ci
     ACTIONS_RUNNER_HOOK_JOB_STARTED: /opt/onex-runner-hooks/runner-job-started.sh
     RUNNER_DIAG_LOG_MAX_AGE_DAYS: "3"
+    RUNNER_TERRAFORM_PLUGIN_CACHE_MAX_MB: "8192"
     UV_CONCURRENT_DOWNLOADS: "1"
     UV_CONCURRENT_BUILDS: "1"
     UV_CONCURRENT_INSTALLS: "1"
@@ -609,6 +610,23 @@ configs:
         mkdir -p -- "$${tools}" && rm -rf -- "$${link}" && ln -s -- "$${shared}" "$${link}" ||
           echo "[runner-job-completed] could not link $${link} to $${shared}" >&2
       fi
+      # OMN-24054: the cache has its own size cap. CI's cap runs `du -sm` on the tool cache link, which reads 0, so the target
+      # is measured here. Oldest provider versions go first; a cache still over the cap is emptied.
+      cap="$${RUNNER_TERRAFORM_PLUGIN_CACHE_MAX_MB:-}"
+      case "$${cap}" in
+        ''|*[!0-9]*) ;;
+        *)
+          if [ -d "$${shared}" ] && [ "$$(du -sm -- "$${shared}/" | cut -f1)" -gt "$${cap}" ]; then
+            find "$${shared}/" -mindepth 5 -maxdepth 5 -type d -printf '%T@ %p\n' | sort -n | cut -d' ' -f2- |
+              while IFS= read -r old; do
+                [ "$$(du -sm -- "$${shared}/" | cut -f1)" -gt "$${cap}" ] || break
+                rm -rf -- "$${old}"
+              done
+            [ "$$(du -sm -- "$${shared}/" | cut -f1)" -le "$${cap}" ] || find "$${shared}/" -mindepth 1 -delete
+            echo "[runner-job-completed] terraform plugin cache was over its $${cap} MB cap; trimmed"
+          fi
+          ;;
+      esac
       work="$$(realpath -m -- "$${home}/$${RUNNER_WORK_DIR:-_work}")"
       case "$${work}" in "$${home}"/?*) ;; *) echo "[runner-job-completed] refusing $${work}: not under the runner home" >&2; exit 0 ;; esac
       [ -d "$${work}" ] || exit 0

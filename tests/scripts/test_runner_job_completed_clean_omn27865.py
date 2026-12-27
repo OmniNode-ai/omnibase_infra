@@ -142,10 +142,14 @@ def _run_completed(
     refuse_sudo_in: Path | None = None,
     diag_days: str | None = None,
     shared: Path | None = None,
+    cap_mb: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     env = dict(os.environ)
     env.pop("RUNNER_DIAG_LOG_MAX_AGE_DAYS", None)
     env.pop("RUNNER_WORK_DIR", None)
+    env.pop("RUNNER_TERRAFORM_PLUGIN_CACHE_MAX_MB", None)
+    if cap_mb is not None:
+        env["RUNNER_TERRAFORM_PLUGIN_CACHE_MAX_MB"] = cap_mb
     # A CI runner sets these; the hook must only ever act on the scratch runner home here.
     env.pop("RUNNER_TOOL_CACHE", None)
     env.pop("AGENT_TOOLSDIRECTORY", None)
@@ -443,3 +447,70 @@ def test_no_shared_mount_leaves_the_tool_cache_copy_alone(
     assert result.returncode == 0, result.stderr
     assert not local.is_symlink()
     assert (local / "old").is_dir()
+
+
+def _provider(shared: Path, version: str, age_days: int, mib: int) -> Path:
+    """One provider version in terraform's `host/namespace/type/version/os_arch` cache layout."""
+    folder = shared / "registry.terraform.io/hashicorp/aws" / version / "linux_amd64"
+    folder.mkdir(parents=True)
+    (folder / "terraform-provider-aws").write_bytes(os.urandom(mib * 1024 * 1024))
+    stamp = time.time() - age_days * 86400
+    os.utime(folder, (stamp, stamp))
+    return folder
+
+
+@pytest.mark.parametrize("compose", COMPOSES)
+def test_every_runner_declares_a_size_cap_for_the_shared_terraform_cache(
+    compose: str,
+) -> None:
+    for name, service in _document(compose)["services"].items():
+        cap = service["environment"]["RUNNER_TERRAFORM_PLUGIN_CACHE_MAX_MB"]
+        assert int(cap) > 0, name
+
+
+@needs_gnu
+def test_a_shared_cache_over_its_cap_does_not_read_as_empty_through_the_link(
+    hook: Path, tmp_path: Path
+) -> None:
+    """CI's own cap runs `du -sm` on the tool cache link, which reads 0, so the pool's hook must measure the target."""
+    runner_home = tmp_path / "actions-runner"
+    _populate(runner_home)
+    shared = tmp_path / "shared-terraform"
+    old = _provider(shared, "5.0.0", age_days=30, mib=2)
+    new = _provider(shared, "5.1.0", age_days=1, mib=2)
+
+    result = _run_completed(hook, runner_home, shared=shared, cap_mb="3")
+
+    assert result.returncode == 0, result.stderr
+    assert not old.exists()
+    assert new.is_dir()
+
+
+@needs_gnu
+def test_a_shared_cache_that_eviction_cannot_bring_under_its_cap_is_emptied(
+    hook: Path, tmp_path: Path
+) -> None:
+    runner_home = tmp_path / "actions-runner"
+    _populate(runner_home)
+    shared = tmp_path / "shared-terraform"
+    shared.mkdir()
+    (shared / "stray").write_bytes(os.urandom(2 * 1024 * 1024))
+
+    result = _run_completed(hook, runner_home, shared=shared, cap_mb="1")
+
+    assert result.returncode == 0, result.stderr
+    assert shared.is_dir()
+    assert list(shared.iterdir()) == []
+
+
+@needs_gnu
+def test_a_shared_cache_under_its_cap_is_kept(hook: Path, tmp_path: Path) -> None:
+    runner_home = tmp_path / "actions-runner"
+    _populate(runner_home)
+    shared = tmp_path / "shared-terraform"
+    kept = _provider(shared, "5.0.0", age_days=30, mib=2)
+
+    result = _run_completed(hook, runner_home, shared=shared, cap_mb="8192")
+
+    assert result.returncode == 0, result.stderr
+    assert kept.is_dir()
