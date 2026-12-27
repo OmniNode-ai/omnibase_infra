@@ -98,3 +98,16 @@ dod_evidence:
         proposed_by: lane=q-rsd-hotloada-1500
         accepted_by: lane=accept7028-1630
         accepted_at: "2026-12-26T17:28:23Z"
+  - id: dod-omn28534-ac5-criterion-pin
+    description: The live AC5 criterion is accepted here by hash. The criterion is bound by dod-omn28534-sent-contract-no-database; this item carries the pin and no binding.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/runtime/test_contract_hotload_replace_one_copy.py -q --no-cov -n 0 -p no:randomly -k no_database_needed
+        cwd: .
+    ac_bindings:
+      - label: AC5
+        criterion_hash: 9962c3652d214b955ff822e8cd7c8f372f14d4093c7c9b999b5db3e93a3b7279
+        proposed_by: lane=q-rsd-hotloadb-1740
+        accepted_by: lane=q-rsd-hotloadreader2-2359
+        accepted_at: "2026-12-27T00:42:09Z"
