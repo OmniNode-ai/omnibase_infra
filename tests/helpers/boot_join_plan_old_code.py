@@ -10,16 +10,19 @@ code's own ``split_in_use``.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Collection
+from collections.abc import Awaitable, Callable, Collection, Sequence
 from unittest.mock import MagicMock, patch
 
+from omnibase_infra.enums import EnumConsumerGroupPurpose
 from omnibase_infra.event_bus.model_contract_attach_exclusion import (
     ModelContractAttachExclusion,
 )
 from omnibase_infra.event_bus.model_topic_readiness_config import (
     ModelTopicReadinessConfig,
 )
+from omnibase_infra.event_bus.models import ModelEventMessage
 from omnibase_infra.handlers.kafka_demand_measure import split_in_use
+from omnibase_infra.models import ModelNodeIdentity
 from omnibase_infra.runtime.auto_wiring.handler_wiring import (
     subscribe_wired_contract_topics,
     wire_from_manifest,
@@ -108,12 +111,54 @@ def _as_reported(
     return result.model_copy(update=update)
 
 
+class _OwnerRecordingBus(RecordingKafkaBus):
+    """Also records which contract each join is for, so a topic may be shared."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.owners: list[tuple[str, str]] = []
+
+    async def subscribe(
+        self,
+        topic: str,
+        node_identity: ModelNodeIdentity | None = None,
+        on_message: Callable[[ModelEventMessage], Awaitable[None]] | None = None,
+        *,
+        group_id: str | None = None,
+        purpose: EnumConsumerGroupPurpose = EnumConsumerGroupPurpose.CONSUME,
+        required_for_readiness: bool = False,
+        auto_offset_reset: str | None = None,
+    ) -> Callable[[], Awaitable[None]]:
+        assert node_identity is not None
+        self.owners.append((node_identity.node_name, topic))
+        return await super().subscribe(
+            topic,
+            node_identity,
+            on_message,
+            group_id=group_id,
+            purpose=purpose,
+            required_for_readiness=required_for_readiness,
+            auto_offset_reset=auto_offset_reset,
+        )
+
+
+def join_order_of(joins: Sequence[tuple[str, str]]) -> tuple[str, ...]:
+    """Contracts in first-join order; a repeated (contract, topic) join stays visible."""
+    seen: set[tuple[str, str]] = set()
+    order: list[str] = []
+    for name, topic in joins:
+        if name not in order or (name, topic) in seen:
+            order.append(name)
+        seen.add((name, topic))
+    return tuple(order)
+
+
 async def decide_with_old_code(request: ModelBootJoinRequest) -> ModelBootJoinPlan:
     """The answer the old code gives for *request*."""
     plain = tuple(_contract(c.name, c.subscribe_topics) for c in request.contracts)
     facts = {c.name: c for c in request.contracts}
     engine = MessageDispatchEngine()
-    bus = RecordingKafkaBus()
+    bus = _OwnerRecordingBus()
     with patch(
         "omnibase_infra.runtime.auto_wiring.handler_wiring._import_handler_class",
         return_value=_fake_handler_cls(),
@@ -149,6 +194,7 @@ async def decide_with_old_code(request: ModelBootJoinRequest) -> ModelBootJoinPl
                 "results": tuple(
                     _as_reported(result, facts[result.contract_name])
                     for result in report.results
+                    if facts[result.contract_name].in_report
                 )
             }
         )
@@ -174,9 +220,8 @@ async def decide_with_old_code(request: ModelBootJoinRequest) -> ModelBootJoinPl
             demand_watch_stops_out=[],
             defer_retained=request.policy is EnumBootDemandPolicy.GATE_REQUIRED,
         )
-    owner = {topic: c.name for c in request.contracts for topic in c.subscribe_topics}
     return ModelBootJoinPlan(
-        join_order=tuple(dict.fromkeys(owner[topic] for topic, _ in bus.joins)),
+        join_order=join_order_of(bus.owners),
         excluded=tuple(
             ModelBootExclusion(contract_name=e.contract_name, reason=e.reason)
             for e in exclusions

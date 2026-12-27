@@ -12,15 +12,20 @@ from omnibase_infra.event_bus.enum_contract_attach_exclusion_reason import (
 )
 from tests.helpers.boot_join_plan_checks import (
     BootJoinDecision,
+    BootJoinDifferenceChecks,
     BootJoinPlanChecks,
     EnumBootDemandPolicy,
+    EnumBootPartitionState,
+    EnumBootPositionReason,
     EnumBootTopicReading,
+    ModelBootExclusion,
     ModelBootJoinPlan,
     ModelBootJoinRequest,
+    ModelBootPositionReason,
     ModelBootTopicReading,
     contract_facts,
 )
-from tests.helpers.boot_join_plan_old_code import decide_with_old_code
+from tests.helpers.boot_join_plan_old_code import decide_with_old_code, join_order_of
 
 pytestmark = pytest.mark.unit
 
@@ -293,3 +298,182 @@ def test_planted_fault_table_covers_every_check() -> None:
     """A check without a planted fault is refused (OMN-28646 AC2)."""
 
     assert sorted(PLANTED_FAULTS) == list(CHECK_NAMES)
+
+
+def puts_priority_last_under_demand(decide: BootJoinDecision) -> BootJoinDecision:
+    """Planted fault: with a demand source, priority contracts join last."""
+
+    async def faulty(request: ModelBootJoinRequest) -> ModelBootJoinPlan:
+        plan = await decide(request)
+        if request.policy is EnumBootDemandPolicy.ALL:
+            return plan
+        order = sorted(plan.join_order, key=lambda n: n in request.priority_contracts)
+        return plan.model_copy(update={"join_order": tuple(order)})
+
+    return faulty
+
+
+@pytest.mark.asyncio
+async def test_planted_fault_priority_last_under_demand_turns_red() -> None:
+    """The priority order is checked under every policy, not only ``all``."""
+    checks = BootJoinPlanChecks(puts_priority_last_under_demand(decide_with_old_code))
+    with pytest.raises(AssertionError):
+        await checks.check_priority_contracts_join_first_in_declared_order()
+
+
+def test_old_code_join_order_shows_a_repeated_attach() -> None:
+    """A contract attached twice on one topic is visible; two topics are one join."""
+    assert join_order_of((("a", "t"), ("a", "t"))) == ("a", "a")
+    assert join_order_of((("a", "t"), ("a", "u"), ("b", "t"))) == ("a", "b")
+
+
+async def reference_decide(request: ModelBootJoinRequest) -> ModelBootJoinPlan:
+    join_order = []
+    excluded = []
+    position_reasons = []
+    for contract in request.contracts:
+        rows = [row for row in request.positions if row.contract_name == contract.name]
+        non_read = next(
+            (row for row in rows if row.state != EnumBootPartitionState.READ), None
+        )
+        if non_read is not None:
+            join_order.append(contract.name)
+            position_reasons.append(
+                ModelBootPositionReason(
+                    contract_name=contract.name,
+                    reason=EnumBootPositionReason[non_read.state.name],
+                )
+            )
+        elif any(
+            row.state == EnumBootPartitionState.READ
+            and row.committed is not None
+            and row.committed < row.end
+            for row in rows
+        ):
+            join_order.append(contract.name)
+            position_reasons.append(
+                ModelBootPositionReason(
+                    contract_name=contract.name, reason=EnumBootPositionReason.BEHIND
+                )
+            )
+        else:
+            excluded.append(
+                ModelBootExclusion(
+                    contract_name=contract.name,
+                    reason=EnumContractAttachExclusionReason.DEMAND_DEFERRED,
+                )
+            )
+            position_reasons.append(
+                ModelBootPositionReason(
+                    contract_name=contract.name, reason=EnumBootPositionReason.CAUGHT_UP
+                )
+            )
+    return ModelBootJoinPlan(
+        join_order=tuple(join_order),
+        excluded=tuple(excluded),
+        position_reasons=tuple(position_reasons),
+    )
+
+
+def fault_caught_up_counts_as_behind(decide: BootJoinDecision) -> BootJoinDecision:
+    async def wrapped(request: ModelBootJoinRequest) -> ModelBootJoinPlan:
+        positions = tuple(
+            row.model_copy(update={"committed": row.end - 1})
+            if row.state == EnumBootPartitionState.READ and row.committed == row.end
+            else row
+            for row in request.positions
+        )
+        return await decide(request.model_copy(update={"positions": positions}))
+
+    return wrapped
+
+
+def fault_expired_reads_as_never_stored(decide: BootJoinDecision) -> BootJoinDecision:
+    async def wrapped(request: ModelBootJoinRequest) -> ModelBootJoinPlan:
+        positions = tuple(
+            row.model_copy(update={"state": EnumBootPartitionState.NEVER_STORED})
+            if row.state == EnumBootPartitionState.EXPIRED
+            else row
+            for row in request.positions
+        )
+        return await decide(request.model_copy(update={"positions": positions}))
+
+    return wrapped
+
+
+def fault_uses_another_groups_position(decide: BootJoinDecision) -> BootJoinDecision:
+    async def wrapped(request: ModelBootJoinRequest) -> ModelBootJoinPlan:
+        positions = list(request.positions)
+        for contract in request.contracts:
+            for row in request.positions:
+                if (
+                    row.contract_name != contract.name
+                    and row.topic in contract.subscribe_topics
+                ):
+                    positions.append(
+                        row.model_copy(update={"contract_name": contract.name})
+                    )
+        return await decide(request.model_copy(update={"positions": tuple(positions)}))
+
+    return wrapped
+
+
+def fault_looks_only_at_partition_zero(decide: BootJoinDecision) -> BootJoinDecision:
+    async def wrapped(request: ModelBootJoinRequest) -> ModelBootJoinPlan:
+        positions = tuple(row for row in request.positions if row.partition == 0)
+        return await decide(request.model_copy(update={"positions": positions}))
+
+    return wrapped
+
+
+DIFFERENCES = {
+    "check_difference_a_caught_up_group_waits": (
+        fault_caught_up_counts_as_behind,
+        "caught-up contract joined at boot",
+    ),
+    "check_difference_each_position_state_has_its_own_reason": (
+        fault_expired_reads_as_never_stored,
+        "position state has no reason of its own",
+    ),
+    "check_difference_another_groups_position_changes_nothing": (
+        fault_uses_another_groups_position,
+        "another group's position changed the answer",
+    ),
+    "check_difference_one_lagging_partition_is_enough": (
+        fault_looks_only_at_partition_zero,
+        "a fully caught-up contract joined beside a lagging one",
+    ),
+}
+DIFFERENCE_NAMES = tuple(
+    sorted(n for n in vars(BootJoinDifferenceChecks) if n.startswith("check_"))
+)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("check_name", DIFFERENCE_NAMES)
+async def test_named_difference_is_red_on_the_current_code(check_name: str) -> None:
+    """The current code fails each named difference for the named reason (AC4)."""
+    checks = BootJoinDifferenceChecks(decide_with_old_code)
+    with pytest.raises(AssertionError, match=DIFFERENCES[check_name][1]):
+        await getattr(checks, check_name)()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("check_name", DIFFERENCE_NAMES)
+async def test_named_difference_is_green_on_the_reference(check_name: str) -> None:
+    """The independent reference passes each named difference (AC4)."""
+    await getattr(BootJoinDifferenceChecks(reference_decide), check_name)()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("check_name", DIFFERENCE_NAMES)
+async def test_named_difference_planted_fault_turns_red(check_name: str) -> None:
+    """A fault planted on the reference turns its difference check red (AC4)."""
+    fault, reason = DIFFERENCES[check_name]
+    with pytest.raises(AssertionError, match=reason):
+        await getattr(BootJoinDifferenceChecks(fault(reference_decide)), check_name)()
+
+
+def test_named_difference_table_covers_every_check() -> None:
+    """A difference check without a reason and a planted fault is refused."""
+    assert sorted(DIFFERENCES) == list(DIFFERENCE_NAMES)

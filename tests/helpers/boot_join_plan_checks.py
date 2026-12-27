@@ -7,9 +7,10 @@ the old code (``tests/helpers/boot_join_plan_old_code.py``); the node that
 replaces it is put behind the same checks. Each ``check_*`` method names its
 source in its docstring: a requirement (ticket and criterion) or the old code.
 
-The position rules of OMN-28570 AC1 to AC3 (records that arrived while a node
-was down) are not written down here; the old code does not give them and they
-belong to OMN-28649.
+``BootJoinDifferenceChecks`` holds the named differences: the position rules of
+OMN-28570 AC1 to AC3, which the old code does not give. They are red on the old
+code, green on the independent reference in the test module and owed by the node
+of OMN-28649.
 """
 
 from __future__ import annotations
@@ -42,6 +43,27 @@ class EnumBootDemandPolicy(StrEnum):
     GATE_REQUIRED = "gate_required"
 
 
+class EnumBootPartitionState(StrEnum):
+    """What start-up read for one group on one partition."""
+
+    READ = "read"
+    NEVER_STORED = "never_stored"
+    EXPIRED = "expired"
+    BEYOND_END = "beyond_end"
+    UNREADABLE = "unreadable"
+
+
+class EnumBootPositionReason(StrEnum):
+    """What a consumer position says about one contract."""
+
+    BEHIND = "behind"
+    CAUGHT_UP = "caught_up"
+    NEVER_STORED = "never_stored"
+    EXPIRED = "expired"
+    BEYOND_END = "beyond_end"
+    UNREADABLE = "unreadable"
+
+
 class ModelBootContractFacts(BaseModel):
     """What the decision knows about one contract. Defaults describe a joiner."""
 
@@ -50,6 +72,7 @@ class ModelBootContractFacts(BaseModel):
     name: str
     subscribe_topics: tuple[str, ...]
     in_manifest: bool = True
+    in_report: bool = True
     wired: bool = True
     has_dispatcher: bool = True
     raw_projection: bool = False
@@ -67,6 +90,20 @@ class ModelBootTopicReading(BaseModel):
     reading: EnumBootTopicReading
 
 
+class ModelBootPartitionPosition(BaseModel):
+    """The position of one contract's own consumer group on one partition."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    contract_name: str
+    topic: str
+    partition: int
+    state: EnumBootPartitionState
+    committed: int | None = None
+    oldest: int = 0
+    end: int = 0
+
+
 class ModelBootJoinRequest(BaseModel):
     """Everything the decision is given. A doubled key is refused."""
 
@@ -76,6 +113,7 @@ class ModelBootJoinRequest(BaseModel):
     topic_readings: tuple[ModelBootTopicReading, ...] = Field(default=())
     priority_contracts: tuple[str, ...] = Field(default=())
     policy: EnumBootDemandPolicy = EnumBootDemandPolicy.ALL
+    positions: tuple[ModelBootPartitionPosition, ...] = Field(default=())
 
     @model_validator(mode="after")
     def _refuse_doubled_keys(self) -> ModelBootJoinRequest:
@@ -100,6 +138,15 @@ class ModelBootExclusion(BaseModel):
     reason: EnumContractAttachExclusionReason
 
 
+class ModelBootPositionReason(BaseModel):
+    """What the consumer positions say about one contract."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    contract_name: str
+    reason: EnumBootPositionReason
+
+
 class ModelBootJoinPlan(BaseModel):
     """The answer: who joins, in join order, and who is excluded."""
 
@@ -107,6 +154,7 @@ class ModelBootJoinPlan(BaseModel):
 
     join_order: tuple[str, ...]
     excluded: tuple[ModelBootExclusion, ...]
+    position_reasons: tuple[ModelBootPositionReason, ...] = Field(default=())
 
 
 type BootJoinDecision = Callable[[ModelBootJoinRequest], Awaitable[ModelBootJoinPlan]]
@@ -259,22 +307,39 @@ class BootJoinPlanChecks:
         )
         with pytest.raises(ModelOnexError):
             await self.decide(request)
+        unreported = ModelBootJoinRequest(
+            contracts=(
+                contract_facts("joins"),
+                contract_facts("unreported", in_report=False),
+            ),
+            policy=EnumBootDemandPolicy.ALL,
+        )
+        with pytest.raises(ModelOnexError):
+            await self.decide(unreported)
 
     async def check_priority_contracts_join_first_in_declared_order(self) -> None:
-        """Requirement OMN-18087 AC9: priority contracts subscribe before every other contract; old code keeps the declared list order."""
-        plan = await self.decide(
-            ModelBootJoinRequest(
-                contracts=(
-                    contract_facts("other_a"),
-                    contract_facts("other_b"),
-                    contract_facts("second"),
-                    contract_facts("first"),
-                ),
-                priority_contracts=("first", "second"),
-                policy=EnumBootDemandPolicy.ALL,
-            )
+        """Requirement OMN-18087 AC9: priority contracts subscribe before every other contract, under every policy; old code keeps the declared list order."""
+        contracts = (
+            contract_facts("other_a"),
+            contract_facts("other_b"),
+            contract_facts("second"),
+            contract_facts("first"),
         )
-        assert plan.join_order == ("first", "second", "other_a", "other_b")
+        topic_readings = tuple(
+            reading
+            for contract in contracts
+            for reading in readings_for(contract, EnumBootTopicReading.RETAINED)
+        )
+        for policy in EnumBootDemandPolicy:
+            plan = await self.decide(
+                ModelBootJoinRequest(
+                    contracts=contracts,
+                    topic_readings=topic_readings,
+                    priority_contracts=("first", "second"),
+                    policy=policy,
+                )
+            )
+            assert plan.join_order == ("first", "second", "other_a", "other_b"), policy
 
     async def check_applier_contracts_join_before_the_backlog(self) -> None:
         """Old code _prioritize_subscription_results: after the priority list, contracts with a result applier come before the rest; order inside each rank is kept."""
@@ -298,6 +363,16 @@ class BootJoinPlanChecks:
             "plain_a",
             "plain_b",
         )
+        plan = await self.decide(
+            ModelBootJoinRequest(
+                contracts=(
+                    contract_facts("plain"),
+                    contract_facts("applier", has_result_applier=True),
+                ),
+                policy=EnumBootDemandPolicy.ALL,
+            )
+        )
+        assert plan.join_order == ("applier", "plain")
 
     async def check_priority_contract_joins_on_an_empty_topic(self) -> None:
         """Old code split_boot_set_by_demand (OMN-19998, commit 51ca02386): a priority contract joins at boot without waiting for a record."""
@@ -436,6 +511,7 @@ class BootJoinPlanChecks:
             contract_facts("b"),
             contract_facts("c"),
             contract_facts("d", plugin_managed=True),
+            contract_facts("e"),
         )
         request = ModelBootJoinRequest(
             contracts=contracts,
@@ -444,6 +520,7 @@ class BootJoinPlanChecks:
                 *readings_for(contracts[1], EnumBootTopicReading.EMPTY),
                 *readings_for(contracts[2], EnumBootTopicReading.UNREADABLE),
                 *readings_for(contracts[3], EnumBootTopicReading.RETAINED),
+                *readings_for(contracts[4], EnumBootTopicReading.RETAINED),
             ),
             priority_contracts=("c",),
             policy=EnumBootDemandPolicy.IN_USE,
@@ -452,3 +529,248 @@ class BootJoinPlanChecks:
         second = await self.decide(request)
         third = await self.decide(request)
         assert first == second == third
+
+
+class BootJoinDifferenceChecks:
+    """The named differences from the old code. ``decide`` is the decision under test."""
+
+    def __init__(self, decide: BootJoinDecision) -> None:
+        self.decide = decide
+
+    async def check_difference_a_caught_up_group_waits(self) -> None:
+        """OMN-28570 AC1: a group behind joins and a caught-up group waits; boundary committed == end-1 vs committed == end."""
+        behind = contract_facts("behind")
+        caught_up = contract_facts("caught_up")
+        plan = await self.decide(
+            ModelBootJoinRequest(
+                contracts=(behind, caught_up),
+                topic_readings=(
+                    ModelBootTopicReading(
+                        topic=behind.subscribe_topics[0],
+                        reading=EnumBootTopicReading.RETAINED,
+                    ),
+                    ModelBootTopicReading(
+                        topic=caught_up.subscribe_topics[0],
+                        reading=EnumBootTopicReading.RETAINED,
+                    ),
+                ),
+                policy=EnumBootDemandPolicy.IN_USE,
+                positions=(
+                    ModelBootPartitionPosition(
+                        contract_name="behind",
+                        topic=behind.subscribe_topics[0],
+                        partition=0,
+                        state=EnumBootPartitionState.READ,
+                        committed=9,
+                        oldest=0,
+                        end=10,
+                    ),
+                    ModelBootPartitionPosition(
+                        contract_name="caught_up",
+                        topic=caught_up.subscribe_topics[0],
+                        partition=0,
+                        state=EnumBootPartitionState.READ,
+                        committed=10,
+                        oldest=0,
+                        end=10,
+                    ),
+                ),
+            )
+        )
+        assert plan.join_order == ("behind",), "caught-up contract joined at boot"
+
+    async def check_difference_each_position_state_has_its_own_reason(self) -> None:
+        """OMN-28570 AC2: each position state has its own reason; boundary committed below oldest for EXPIRED vs committed == end+1 for BEYOND_END."""
+        never_stored = contract_facts("never_stored")
+        expired = contract_facts("expired")
+        beyond_end = contract_facts("beyond_end")
+        unreadable = contract_facts("unreadable")
+        plan = await self.decide(
+            ModelBootJoinRequest(
+                contracts=(never_stored, expired, beyond_end, unreadable),
+                topic_readings=(
+                    ModelBootTopicReading(
+                        topic=never_stored.subscribe_topics[0],
+                        reading=EnumBootTopicReading.RETAINED,
+                    ),
+                    ModelBootTopicReading(
+                        topic=expired.subscribe_topics[0],
+                        reading=EnumBootTopicReading.RETAINED,
+                    ),
+                    ModelBootTopicReading(
+                        topic=beyond_end.subscribe_topics[0],
+                        reading=EnumBootTopicReading.RETAINED,
+                    ),
+                    ModelBootTopicReading(
+                        topic=unreadable.subscribe_topics[0],
+                        reading=EnumBootTopicReading.RETAINED,
+                    ),
+                ),
+                policy=EnumBootDemandPolicy.IN_USE,
+                positions=(
+                    ModelBootPartitionPosition(
+                        contract_name="never_stored",
+                        topic=never_stored.subscribe_topics[0],
+                        partition=0,
+                        state=EnumBootPartitionState.NEVER_STORED,
+                        committed=None,
+                        oldest=0,
+                        end=10,
+                    ),
+                    ModelBootPartitionPosition(
+                        contract_name="expired",
+                        topic=expired.subscribe_topics[0],
+                        partition=0,
+                        state=EnumBootPartitionState.EXPIRED,
+                        committed=3,
+                        oldest=5,
+                        end=10,
+                    ),
+                    ModelBootPartitionPosition(
+                        contract_name="beyond_end",
+                        topic=beyond_end.subscribe_topics[0],
+                        partition=0,
+                        state=EnumBootPartitionState.BEYOND_END,
+                        committed=11,
+                        oldest=0,
+                        end=10,
+                    ),
+                    ModelBootPartitionPosition(
+                        contract_name="unreadable",
+                        topic=unreadable.subscribe_topics[0],
+                        partition=0,
+                        state=EnumBootPartitionState.UNREADABLE,
+                        committed=None,
+                        oldest=0,
+                        end=10,
+                    ),
+                ),
+            )
+        )
+        assert {r.contract_name: r.reason for r in plan.position_reasons} == {
+            "never_stored": EnumBootPositionReason.NEVER_STORED,
+            "expired": EnumBootPositionReason.EXPIRED,
+            "beyond_end": EnumBootPositionReason.BEYOND_END,
+            "unreadable": EnumBootPositionReason.UNREADABLE,
+        }, "position state has no reason of its own"
+
+    async def check_difference_another_groups_position_changes_nothing(self) -> None:
+        """OMN-28570 AC3: another group's position changes nothing; boundary two groups on the same partition 0 of one shared topic."""
+        shared = contract_facts("shared").subscribe_topics[0]
+        behind = ModelBootContractFacts(name="behind", subscribe_topics=(shared,))
+        caught_up = ModelBootContractFacts(name="caught_up", subscribe_topics=(shared,))
+        plan = await self.decide(
+            ModelBootJoinRequest(
+                contracts=(behind, caught_up),
+                topic_readings=(
+                    ModelBootTopicReading(
+                        topic=shared,
+                        reading=EnumBootTopicReading.RETAINED,
+                    ),
+                ),
+                policy=EnumBootDemandPolicy.IN_USE,
+                positions=(
+                    ModelBootPartitionPosition(
+                        contract_name="behind",
+                        topic=shared,
+                        partition=0,
+                        state=EnumBootPartitionState.READ,
+                        committed=9,
+                        oldest=0,
+                        end=10,
+                    ),
+                    ModelBootPartitionPosition(
+                        contract_name="caught_up",
+                        topic=shared,
+                        partition=0,
+                        state=EnumBootPartitionState.READ,
+                        committed=10,
+                        oldest=0,
+                        end=10,
+                    ),
+                ),
+            )
+        )
+        assert plan.join_order == ("behind",), (
+            "another group's position changed the answer"
+        )
+
+    async def check_difference_one_lagging_partition_is_enough(self) -> None:
+        """OMN-28570 AC1 and AC2: one lagging partition is enough; boundary committed == oldest < end on one partition vs committed == end on all partitions."""
+        lagging = contract_facts("lagging")
+        level = contract_facts("level")
+        plan = await self.decide(
+            ModelBootJoinRequest(
+                contracts=(lagging, level),
+                topic_readings=(
+                    ModelBootTopicReading(
+                        topic=lagging.subscribe_topics[0],
+                        reading=EnumBootTopicReading.RETAINED,
+                    ),
+                    ModelBootTopicReading(
+                        topic=level.subscribe_topics[0],
+                        reading=EnumBootTopicReading.RETAINED,
+                    ),
+                ),
+                policy=EnumBootDemandPolicy.IN_USE,
+                positions=(
+                    ModelBootPartitionPosition(
+                        contract_name="lagging",
+                        topic=lagging.subscribe_topics[0],
+                        partition=0,
+                        state=EnumBootPartitionState.READ,
+                        committed=10,
+                        oldest=0,
+                        end=10,
+                    ),
+                    ModelBootPartitionPosition(
+                        contract_name="lagging",
+                        topic=lagging.subscribe_topics[0],
+                        partition=1,
+                        state=EnumBootPartitionState.READ,
+                        committed=10,
+                        oldest=0,
+                        end=10,
+                    ),
+                    ModelBootPartitionPosition(
+                        contract_name="lagging",
+                        topic=lagging.subscribe_topics[0],
+                        partition=2,
+                        state=EnumBootPartitionState.READ,
+                        committed=2,
+                        oldest=2,
+                        end=10,
+                    ),
+                    ModelBootPartitionPosition(
+                        contract_name="level",
+                        topic=level.subscribe_topics[0],
+                        partition=0,
+                        state=EnumBootPartitionState.READ,
+                        committed=10,
+                        oldest=0,
+                        end=10,
+                    ),
+                    ModelBootPartitionPosition(
+                        contract_name="level",
+                        topic=level.subscribe_topics[0],
+                        partition=1,
+                        state=EnumBootPartitionState.READ,
+                        committed=10,
+                        oldest=0,
+                        end=10,
+                    ),
+                    ModelBootPartitionPosition(
+                        contract_name="level",
+                        topic=level.subscribe_topics[0],
+                        partition=2,
+                        state=EnumBootPartitionState.READ,
+                        committed=10,
+                        oldest=0,
+                        end=10,
+                    ),
+                ),
+            )
+        )
+        assert plan.join_order == ("lagging",), (
+            "a fully caught-up contract joined beside a lagging one"
+        )
