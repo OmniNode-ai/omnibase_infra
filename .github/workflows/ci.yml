@@ -5860,6 +5860,7 @@ jobs:
             tests/integration/migrations/test_contract_persistence_handlers_sql_live.py \
             tests/integration/migrations/test_contract_registry_chain_upserts_omn21031.py \
             tests/integration/migrations/test_c28_live_groups_reader_omn28024.py \
+            tests/unit/migrations/test_criterion_readings_omn28328.py \
             -m ephemeral_pg \
             -v -rs --tb=short -p no:randomly
 
