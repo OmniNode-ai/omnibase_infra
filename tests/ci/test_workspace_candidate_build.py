@@ -359,10 +359,8 @@ class TestWorkspaceCandidateWorkflow:
                 steps, "Compose the omnimarket layer onto the candidate (OMN-21279)"
             )
         ]
-        assert (
-            step["env"]["OMNIMARKET_TREE"]
-            == "${{ steps.stage-siblings.outputs.workspace_root }}/omnimarket"
-        )
+        # OMN-17057: the staged tree, never the clone under workspace_root.
+        assert step["env"]["OMNIMARKET_TREE"] == "workspace/sibling-repos/omnimarket"
         assert step["env"]["CANDIDATE_IMAGE"] == "${{ steps.meta.outputs.tags }}"
         assert '--file "${OMNIMARKET_TREE}/Dockerfile.runtime"' in step["run"]
         assert '--build-arg "INFRA_RUNTIME_IMAGE=${INFRA_IMAGE}"' in step["run"]

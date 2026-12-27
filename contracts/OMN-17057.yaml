@@ -1,0 +1,58 @@
+schema_version: "1.0.0"
+ticket_id: "OMN-17057"
+title: "A candidate runtime image holds the sibling commit its pin names, or the build refuses"
+summary: "Run 52064783742 baked provenance naming the pinned omnimarket commit while every installed omnimarket file came from dev: the compose step built from the sibling clone, which stays on sibling_ref since OMN-20263 moved the pinned checkouts into their own worktrees. The layer is now built from the staged tree and the finished image is compared with the expected commit before it is scanned or pushed."
+delivers: ["AC1", "AC2"]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+context:
+  ac_binding_provenance:
+    dod-omn17057-refuse-wrong-commit:
+      - label: "AC2"
+        criterion_hash: "27b36280b816325a7b673609524740c1949ded8a68ba7d9e22bcaba88250f4b2"
+        proposed_by: "lane=pinfix-0730"
+        accepted_by: "lane=reader-1045"
+        accepted_at: "2026-12-27T10:54:11Z"
+    dod-omn17057-layer-from-staged-tree:
+      - label: "AC1"
+        criterion_hash: "a5060cd2086adf9a11bae247d6e80955893db2b4c04532bb3aeaecca11df733f"
+        proposed_by: "lane=pinfix-0730"
+        accepted_by: "lane=reader-1045"
+        accepted_at: "2026-12-27T10:54:11Z"
+requirements:
+  - id: "req-omn17057-layer-from-staged-tree"
+    statement: "The omnimarket layer is built from the tree whose commit the build records."
+    acceptance:
+      - id: "AC1"
+        statement: "AC1: the omnimarket layer of the workspace candidate image is built from the staged tree whose commit the build records, so pinned_revision reaches the image -- falsifier: uv run pytest tests/ci/test_checker_image_sibling_commits.py -k compose_step_builds, red at the merge base and green at the head"
+  - id: "req-omn17057-refuse-wrong-commit"
+    statement: "A finished image that does not hold the expected commit is refused by name."
+    acceptance:
+      - id: "AC2"
+        statement: "AC2: the candidate build refuses by name, before scan and push, a finished image whose omnimarket or pinned sibling is not the expected commit -- falsifier: uv run pytest tests/ci/test_checker_image_sibling_commits.py -k workflow_step_runs_the_check, red at the merge base and green at the head"
+evidence_requirements:
+  - kind: "tests"
+    description: "The compose step's own script hands docker the staged tree, and the check step's own script refuses an image built from another commit."
+    command: "uv run --frozen pytest tests/ci/test_checker_image_sibling_commits.py -q --no-cov -n 0 -p no:randomly"
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: "dod-omn17057-layer-from-staged-tree"
+    description: "The compose step, run with a fake docker over a clone on dev and a staged tree at the pin, builds the staged tree. Red at the merge base, green at the head."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/ci/test_checker_image_sibling_commits.py -q --no-cov -n 0 -p no:randomly -k compose_step_builds"
+        cwd: "."
+    binds_ac: ["AC1"]
+  - id: "dod-omn17057-refuse-wrong-commit"
+    description: "The check step's own script refuses by name an image whose files or record are not the pinned commit. Red at the merge base, green at the head."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/ci/test_checker_image_sibling_commits.py -q --no-cov -n 0 -p no:randomly -k 'workflow_step_runs_the_check or refused_by_name'"
+        cwd: "."
+    binds_ac: ["AC2"]

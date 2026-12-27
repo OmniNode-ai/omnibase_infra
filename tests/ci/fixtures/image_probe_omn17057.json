@@ -1,0 +1,24 @@
+{
+  "_provenance": {
+    "source": "the checker's in-image probe run by docker run in images built on python:3.12-slim from two small omnimarket trees",
+    "captured_utc": "2026-12-27T11:58:03Z"
+  },
+  "pinned": {
+    "files": {
+      "omnimarket": {
+        "omnimarket/__init__.py": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+        "omnimarket/handler.py": "f9c0469af180912aa1beff10844b6e1c53f0cf3c"
+      }
+    },
+    "provenance": {}
+  },
+  "another": {
+    "files": {
+      "omnimarket": {
+        "omnimarket/__init__.py": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+        "omnimarket/handler.py": "a2eeea47f2b340431a5c6647da07bb8e72f66cde"
+      }
+    },
+    "provenance": {}
+  }
+}

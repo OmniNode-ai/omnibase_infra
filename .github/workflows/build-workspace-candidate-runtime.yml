@@ -352,7 +352,9 @@ jobs:
         env:
           OMNI_HOME: ${{ steps.stage-siblings.outputs.workspace_root }}
           # The consuming pin authority is omnimarket's uv.lock (OMN-12977).
-          CONSUMER_LOCK: ${{ steps.stage-siblings.outputs.workspace_root }}/omnimarket/uv.lock
+          # CONSUMER_LOCK stays unset: stage_workspace.sh then reads the lock of
+          # the tree it stages from. The clone under OMNI_HOME stays on
+          # sibling_ref (OMN-20263), so its lock is not the pinned one.
           # OMN-17291: stage_workspace.sh refuses an unpinned build. The clones
           # above were cloned fresh AT sibling_ref, so arming RT-1 with that
           # branch turns the vendored SHA into an asserted fact instead of an
@@ -503,7 +505,10 @@ jobs:
         shell: bash
         env:
           CANDIDATE_IMAGE: ${{ steps.meta.outputs.tags }}
-          OMNIMARKET_TREE: ${{ steps.stage-siblings.outputs.workspace_root }}/omnimarket
+          # OMN-17057: the STAGED tree, the one the recorded vcs_ref names. The
+          # clone under workspace_root stays on sibling_ref since OMN-20263, so a
+          # layer built from it ignored the pin (run 52064783742).
+          OMNIMARKET_TREE: workspace/sibling-repos/omnimarket
         run: |
           set -euo pipefail
           if [ ! -f "${OMNIMARKET_TREE}/Dockerfile.runtime" ]; then
@@ -522,6 +527,25 @@ jobs:
             --tag "${CANDIDATE_IMAGE}" "${OMNIMARKET_TREE}"
           docker run --rm --entrypoint /app/.venv/bin/python "${CANDIDATE_IMAGE}" \
             -c "import omnimarket, importlib.metadata; print('omnimarket', importlib.metadata.version('omnimarket'))"
+
+      # OMN-17057: the checks above read the staged tree and its record. This one
+      # reads the finished image, so a layer built from any other tree is refused
+      # by name before anything is pushed.
+      - name: Refuse an image that does not hold the pinned commit (OMN-17057)
+        shell: bash
+        env:
+          CANDIDATE_IMAGE: ${{ steps.meta.outputs.tags }}
+          CLONES_ROOT: ${{ steps.stage-siblings.outputs.workspace_root }}
+          PINNED_REPO: ${{ inputs.pinned_repo }}
+          PINNED_REVISION: ${{ inputs.pinned_revision }}
+        run: |
+          set -euo pipefail
+          python3 -c 'import importlib.util as u, sys
+          s = u.spec_from_file_location("c", sys.argv[1]); m = u.module_from_spec(s); s.loader.exec_module(m)
+          sys.exit(m.check_image(*sys.argv[2:]))' \
+            src/omnibase_infra/validation/checker_image_sibling_commits.py \
+            "${CANDIDATE_IMAGE}" workspace/sibling-vcs-provenance.json "${CLONES_ROOT}" \
+            "${PINNED_REPO}" "${PINNED_REVISION}"
 
       # OMN-16229: same unignored audit as the prod build path
       # (build-and-push-runtime.yml). The policy check must prove every ignore

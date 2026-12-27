@@ -6496,6 +6496,8 @@ jobs:
           # OMN-19998: three broker proofs that ran only in the nightly suite and
           # stayed red there unread. OMN-23907: where a group starts, on every way
           # it is given a partition.
+          # OMN-17057: the candidate workflow's compose, refusal and push steps on
+          # real images; no push is sent.
           uv run pytest \
             tests/integration/event_bus/test_consumer_group_version_bump_redpanda_omn19998.py \
             tests/integration/event_bus/test_join_position_rebalance_redpanda_omn23907.py \
@@ -6515,6 +6517,7 @@ jobs:
             tests/integration/registration/e2e/test_topic_catalog_e2e.py \
             tests/integration/registration/e2e/test_full_orchestrator_flow.py \
             tests/integration/registration/e2e/test_two_way_registration_e2e.py \
+            tests/integration/ci/test_candidate_image_pin_refusal_omn17057.py \
             -v -rs --tb=short \
             --timeout=300 \
             --timeout-method=signal \
