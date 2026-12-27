@@ -243,6 +243,8 @@ dod_evidence:
       - label: AC4
         criterion_hash: sha256:d8fe4971c62ea5cf03ecc6a6d70bdc09a0d53c7c3efe2a14360d86ae718ad6d9
         proposed_by: lane=q-clockback20867-0250
+        accepted_by: "lane=reader-1045"
+        accepted_at: "2026-12-27T10:59:09Z"
     checks:
       - check_type: test_passes
         check_value: uv run pytest tests/unit/event_bus/test_publish_after_producer_discard_omn20867.py -q -p no:randomly
