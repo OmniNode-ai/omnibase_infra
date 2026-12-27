@@ -1,0 +1,38 @@
+schema_version: "1.0.0"
+ticket_id: OMN-19233
+title: Staging delivery requires the lab dev lab-pass receipt, with a bounded wait
+summary: >-
+  A delivered commit with no receipt on any any-of lane is refused ABSENT, which the re-run selector acts on, when the required lab dev lane reads that commit itself. The lab dev lane is k8s-dev. The AC6 binding is a draft with no acceptance record.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+delivers:
+  - AC6
+requirements:
+  - id: req-omn19233-late-receipt-rerun
+    statement: A receipt not yet written at the first gate read is refused as absent or pending, and the re-run after the PASS is accepted.
+    acceptance:
+      - id: AC6
+        statement: 'AC6: late-arriving receipt is refused absent or pending and passes on the re-run -- falsifier: uv run pytest tests/scripts/ci/test_lab_pass_receipt.py -k late_arriving_receipt_rerun -q'
+evidence_requirements:
+  - kind: tests
+    description: The late-arriving receipt orderings are read through the gate and the re-run selector.
+    command: uv run --frozen pytest tests/scripts/ci/test_lab_pass_receipt.py -k late_arriving_receipt_rerun -q -n 0 --no-cov -p no:cacheprovider
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn19233-late-receipt-rerun
+    description: The gate refuses a missing lab dev receipt under a token the selector re-runs, and passes on the re-run.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/scripts/ci/test_lab_pass_receipt.py -k late_arriving_receipt_rerun -q -n 0 --no-cov -p no:cacheprovider
+        cwd: "."
+    binds_ac:
+      - AC6
+    ac_bindings:
+      - label: AC6
+        criterion_hash: sha256:994ffdc7d608314670629ea2920d3c45bdb15afa40174a29e99ddb75a85fc534
+        proposed_by: lane=q-gatererun19233-1630

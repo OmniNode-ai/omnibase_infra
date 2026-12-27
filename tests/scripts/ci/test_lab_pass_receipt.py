@@ -39,10 +39,12 @@ from scripts.ci.lab_pass_receipt import (
     DELIVERY_OVERALL_BOUND_SECONDS,
     EnumGateToken,
     EnumLabLane,
+    ModelDeliveryRun,
     ReceiptLookupError,
     evaluate_gate,
     main,
     resolve_first_gate_read,
+    select_refused_deliveries,
 )
 from tests.scripts.ci._lab_pass_fixtures import (
     GATE_JOB,
@@ -59,6 +61,7 @@ pytestmark = pytest.mark.unit
 
 REQUIRED = EnumLabLane.K8S_DEV
 PERSISTENT_LAB = EnumLabLane.ONEX_LAB_K3S
+SHA_6320 = "6320f4b4e2" + "0" * 30
 
 
 def _gate(
@@ -269,6 +272,98 @@ class TestLateArrivingReceipt:
         )
         assert code == 0, output
         assert _verdict(second)["token"] == "PASS"
+
+    def test_late_arriving_receipt_rerun_6320f4b4e2_no_receipt_on_any_lane(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        surface = FakeSurface()
+        first = tmp_path / "attempt1.json"
+        code, _ = _gate(
+            surface,
+            monkeypatch,
+            sha=SHA_6320,
+            now=ts("2026-12-27T03:42:23Z"),
+            verdict_path=first,
+        )
+        assert code == 1
+        body = _verdict(first)
+        assert body["token"] == "ABSENT"
+        assert body["lanes"] == {"k8s-dev": "ABSENT"}
+        run = ModelDeliveryRun(
+            run_id=52049854021,
+            created_at=ts("2026-12-27T03:00:00Z"),
+            status="completed",
+            conclusion="failure",
+            run_attempt=1,
+            verdict={**body, "run_id": 52049854021, "run_attempt": 1},
+        )
+        selected, _ = select_refused_deliveries(
+            SHA_6320,
+            [run],
+            now=ts("2026-12-27T06:30:00Z"),
+            bound_seconds=DELIVERY_OVERALL_BOUND_SECONDS,
+        )
+        assert selected == [run]
+        surface.add(receipt(SHA_6320, REQUIRED))
+        code, output = _gate(
+            surface,
+            monkeypatch,
+            sha=SHA_6320,
+            first_read_at=ts("2026-12-27T03:42:23Z"),
+            now=ts("2026-12-27T06:30:00Z"),
+        )
+        assert code == 0, output
+
+    def test_late_arriving_receipt_rerun_ancestor_subject_keeps_any_of_unmet(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        surface = FakeSurface()
+        verdict = tmp_path / "verdict.json"
+        code, _ = _gate(
+            surface,
+            monkeypatch,
+            sha=SHA_DF6F,
+            subject=SHA_3E4A,
+            verdict_path=verdict,
+        )
+        assert code == 1
+        assert _verdict(verdict)["token"] == "ANY_OF_UNMET"
+
+    def test_late_arriving_receipt_rerun_fail_on_another_any_of_lane_keeps_any_of_unmet(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        surface = FakeSurface()
+        surface.add(receipt(SHA_6320, EnumLabLane.ONEX_LAB_K3S, outcome="fail"))
+        verdict = tmp_path / "verdict.json"
+        code, _ = _gate(surface, monkeypatch, sha=SHA_6320, verdict_path=verdict)
+        assert code == 1
+        assert _verdict(verdict)["token"] == "ANY_OF_UNMET"
+
+    def test_late_arriving_receipt_rerun_lab_dev_fail_stays_fail(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        surface = FakeSurface()
+        surface.add(receipt(SHA_6320, REQUIRED, outcome="fail"))
+        verdict = tmp_path / "verdict.json"
+        code, _ = _gate(surface, monkeypatch, sha=SHA_6320, verdict_path=verdict)
+        assert code == 1
+        assert _verdict(verdict)["token"] == "FAIL"
+
+    def test_late_arriving_receipt_rerun_past_bound_stays_timed_out(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        surface = FakeSurface()
+        verdict = tmp_path / "verdict.json"
+        code, _ = _gate(
+            surface,
+            monkeypatch,
+            sha=SHA_6320,
+            first_read_at=ts("2026-12-27T00:00:00Z"),
+            now=ts("2026-12-27T06:00:00Z"),
+            verdict_path=verdict,
+        )
+        assert code == 1
+        assert _verdict(verdict)["token"] == "TIMED_OUT"
 
 
 # --------------------------------------------------------------------------- #

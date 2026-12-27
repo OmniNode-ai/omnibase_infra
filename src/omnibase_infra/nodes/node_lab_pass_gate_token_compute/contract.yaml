@@ -1,0 +1,83 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 OmniNode Team
+#
+# ONEX Node Contract
+# Node: NodeLabPassGateTokenCompute
+#
+# OMN-19233: the delivery gate's refusal token. The script
+# scripts/ci/lab_pass_receipt.py reads the receipts; this node decides.
+name: "node_lab_pass_gate_token_compute"
+contract_name: "node_lab_pass_gate_token_compute"
+node_name: "node_lab_pass_gate_token_compute"
+contract_version:
+  major: 1
+  minor: 0
+  patch: 0
+node_version:
+  major: 1
+  minor: 0
+  patch: 0
+node_type: "COMPUTE_GENERIC"
+description: >
+  Pure compute node. lab_pass.gate_token names the most severe token of one refused lab-pass gate read. The any-of premise is not named when the required lab dev lane is in the any-of set, reads the delivered commit itself and is pending, absent or indeterminate with no any-of FAIL, because a later PASS on that lane satisfies it.
+
+descriptor:
+  node_archetype: "compute"
+  purity: "pure"
+input_model:
+  name: "ModelLabPassGateTokenRequest"
+  module: "omnibase_infra.handlers.handler_lab_pass_gate_token.model_lab_pass_gate_token_request"
+  description: "The lane reads of one refused gate read."
+output_model:
+  name: "ModelLabPassGateTokenResult"
+  module: "omnibase_infra.handlers.handler_lab_pass_gate_token.model_lab_pass_gate_token_result"
+  description: "The one refusal token and each lane's token."
+capabilities:
+  - name: "lab_pass.gate_token"
+    description: "Name the refusal token of one lab-pass gate read"
+handler_routing:
+  routing_strategy: "operation_match"
+  handlers:
+    - operation: "lab_pass.gate_token"
+      handler:
+        name: "HandlerLabPassGateToken"
+        module: "omnibase_infra.handlers.handler_lab_pass_gate_token.handler"
+      description: "Lane reads to one refusal token"
+      supported_operations:
+        - "lab_pass.gate_token"
+      input_model:
+        name: "ModelLabPassGateTokenRequest"
+        module: "omnibase_infra.handlers.handler_lab_pass_gate_token.model_lab_pass_gate_token_request"
+        description: "The lane reads of one refused gate read."
+      output_model:
+        name: "ModelLabPassGateTokenResult"
+        module: "omnibase_infra.handlers.handler_lab_pass_gate_token.model_lab_pass_gate_token_result"
+        description: "The one refusal token and each lane's token."
+error_handling:
+  retry_policy:
+    max_retries: 0
+    initial_delay_ms: 0
+    max_delay_ms: 0
+    exponential_base: 1
+    retry_on: []
+  error_types:
+    - name: "ValueError"
+      description: "A lane token is not a known gate token"
+      recoverable: false
+health_check:
+  enabled: true
+  endpoint: "/health"
+  interval_seconds: 60
+  checks:
+    - name: "gate_token_handler_loaded"
+      type: "handler"
+      critical: true
+metadata:
+  description: "Names the refusal token of the staging delivery lab-pass gate"
+  author: "OmniNode Team"
+  license: "MIT"
+  created: "2026-12-27"
+  tags:
+    - "lab-pass"
+    - "compute"

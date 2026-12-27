@@ -171,6 +171,7 @@ import subprocess  # fixed argv, no shell, trusted git/gh binaries
 import sys
 import tempfile
 import time
+import types
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -4980,17 +4981,6 @@ class EnumGateToken(StrEnum):
     TIMED_OUT = "TIMED_OUT"
 
 
-#: Most severe first. The run's overall token is the most severe of its lanes'.
-_TOKEN_SEVERITY: Final[tuple[EnumGateToken, ...]] = (
-    EnumGateToken.TIMED_OUT,
-    EnumGateToken.FAIL,
-    EnumGateToken.UNREADABLE,
-    EnumGateToken.ANY_OF_UNMET,
-    EnumGateToken.INDETERMINATE,
-    EnumGateToken.ABSENT,
-    EnumGateToken.PENDING,
-)
-
 #: The refusals a later dev-lane PASS for the same subject can turn into a
 #: pass, and so the only ones the emitter re-runs a delivery for (PS-5 item 2).
 RERUN_ELIGIBLE_TOKENS: Final[frozenset[EnumGateToken]] = frozenset(
@@ -5014,22 +5004,6 @@ def verdict_artifact_name(run_id: int, run_attempt: int) -> str:
 
 def _utc_stamp(value: datetime) -> str:
     return value.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def classify_receipt_token(receipt: ModelLabPassReceipt) -> EnumGateToken:
-    """The token a present receipt earns: PASS, FAIL or INDETERMINATE-only."""
-    if receipt.result is EnumLabPassResult.PASS:
-        return EnumGateToken.PASS
-    if any(c.outcome is EnumLabPassCheckOutcome.FAIL for c in receipt.checks):
-        return EnumGateToken.FAIL
-    return EnumGateToken.INDETERMINATE
-
-
-def _most_severe(tokens: Sequence[EnumGateToken]) -> EnumGateToken:
-    for token in _TOKEN_SEVERITY:
-        if token in tokens:
-            return token
-    return EnumGateToken.PASS
 
 
 @dataclass(frozen=True)
@@ -5174,6 +5148,22 @@ def _verdict(any_of: Sequence[ModelLaneRead], all_of: Sequence[ModelLaneRead]) -
     return any_of_ok and all(r.passed for r in all_of)
 
 
+def _decide_gate_token(**fields: Any) -> Any:
+    """Decide the gate token via the compute node's handler, loaded by path because this module is stdlib-only and only the gate step has pydantic."""
+    name = "_lab_pass_gate_token"
+    package = types.ModuleType(name)
+    package.__path__ = [
+        str(
+            Path(__file__).resolve().parents[2]
+            / "src/omnibase_infra/handlers/handler_lab_pass_gate_token"
+        )
+    ]
+    sys.modules.setdefault(name, package)
+    gate = importlib.import_module(f"{name}.handler").HandlerLabPassGateToken()
+    model = importlib.import_module(f"{name}.model_lab_pass_gate_token_request")
+    return gate.handle(model.ModelLabPassGateTokenRequest(**fields))
+
+
 def evaluate_gate(
     repo: str,
     sha: str,
@@ -5316,24 +5306,25 @@ def evaluate_gate(
         time.sleep(max(0.0, min(poll_seconds, remaining)))
 
     # OMN-19233: one token per required lane, and the overall bound.
-    lane_tokens: dict[str, EnumGateToken] = {}
     # OMN-18276: a singleton persistent-lab selection is an exact-sha
     # requirement, independently of the compose-dev ancestor subject. Record
     # its actual failure class so absence can be re-read and a FAIL stands.
     exact_reads = any_of if list(lanes) == [EnumLabLane.ONEX_LAB_K3S] else []
-    for read in [*all_of, *exact_reads]:
-        if read.passed:
-            lane_tokens[read.lane.value] = EnumGateToken.PASS
-        elif read.receipt is not None:
-            lane_tokens[read.lane.value] = classify_receipt_token(read.receipt)
-        elif read.kind == "absent":
-            lane_tokens[read.lane.value] = EnumGateToken.ABSENT
-        else:
-            lane_tokens[read.lane.value] = EnumGateToken.UNREADABLE
     read_at = clock()
     first = first_read_at if first_read_at is not None else read_at
     elapsed = (read_at - first).total_seconds()
     timed_out = overall_bound_seconds is not None and elapsed > overall_bound_seconds
+    decision = _decide_gate_token(
+        delivered_sha=sha,
+        subject_sha=subject,
+        lab_dev_lane=REQUIRED_DEV_LANE.value,
+        any_of_lanes=tuple(x.value for x in lanes),
+        any_of=any_of,
+        all_of=all_of,
+        exact_selection=bool(exact_reads),
+        timed_out=timed_out,
+    )
+    lane_tokens = {k: EnumGateToken(v) for k, v in decision.lane_tokens.items()}
 
     print(f"lab-pass gate (rule 24(b), OMN-17530) for sha {sha}", file=out)
     print(f"  repository : {repo}", file=out)
@@ -5438,12 +5429,7 @@ def evaluate_gate(
             file=out,
         )
 
-    any_of_ok = not any_of or any(r.passed for r in any_of)
-    refusals = [t for t in lane_tokens.values() if t is not EnumGateToken.PASS]
-    if not any_of_ok and not exact_reads:
-        refusals.append(EnumGateToken.ANY_OF_UNMET)
     if timed_out:
-        refusals.append(EnumGateToken.TIMED_OUT)
         print(
             f"::error::lab-pass gate: the read at {_utc_stamp(read_at)} is "
             f"{int(elapsed)} s after this delivery run's first gate read at "
@@ -5452,7 +5438,7 @@ def evaluate_gate(
             "does not pass a read past the bound; a new delivery run reads afresh.",
             file=out,
         )
-    overall = _most_severe(refusals)
+    overall = EnumGateToken(decision.token)
     print(
         f"::error::lab-pass gate REFUSED for {sha}: token={overall.value} "
         f"subject={subject} lanes="
@@ -5460,6 +5446,7 @@ def evaluate_gate(
         file=out,
     )
     _record(overall, {k: v.value for k, v in lane_tokens.items()})
+    any_of_ok = not any_of or any(r.passed for r in any_of)
     if not any_of_ok:
         print(
             f"::error::lab-pass gate FAILED for {sha}: no PASS lab-pass receipt "
