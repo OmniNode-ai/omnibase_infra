@@ -2,7 +2,7 @@ schema_version: "1.0.0"
 ticket_id: "OMN-17057"
 title: "A candidate runtime image holds the sibling commit its pin names, or the build refuses"
 summary: "Run 52064783742 baked provenance naming the pinned omnimarket commit while every installed omnimarket file came from dev: the compose step built from the sibling clone, which stays on sibling_ref since OMN-20263 moved the pinned checkouts into their own worktrees. The layer is now built from the staged tree and the finished image is compared with the expected commit before it is scanned or pushed."
-delivers: ["AC1", "AC2"]
+delivers: ["AC1", "AC2", "AC3"]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -31,6 +31,11 @@ requirements:
     acceptance:
       - id: "AC2"
         statement: "AC2: the candidate build refuses by name, before scan and push, a finished image whose omnimarket or pinned sibling is not the expected commit -- falsifier: uv run pytest tests/ci/test_checker_image_sibling_commits.py -k workflow_step_runs_the_check, red at the merge base and green at the head"
+  - id: "req-omn17057-boot-gate-onex-api"
+    statement: "The boot smoke starts an onex-api built from the manifest tree it applies."
+    acceptance:
+      - id: "AC3"
+        statement: "AC3: the candidate boot smoke starts an onex-api image built from the manifest tree it applies, not the digest the base manifest commits -- falsifier: uv run pytest tests/ci/test_boot_gate_onex_api_image_omn17057.py, red at the merge base and green at the head"
 evidence_requirements:
   - kind: "tests"
     description: "The compose step's own script hands docker the staged tree, and the check step's own script refuses an image built from another commit."
@@ -63,3 +68,4 @@ dod_evidence:
       - check_type: "test_passes"
         check_value: "uv run --frozen pytest tests/ci/test_boot_gate_onex_api_image_omn17057.py -q --no-cov -n 0 -p no:randomly"
         cwd: "."
+    binds_ac: ["AC3"]
