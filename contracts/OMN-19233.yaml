@@ -32,10 +32,18 @@ dod_evidence:
         cwd: "."
     binds_ac:
       - AC6
+  - id: dod-omn19233-late-receipt-criterion-pin
+    description: >-
+      The live AC6 criterion is proposed here by hash. The criterion is bound by dod-omn19233-late-receipt-rerun; this item carries the pin and no binding.
+    source: manual
     ac_bindings:
       - label: AC6
         criterion_hash: sha256:994ffdc7d608314670629ea2920d3c45bdb15afa40174a29e99ddb75a85fc534
         proposed_by: lane=q-gatererun19233-1630
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/scripts/ci/test_lab_pass_receipt.py -k late_arriving_receipt_rerun -q -n 0 --no-cov -p no:cacheprovider
+        cwd: "."
   - id: dod-omn19233-deploy-handler-import
     description: The running runtime imports the gate token handler this change adds.
     source: manual
