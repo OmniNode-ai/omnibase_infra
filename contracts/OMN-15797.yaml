@@ -30,7 +30,7 @@ dod_evidence:
       Lab readback after the runtime image is rolled: the store's load in the running runtime takes the customer.
     source: manual
     status: pending
-    evidence_scope: local_done_gate
+    execution_scope: local_done_gate
     checks:
       - check_type: command
         check_value: >-
