@@ -181,8 +181,8 @@ dod_evidence:
       - label: AC90
         criterion_hash: 491300c7f7f85255bbc9c351e79b6ad713cae17a1a781fb855ae74fd1ca9f645
         proposed_by: lane=q-loglevelpr28167-1052
-        accepted_by: lane=q-rd7058-1015
-        accepted_at: "2026-12-28T16:20:28Z"
+        accepted_by: lane=q-rd7058-1915
+        accepted_at: "2026-12-28T21:53:00Z"
     checks:
       - check_type: test_passes
         check_value: "uv run --frozen pytest tests/unit/runtime/test_runtime_subscription_log_level_omn28167.py -q --no-cov -n 0"
