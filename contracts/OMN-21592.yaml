@@ -130,9 +130,17 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/runtime/test_lazy_start_result_applier_omn21592.py -q --no-cov -n 0 -p no:randomly
         cwd: .
+  - id: dod-omn21592-ac2-criterion-pin
+    description: "The live AC2 criterion is accepted here by hash. The criterion is bound by dod-omn21592-ac2-dormant-audit-consumer-starts; this item carries the pin and no binding."
+    source: manual
+    execution_scope: local_done_gate
     ac_bindings:
       - label: AC2
         criterion_hash: 2a7c53fd5da7d5708c69f8eef544396c20f89a8a8e39fbc66ed919ce97080aa9
         proposed_by: lane=q-lazyapplier-0745
         accepted_by: lane=q-rd7078-1735
         accepted_at: '2026-12-28T19:00:27Z'
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/test_lazy_start_result_applier_omn21592.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
