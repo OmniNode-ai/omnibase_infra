@@ -394,7 +394,7 @@ async def _ended_badly(
     return bad
 
 
-async def _shut_down_started(
+async def shut_down_started(
     contract_name: str,
     started: list[DispatchTarget],
     event_bus: object | None,
@@ -410,7 +410,7 @@ async def _shut_down_started(
     limit = await _stop_limit_seconds(event_bus)
     for name, outcome in await _ended_badly(stopping, limit):
         logger.error(
-            "Handler of sent contract %s not shut down: handler=%s %s",
+            "Handler of contract %s not shut down: handler=%s %s",
             contract_name,
             name,
             outcome,
@@ -659,7 +659,7 @@ async def activate_sent_contract(
     finally:
         try:
             if not ready and started:
-                await _shut_down_started(name, started, event_bus)
+                await shut_down_started(name, started, event_bus)
         finally:
             with lock:
                 pending.discard(reservation)
