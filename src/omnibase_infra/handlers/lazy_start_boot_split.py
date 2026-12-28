@@ -39,11 +39,7 @@ if TYPE_CHECKING:
     from omnibase_core.models.core.model_deployment_topology import (
         ModelDeploymentTopology,
     )
-    from omnibase_infra.handlers.contract_result_appliers import (
-        ResultApplierDerivation,
-    )
     from omnibase_infra.handlers.lazy_start_front_door import LazyStartFrontDoor
-    from omnibase_infra.protocols import ProtocolDispatchResultApplier
 
 __all__: list[str] = [
     "StoreLazyStartDormant",
@@ -78,7 +74,6 @@ class StoreLazyStartDormant:
     ) -> None:
         cls._topology = None
         StoreLazyStartStartupInputs.record(None)
-        StoreLazyStartHandlerDependencies.record(None)
         cls._policy = policy
         cls._contracts = {contract.name: contract for contract in dormant}
         cls._wired = {contract.name: contract for contract in wired}
@@ -130,7 +125,6 @@ class StoreLazyStartDormant:
         cls._provisioner = None
         cls._topology = None
         StoreLazyStartStartupInputs.record(None)
-        StoreLazyStartHandlerDependencies.record(None)
         StoreLazyStartWaker.record(None)
 
 
@@ -147,7 +141,12 @@ def lazy_start_serving_detail() -> dict[str, object]:
 
 
 class StoreLazyStartStartupInputs:
-    """What start-up derives result appliers from, for the contracts woken later (OMN-21592)."""
+    """What the kernel wired the boot set with, for the contracts woken later (OMN-21592).
+
+    A dormant contract's handler takes the same pool, producers and tracking the boot
+    hands a handler of the boot set (OMN-26594), and an audit or projection consumer
+    derives its result applier the same way.
+    """
 
     _inputs: StartupWiringInputs | None = None
 
@@ -158,24 +157,6 @@ class StoreLazyStartStartupInputs:
     @classmethod
     def inputs(cls) -> StartupWiringInputs | None:
         return cls._inputs
-
-
-class StoreLazyStartHandlerDependencies:
-    """The constructor dependencies the kernel built for its runtime-owned handlers (OMN-26594).
-
-    A dormant contract's handler takes the same pool, producers and tracking the boot
-    hands a handler of the boot set, so a lazy start wires with them.
-    """
-
-    _dependencies: dict[str, dict[str, object]] | None = None
-
-    @classmethod
-    def record(cls, dependencies: dict[str, dict[str, object]] | None) -> None:
-        cls._dependencies = dependencies
-
-    @classmethod
-    def dependencies(cls) -> dict[str, dict[str, object]] | None:
-        return cls._dependencies
 
 
 class StoreLazyStartWaker:
@@ -233,30 +214,8 @@ def split_boot_manifest(
     return manifest.model_copy(update={"contracts": boot}), dormant
 
 
-def boot_handler_dependencies(
-    dependencies: dict[str, dict[str, object]] | None,
-) -> dict[str, dict[str, object]] | None:
-    """Keep the runtime handler dependencies the kernel wires the boot set with, and return them (OMN-26594)."""
-    StoreLazyStartHandlerDependencies.record(dependencies)
-    return dependencies
-
-
-def boot_wiring_inputs(
-    *,
-    result_appliers: dict[str, ProtocolDispatchResultApplier],
-    explicit_dependencies: dict[str, dict[str, object]] | None,
-    derivation: ResultApplierDerivation | None,
-    placeholders: frozenset[str],
-    effect_contracts: tuple[ModelDiscoveredContract, ...],
-) -> StartupWiringInputs:
-    """Build the start-up wiring inputs, keep them for the dormant contracts, return them."""
-    inputs = StartupWiringInputs(
-        result_appliers=result_appliers,
-        explicit_dependencies=explicit_dependencies,
-        derivation=derivation,
-        placeholders=placeholders,
-        effect_contracts=effect_contracts,
-    )
+def boot_wiring_inputs(inputs: StartupWiringInputs) -> StartupWiringInputs:
+    """Keep what the kernel wires the boot set with, and return it (OMN-21592)."""
     StoreLazyStartStartupInputs.record(inputs)
     return inputs
 

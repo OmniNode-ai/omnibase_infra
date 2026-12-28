@@ -31,6 +31,9 @@ from omnibase_infra.event_bus.model_topic_readiness_config import (
 from omnibase_infra.event_bus.models.model_event_headers import ModelEventHeaders
 from omnibase_infra.handlers import handler_lazy_start_ingress as ingress_module
 from omnibase_infra.handlers import lazy_start_boot_split
+from omnibase_infra.handlers import (
+    lazy_start_runtime_transaction as transaction_module,
+)
 from omnibase_infra.handlers.contract_result_appliers import (
     ResultApplierDerivation,
     StartupWiringInputs,
@@ -162,6 +165,28 @@ async def test_a_failed_attach_shuts_down_the_effect_handler_the_start_built() -
     assert not bus.live
 
 
+@pytest.mark.asyncio
+async def test_a_failed_build_shuts_down_the_effect_handler_the_start_built(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    StoreLazyStartDormant.clear()
+    log = CallLog()
+    effect = _RecordingWriteEffect()
+    bus = RecordingBus(log)
+    door, _topic = _door(bus, log, effect)
+
+    async def _refuse(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("wiring refused")
+
+    monkeypatch.setattr(transaction_module, "wire_from_manifest", _refuse)
+
+    with pytest.raises(RuntimeError, match="wiring refused"):
+        await door.wake(NAME)
+
+    assert effect.shut_down
+    assert not bus.live
+
+
 def test_the_kernel_records_its_startup_inputs_before_it_wires() -> None:
     """The ingress reads the recorded inputs while the boot wiring constructs it.
 
@@ -194,13 +219,7 @@ async def test_the_ingress_hands_the_recorded_startup_inputs_to_the_transaction(
     StoreLazyStartDormant.record(
         ModelLazyStartPolicy(ingress_contract="node_ingress_fixture"), (), None, ()
     )
-    inputs = boot_wiring_inputs(
-        result_appliers={},
-        explicit_dependencies=None,
-        derivation=None,
-        placeholders=frozenset(),
-        effect_contracts=(),
-    )
+    inputs = boot_wiring_inputs(StartupWiringInputs())
     built: dict[str, object] = {}
 
     class _Capturing:

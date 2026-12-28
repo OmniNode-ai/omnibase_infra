@@ -1023,10 +1023,7 @@ def _build_runtime_handler_dependencies(
         if webhook_dependencies is not None:
             dependencies["HandlerGitHubWebhookIngress"] = webhook_dependencies
 
-    if not dependencies:
-        return None
-    # OMN-26594: a dormant contract wires its handler with this same map.
-    return lazy.boot_handler_dependencies(dependencies)
+    return dependencies or None
 
 
 # The logical secret name the lane's rendered resolver config maps to the GitHub
@@ -3889,14 +3886,17 @@ async def bootstrap() -> int:
                     demand_source_factory=dsrc.HandlerKafkaTopicDemandSource,
                 )
 
+                # A dormant contract wires with these same objects (OMN-21592).
                 sent_wiring_inputs = lazy.boot_wiring_inputs(
-                    result_appliers=auto_wiring_result_appliers,
-                    explicit_dependencies=runtime_handler_dependencies,
-                    derivation=applier_derivation,
-                    placeholders=frozenset(premanifest_placeholder_appliers),
-                    effect_contracts=(
-                        auto_wiring_manifest_discovered or filtered_manifest
-                    ).contracts,
+                    StartupWiringInputs(
+                        result_appliers=auto_wiring_result_appliers,
+                        explicit_dependencies=runtime_handler_dependencies,
+                        derivation=applier_derivation,
+                        placeholders=frozenset(premanifest_placeholder_appliers),
+                        effect_contracts=(
+                            auto_wiring_manifest_discovered or filtered_manifest
+                        ).contracts,
+                    )
                 )
 
                 # 5. Wire handlers into dispatch engine

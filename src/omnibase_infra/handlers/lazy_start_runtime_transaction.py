@@ -55,6 +55,7 @@ from omnibase_infra.event_bus.model_topic_readiness_config import (
     ModelTopicReadinessConfig,
 )
 from omnibase_infra.handlers.contract_result_appliers import StartupWiringInputs
+from omnibase_infra.handlers.contract_sent_wiring import shut_down_started
 from omnibase_infra.protocols.protocol_event_bus_like import ProtocolEventBusLike
 from omnibase_infra.protocols.protocol_lazy_start_bus import (
     ProtocolLazyStartBus,
@@ -117,6 +118,11 @@ class RecordingBus:
         self._bus = bus
         self.handles: list[Callable[[], Awaitable[object]]] = []
         self.closed = False
+        # The publish-side methods are bound here because ``__getattr__`` is
+        # invisible to ``isinstance``.
+        self.publish_envelope = bus.publish_envelope
+        self.publish = bus.publish
+        self.get_consumer_groups = bus.get_consumer_groups
 
     @property
     def wrapped_event_bus(self) -> object:
@@ -133,15 +139,6 @@ class RecordingBus:
                 self.handles.append(handle)
         return handle
 
-    async def publish_envelope(self, *args: object, **kwargs: object) -> object:
-        return await self._bus.publish_envelope(*args, **kwargs)
-
-    async def publish(self, *args: object, **kwargs: object) -> object:
-        return await self._bus.publish(*args, **kwargs)
-
-    def get_consumer_groups(self) -> object:
-        return self._bus.get_consumer_groups()
-
     def __getattr__(self, name: str) -> object:
         return getattr(self._bus, name)
 
@@ -154,7 +151,6 @@ class NodeStart:
     bus: RecordingBus
     applier: ProtocolDispatchResultApplier | None = None
     appliers: Mapping[str, ProtocolDispatchResultApplier] = field(default_factory=dict)
-    effect_handlers: list[DispatchTarget] = field(default_factory=list)
     dispatcher_ids: tuple[str, ...] = ()
     attach_results: list[ModelContractAttachResult] = field(default_factory=list)
     exclusions: list[ModelContractAttachExclusion] = field(default_factory=list)
@@ -172,7 +168,6 @@ class LazyStartRuntimeTransaction:
         container: object | None,
         readiness_config: ModelTopicReadinessConfig,
         topology: ModelDeploymentTopology | None = None,
-        handler_dependencies: Mapping[str, Mapping[str, object]] | None = None,
         startup_inputs: StartupWiringInputs | None = None,
     ) -> None:
         self._contracts = dict(contracts)
@@ -184,18 +179,13 @@ class LazyStartRuntimeTransaction:
         # OMN-26594: the topology the kernel loaded at boot. A db_io contract wires only
         # with it, so a lazy start that omits it fails every db_io projection it starts.
         self._topology = topology
-        # OMN-26594: the constructor dependencies the kernel built for its runtime-owned
-        # handlers at boot. A handler that takes a pool or a producer wires only with them,
-        # so a lazy start that omits them fails node_dlq_replay_effect and
-        # node_runtime_manifest_reducer on every wake.
-        self._handler_dependencies = (
-            {name: dict(deps) for name, deps in handler_dependencies.items()}
-            if handler_dependencies is not None
-            else None
-        )
-        # What start-up derives result appliers from, for the contracts woken later.
+        # What the kernel wired the boot set with. A handler that takes a pool or a
+        # producer (OMN-26594), and an audit or projection consumer's result applier
+        # (OMN-21592), wire only with it.
         self._startup_inputs = startup_inputs or StartupWiringInputs()
         self._starts: dict[str, NodeStart] = {}
+        # The effect handlers each start initialized, recorded before it can fail.
+        self._effects: dict[str, list[DispatchTarget]] = {}
 
     def node_engine(self, contract_name: str) -> MessageDispatchEngine | None:
         """The started node's own dispatch engine, or None."""
@@ -206,57 +196,34 @@ class LazyStartRuntimeTransaction:
         contract = self._contracts[contract_name]
         manifest = ModelAutoWiringManifest(contracts=(contract,))
         engine = MessageDispatchEngine()
-        effect_handlers: list[DispatchTarget] = []
-        built = False
-        try:
-            appliers = await self._startup_inputs.appliers_for(
-                contract, effect_handlers
+        appliers = await self._startup_inputs.appliers_for(
+            contract, self._effects.setdefault(contract_name, [])
+        )
+        report = await wire_from_manifest(
+            manifest,
+            engine,
+            event_bus=self._bus,
+            environment=self._environment,
+            container=self._container,
+            subscribe_immediately=False,
+            result_appliers_by_contract=appliers,
+            topology=self._topology,
+            materialized_explicit_dependencies=self._startup_inputs.explicit_dependencies,
+        )
+        if report.total_wired != 1:
+            raise RuntimeError(
+                f"contract '{contract_name}' did not wire: "
+                f"{[f'{r.outcome.value} {r.reason}' for r in report.results]}"
             )
-            report = await wire_from_manifest(
-                manifest,
-                engine,
-                event_bus=self._bus,
-                environment=self._environment,
-                container=self._container,
-                subscribe_immediately=False,
-                result_appliers_by_contract=appliers,
-                topology=self._topology,
-                materialized_explicit_dependencies=self._handler_dependencies,
-            )
-            if report.total_wired != 1:
-                reasons = [f"{r.outcome.value} {r.reason}" for r in report.results]
-                msg = f"contract '{contract_name}' did not wire: {reasons}"
-                raise RuntimeError(msg)
-            self._starts[contract_name] = NodeStart(
-                engine=engine,
-                manifest=manifest,
-                report=report,
-                bus=RecordingBus(self._bus),
-                applier=appliers.get(contract_name) or self._applier_of(contract),
-                appliers=appliers,
-                effect_handlers=effect_handlers,
-                dispatcher_ids=tuple(report.results[0].dispatchers_registered),
-            )
-            built = True
-        finally:
-            if not built:
-                await self._shut_down(contract_name, effect_handlers)
-
-    async def _shut_down(
-        self, contract_name: str, effect_handlers: list[DispatchTarget]
-    ) -> None:
-        """Shut down the effect handlers a failed start had initialized."""
-        for handler in effect_handlers:
-            shutdown = getattr(handler, "shutdown", None)
-            if shutdown is None:
-                continue
-            try:
-                await shutdown()
-            except Exception:
-                logger.exception(
-                    "Lazy start: an effect handler of '%s' did not shut down",
-                    contract_name,
-                )
+        self._starts[contract_name] = NodeStart(
+            engine=engine,
+            manifest=manifest,
+            report=report,
+            bus=RecordingBus(self._bus),
+            applier=appliers.get(contract_name) or self._applier_of(contract),
+            appliers=appliers,
+            dispatcher_ids=tuple(report.results[0].dispatchers_registered),
+        )
 
     def _applier_of(
         self, contract: ModelDiscoveredContract
@@ -300,24 +267,27 @@ class LazyStartRuntimeTransaction:
             return
         outcome = [r.status for r in start.attach_results]
         if outcome != [EnumContractAttachStatus.ATTACHED]:
-            details = [r.detail for r in start.attach_results]
-            msg = f"contract '{contract_name}' did not attach: {outcome} {details}"
-            raise RuntimeError(msg)
+            raise RuntimeError(
+                f"contract '{contract_name}' did not attach: "
+                f"{outcome} {[r.detail for r in start.attach_results]}"
+            )
 
     async def rollback(self, contract_name: str) -> None:
         start = self._starts.pop(contract_name, None)
-        if start is None:
-            return
-        start.bus.closed = True
-        for handle in start.bus.handles:
-            try:
-                await handle()
-            except Exception:
-                logger.exception(
-                    "Lazy start rollback: a subscription of '%s' did not stop",
-                    contract_name,
-                )
-        await self._shut_down(contract_name, start.effect_handlers)
+        if start is not None:
+            start.bus.closed = True
+            for handle in start.bus.handles:
+                try:
+                    await handle()
+                except Exception:
+                    logger.exception(
+                        "Lazy start rollback: a subscription of '%s' did not stop",
+                        contract_name,
+                    )
+        # A failed build has no start, and may still have initialized handlers.
+        await shut_down_started(
+            contract_name, self._effects.pop(contract_name, []), self._bus
+        )
 
     async def deliver(self, contract_name: str, topic: str, envelope: object) -> object:
         start = self._starts[contract_name]

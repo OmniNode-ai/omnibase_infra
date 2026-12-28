@@ -580,13 +580,13 @@ def test_no_database_needed_kernel_hands_the_host_what_it_wired_with() -> None:
     )
     calls: dict[str, dict[str, str]] = {}
     for node in ast.walk(tree):
-        if isinstance(node, ast.Call):
-            calls[ast.unparse(node.func)] = {
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            calls[node.func.id] = {
                 k.arg: ast.unparse(k.value) for k in node.keywords if k.arg
             }
 
     boot = calls["wire_from_manifest"]
-    held = calls["lazy.boot_wiring_inputs"]
+    held = calls["StartupWiringInputs"]
     assert held["result_appliers"] == boot["result_appliers_by_contract"]
     assert held["explicit_dependencies"] == boot[
         "materialized_explicit_dependencies"
