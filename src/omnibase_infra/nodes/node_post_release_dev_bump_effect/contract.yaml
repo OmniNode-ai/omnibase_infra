@@ -4,6 +4,7 @@ name: node_post_release_dev_bump_effect
 contract_name: node_post_release_dev_bump_effect
 node_name: node_post_release_dev_bump_effect
 node_type: EFFECT_GENERIC
+runtime_profiles: [main]
 contract_version: {major: 1, minor: 0, patch: 0}
 node_version: {major: 1, minor: 0, patch: 0}
 description: "OMN-28607: write the test and the contract item that the version bump after a release binds as its own evidence."
