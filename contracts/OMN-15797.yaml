@@ -4,10 +4,19 @@ schema_version: "1.0.0"
 ticket_id: OMN-15797
 title: The state store's load and update name the customer
 summary: >-
-  StateStoreAdapter.load and cas_update name the customer, and the stateful dispatch callback passes the customer the consumed record names to the load. This change is one part of the ticket and marks no ticket criterion as delivered.
+  StateStoreAdapter.load and cas_update name the customer, and the stateful dispatch callback passes the customer the consumed record names to the load. It delivers AC15797002 only; the ticket stays open.
+delivers:
+  - AC15797002
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
+requirements:
+  - id: req-omn15797-state-store-names-the-customer
+    statement: The runtime state store's load and update name the customer the record carries.
+    acceptance:
+      - id: AC15797002
+        statement: >-
+          AC15797002: isolated: the runtime state store's load and update name the customer the record carries, with a test of two customers on a real Postgres -- falsifier: uv run pytest tests/integration/db/test_state_store_names_the_customer_omn15797.py -q fails at the merge base and passes on the change
 evidence_requirements:
   - kind: tests
     description: Two customers and one row key, through the real store and the dispatch callback, on real Postgres.
@@ -25,6 +34,8 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run pytest tests/integration/db/test_state_store_names_the_customer_omn15797.py -q --no-cov
         cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac:
+      - AC15797002
   - id: dod-omn15797-state-store-integration-proof
     description: >-
       Lab readback after the runtime image is rolled: the store's load in the running runtime takes the customer.
