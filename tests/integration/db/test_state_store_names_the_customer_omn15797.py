@@ -5,13 +5,15 @@
 Two customers and one row key, against a real Postgres. The table is built from
 the forward migrations under a name of this module's own and dropped afterwards.
 
-The database is ``OMNIBASE_INFRA_DB_URL`` (or ``POSTGRES_*``). The module skips
-when it is unset or unreachable, as the sibling real-database tests do.
+The database is ``OMNIBASE_INFRA_DB_URL``, or ``INTEGRATION_POSTGRES_*`` where
+that is unset (the variables the repo evidence job exports for its Postgres
+service). The module skips when neither is set or the server is unreachable.
 """
 
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import AsyncIterator
 from pathlib import Path
 from unittest.mock import patch
@@ -38,7 +40,20 @@ from tests.helpers.util_postgres import PostgresConfig, check_postgres_reachable
 
 pytestmark = [pytest.mark.integration, pytest.mark.postgres]
 
-_CONFIG = PostgresConfig.from_env()
+
+def _database_config() -> PostgresConfig:
+    if os.getenv("OMNIBASE_INFRA_DB_URL") or not os.getenv("INTEGRATION_POSTGRES_HOST"):
+        return PostgresConfig.from_env()
+    return PostgresConfig(
+        host=os.environ["INTEGRATION_POSTGRES_HOST"],
+        port=int(os.getenv("INTEGRATION_POSTGRES_PORT", "5432")),
+        database=os.getenv("INTEGRATION_POSTGRES_DB", "omnibase_infra"),
+        user=os.getenv("INTEGRATION_POSTGRES_USER", "postgres"),
+        password=os.getenv("INTEGRATION_POSTGRES_PASSWORD"),
+    )
+
+
+_CONFIG = _database_config()
 _MIGRATIONS = Path(__file__).resolve().parents[3] / "docker" / "migrations" / "forward"
 _CUSTOMER_A = "820272f9-4aaf-5add-a2df-0af942852ab2"
 _CUSTOMER_B = "3f0c6a1e-6c9a-4a38-9d38-1f9f4b6f7a11"
@@ -47,7 +62,10 @@ _CUSTOMER_B = "3f0c6a1e-6c9a-4a38-9d38-1f9f4b6f7a11"
 @pytest.fixture
 async def table() -> AsyncIterator[str]:
     if not _CONFIG.is_configured or not check_postgres_reachable(_CONFIG):
-        pytest.skip("PostgreSQL not available (set OMNIBASE_INFRA_DB_URL)")
+        pytest.skip(
+            "PostgreSQL not available (set OMNIBASE_INFRA_DB_URL or "
+            "INTEGRATION_POSTGRES_HOST)"
+        )
     name = f"dws15797_{uuid4().hex[:8]}"
     connection = await asyncpg.connect(_CONFIG.build_dsn(), timeout=10.0)
     try:

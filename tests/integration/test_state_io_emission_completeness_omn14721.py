@@ -277,3 +277,31 @@ def test_fresh_received_seed_captures_routing_intent_into_pending_emissions() ->
     )
     assert pending[0]["class_name"] == "ModelSeamRoutingIntent"
     assert pending[0]["correlation_id"] == str(CID)
+
+
+@pytest.mark.integration
+def test_emitting_leg_on_an_existing_row_persists_its_batch() -> None:
+    """A leg that updates a row carries its emission into ``pending_emissions``."""
+    adapter = _FakeStateStoreAdapter()
+    adapter.rows[str(CID)] = {
+        "correlation_id": str(CID),
+        "tenant_id": TENANT,
+        "state": "ROUTED",
+        "in_flight": False,
+        "payload_json": json.dumps({"tenant_id": TENANT, "state": "ROUTED"}),
+        "version": 0,
+        "pending_emissions": None,
+    }
+    handler = _ReceivedLegHandler(
+        events=(ModelSeamRoutingIntent(correlation_id=CID, note="routing"),)
+    )
+
+    asyncio.run(_stateful_callback(handler, adapter)(_input_envelope()))
+
+    row = adapter.rows[str(CID)]
+    assert row["version"] == 1
+    pending = row["pending_emissions"]
+    assert pending is not None and len(pending) == 1, (
+        f"the update must persist the leg's batch, got {pending!r}"
+    )
+    assert pending[0]["class_name"] == "ModelSeamRoutingIntent"
