@@ -453,17 +453,17 @@ def test_endpoint_models_valid() -> None:
 
 
 def test_endpoint_models_unknown_slot_refused() -> None:
-    with pytest.raises(Exception, match="unknown-slot"):
+    with pytest.raises(Exception, match="'unknown-slot' is not a key of endpoint_urls"):
         _overlay(endpoint_models={"unknown-slot": "vendor/embed-model"})
 
 
 def test_endpoint_models_empty_value_refused() -> None:
-    with pytest.raises(Exception, match="embeddings-201"):
+    with pytest.raises(Exception, match="'embeddings-201' must be a non-empty"):
         _overlay(endpoint_models={"embeddings-201": ""})
 
 
 def test_endpoint_models_value_with_whitespace_refused() -> None:
-    with pytest.raises(Exception, match="embeddings-201"):
+    with pytest.raises(Exception, match="'embeddings-201' must be a non-empty"):
         _overlay(endpoint_models={"embeddings-201": "vendor/embed model"})
 
 
