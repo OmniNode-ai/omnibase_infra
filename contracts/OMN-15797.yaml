@@ -40,6 +40,7 @@ dod_evidence:
     description: >-
       The live AC15797002 criterion is accepted here by hash. The criterion is bound by dod-omn15797-state-store-two-customers; this item carries the pin and no binding.
     source: manual
+    execution_scope: local_done_gate
     ac_bindings:
       - label: AC15797002
         criterion_hash: sha256:1015a30e20271450290e30e27f4e4cb7d5459adbff3ef96cfc75825407001ea2
