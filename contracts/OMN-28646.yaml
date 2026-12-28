@@ -56,3 +56,12 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/runtime/auto_wiring/test_boot_join_plan_checks.py -q -k named_difference -n 0 --no-cov -p no:cacheprovider
         cwd: .
+  - id: dod-omn28646-deploy-boot-subscribe
+    description: >-
+      The tool probe runs and the checkout's runtime imports, with a boot subscription that no longer holds the unreachable exclusion; it is present at the merge base, so the same command fails there. No live runtime is read.
+    source: manual
+    execution_scope: hosted_and_local
+    checks:
+      - check_type: command
+        check_value: "bash -o pipefail -c 'curl --version >/dev/null && uv run --frozen python -c \"import omnibase_infra.runtime.auto_wiring.handler_wiring\" && ! grep -q EnumContractAttachExclusionReason.ABSENT_FROM_MANIFEST src/omnibase_infra/runtime/auto_wiring/handler_wiring.py'"
+        cwd: .
