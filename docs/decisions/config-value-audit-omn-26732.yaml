@@ -1257,7 +1257,7 @@ kinds:
       - {path: src/omnibase_infra/runtime/runtime_host_process.py, rule: R_PORT_SHAPE, lines: [3479, 3481, 5909]}
       - {path: src/omnibase_infra/runtime/runtime_local_ingress.py, rule: R_PORT_SHAPE, lines: [432]}
       - {path: src/omnibase_infra/runtime/runtime_scheduler.py, rule: R_PORT_SHAPE, lines: [752, 775]}
-      - {path: src/omnibase_infra/runtime/service_delegation_dispatch_port.py, rule: R_PORT_SHAPE, lines: [3, 138, 277, 305, 307]}
+      - {path: src/omnibase_infra/handlers/handler_delegation_dispatch_port.py, rule: R_PORT_SHAPE, lines: [3, 153, 301, 329, 331]}
       - {path: src/omnibase_infra/secret_stores/infisical_secret_store.py, rule: R_PORT_SHAPE, lines: [24]}
       - {path: src/omnibase_infra/services/agent_learning_extraction/summary_generator.py, rule: R_PORT_SHAPE, lines: [5]}
       - {path: src/omnibase_infra/services/contract_resolver/__init__.py, rule: R_PORT_SHAPE, lines: [8]}
