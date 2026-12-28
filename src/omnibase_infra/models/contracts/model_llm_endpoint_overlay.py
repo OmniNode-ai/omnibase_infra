@@ -24,7 +24,7 @@ from typing import Any, Literal, cast
 from urllib.parse import urlparse
 
 import yaml
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from omnibase_core.validators.no_unguarded_git_subprocess import (
     scrub_git_location_env,
@@ -80,6 +80,8 @@ class ModelLlmEndpointOverlay(BaseModel):
     schema_version: Literal[1]
     #: slot id -> base URL (http(s) host:port, no path/query/fragment)
     endpoint_urls: dict[str, str]
+    #: slot id -> the model id the server at that slot's URL serves
+    endpoint_models: dict[str, str] = Field(default_factory=dict)
 
     @field_validator("endpoint_urls", mode="before")
     @classmethod
@@ -92,6 +94,24 @@ class ModelLlmEndpointOverlay(BaseModel):
         for slot_id, raw in value.items():
             result[str(slot_id)] = _validate_endpoint_url(str(raw))
         return result
+
+    @model_validator(mode="after")
+    def _validate_endpoint_models(self) -> ModelLlmEndpointOverlay:
+        for slot_id, model_id in self.endpoint_models.items():
+            if slot_id not in self.endpoint_urls:
+                raise ValueError(
+                    f"endpoint_models slot {slot_id!r} is not a key of endpoint_urls"
+                )
+            if (
+                not isinstance(model_id, str)
+                or not model_id
+                or any(ch.isspace() for ch in model_id)
+            ):
+                raise ValueError(
+                    f"endpoint_models slot {slot_id!r} must be a non-empty "
+                    "string without whitespace"
+                )
+        return self
 
     @classmethod
     def roots(cls, environ: Mapping[str, str]) -> list[Path]:

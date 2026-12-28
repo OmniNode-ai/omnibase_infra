@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: 2026 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: 1.0.0
+ticket_id: OMN-23210
+title: The llm_endpoints settings document can name the model each slot serves
+summary: >-
+  ModelLlmEndpointOverlay accepts an optional endpoint_models map of slot id to model id. A document without it stays valid, and a slot that has no address, or an empty or spaced model id, is refused. This change binds no acceptance criterion of the ticket; the daily install job that reads the field is a separate change.
+delivers: []
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn23210-endpoint-model-field
+    statement: The llm_endpoints overlay reader accepts and checks a model id per slot.
+evidence_requirements:
+  - kind: tests
+    description: The overlay reader tests pass at the pushed head.
+    command: uv run pytest tests/unit/models/contracts/test_model_llm_endpoint_overlay.py -q
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn23210-endpoint-model-field
+    description: The reader tests, with the endpoint_models cases, pass at the head; the cases fail at the merge base.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/models/contracts/test_model_llm_endpoint_overlay.py -q
+        cwd: ${OMNI_HOME}/omnibase_infra
