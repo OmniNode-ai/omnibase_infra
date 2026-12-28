@@ -4367,8 +4367,8 @@ jobs:
 
       # OMN-28642: logic lives only in the handlers of a node, declarations only in its contract. omnimarket's facts
       # node reads the change against its merge base and its check node refuses new or grown logic anywhere else, naming
-      # the canonical place. No list and no exception. SYNC with pre-commit hooks 'canonical-architecture-facts' and
-      # 'canonical-architecture-check', which pin the same omnimarket commit.
+      # the canonical place. No list and no exception. SYNC with pre-commit hook
+      # 'canonical-architecture-check', which pins the same omnimarket commit.
       - name: Canonical architecture ratchet (OMN-28642)
         env:
           # A pull request is compared with its base branch as fetched here, so the merge base is the very commit the run is
@@ -4384,7 +4384,7 @@ jobs:
             number="${QUEUE_REF##*/pr-}"
             OPENED_AT="$(gh api "repos/$GITHUB_REPOSITORY/pulls/${number%%-*}" --jq .created_at)"
           fi
-          market="omnimarket @ git+${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY_OWNER}/omnimarket.git@eea5043b32e9e59b3b2baff20726f6933d9d61b2"
+          market="omnimarket @ git+${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY_OWNER}/omnimarket.git@aeb1d7104d4435fa3fb806fa2a8872f6223affdf"
           node() { uv run --no-project --with "$market" python -m omnibase_core.cli.cli_commands node "$@"; }
           mkdir -p .onex_state/canonical_architecture
           printf '{"base": "%s", "head": "HEAD", "opened_at": "%s"}\n' "$BASE" "$OPENED_AT" > .onex_state/canonical_architecture/request.json

@@ -1,10 +1,10 @@
 # SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
 # SPDX-License-Identifier: MIT
-"""The canonical architecture ratchet runs in a job CI Summary requires, and as check-only hooks (OMN-28642).
+"""The canonical architecture ratchet runs in a job CI Summary requires, and as one check-only hook (OMN-28642).
 
-The two hook commands run here, as committed, on a throwaway repository: a planted shared module is
+The hook command runs here, as committed, on a throwaway repository: a planted shared module is
 refused with its file, line, rule and canonical place, and a handler its contract names is accepted.
-They run as on a lab host, whose workspace holds another omnimarket commit than the pinned one.
+It runs as on a lab host, whose workspace holds another omnimarket commit than the pinned one.
 """
 
 from __future__ import annotations
@@ -31,16 +31,17 @@ CHECK = "node_canonical_architecture_check_compute"
 PIN = re.compile(r"omnimarket @ git\+[^@\"]*/omnimarket(?:\.git)?@([0-9A-Za-z-]+)")
 
 
-def _hooks() -> list[dict[str, object]]:
+def _hook() -> dict[str, object]:
     config = yaml.safe_load(
         (ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
     )
-    return [
+    (hook,) = [
         hook
         for repo in config["repos"]
         for hook in repo["hooks"]
         if str(hook["id"]).startswith("canonical-architecture-")
     ]
+    return hook
 
 
 def _git(repo: Path, *args: str) -> None:
@@ -68,18 +69,14 @@ def _judge(tmp_path: Path, files: dict[str, str]) -> subprocess.CompletedProcess
     (workspace / "omnimarket").mkdir(parents=True)
     _git(workspace / "omnimarket", "init", "-q", "-b", "dev")
     _git(workspace / "omnimarket", "commit", "-q", "--allow-empty", "-m", "another")
-    for hook in _hooks():
-        done = subprocess.run(
-            shlex.split(str(hook["entry"])),
-            cwd=repo,
-            env={**scrub_git_location_env(), "OMNIBASE_PATH": str(workspace)},
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if done.returncode:
-            break
-    return done
+    return subprocess.run(
+        shlex.split(str(_hook()["entry"])),
+        cwd=repo,
+        env={**scrub_git_location_env(), "OMNIBASE_PATH": str(workspace)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
 
 
 def test_the_required_job_runs_the_check_against_the_merge_base() -> None:
@@ -98,18 +95,20 @@ def test_the_required_job_runs_the_check_against_the_merge_base() -> None:
     assert step["run"].index(f"node {FACTS} ") < step["run"].index(f"node {CHECK} ")
     gate = (ROOT / "scripts/ci/ci_summary_gate.py").read_text(encoding="utf-8")
     assert f'"{jobs[JOB]["name"]}"' in gate
-    hook_pins = [PIN.findall(str(hook["entry"])) for hook in _hooks()]
-    assert hook_pins == [PIN.findall(step["run"])] * 2
-    assert len(hook_pins[0]) == 1
+    hook_pins = PIN.findall(str(_hook()["entry"]))
+    assert set(hook_pins) == set(PIN.findall(step["run"]))
+    assert len(set(hook_pins)) == 1
 
 
-def test_the_hooks_read_first_and_only_check() -> None:
-    facts, check = _hooks()
-    assert str(facts["entry"]).endswith(f" node {FACTS}")
-    assert f" node {CHECK} --input " in str(check["entry"])
-    for hook in (facts, check):
-        assert hook["stages"] == ["pre-commit"]
-        assert hook["pass_filenames"] is False
+def test_one_hook_to_read_first_and_only_check() -> None:
+    """One hook: a runner that starts hooks side by side would judge a facts file not yet written."""
+    hook = _hook()
+    entry = str(hook["entry"])
+    assert entry.index(f" node {FACTS} ") < entry.index(f" node {CHECK} ")
+    assert f'{FACTS} "$@" && ' in entry
+    assert "|| true" not in entry
+    assert hook["stages"] == ["pre-commit"]
+    assert hook["pass_filenames"] is False
 
 
 def test_a_planted_shared_module_is_refused(tmp_path: Path) -> None:
@@ -146,13 +145,16 @@ def test_the_pinned_check_still_gives_the_recorded_answer(
     """
     provenance = recorded_response["_provenance"]
     assert isinstance(provenance, dict)
-    (pin,) = PIN.findall(str(_hooks()[1]["entry"]))
+    (pin,) = set(PIN.findall(str(_hook()["entry"])))
     assert str(provenance["source"]).endswith(f"/omnimarket@{pin}")
     facts = tmp_path / ".onex_state/canonical_architecture/facts.json"
     facts.parent.mkdir(parents=True)
     facts.write_text(json.dumps(recorded_response["request"]), encoding="utf-8")
+    # The check node alone, on the recorded facts: the hook's second command in the hook's own environment.
+    command = shlex.split(str(_hook()["entry"]))
+    command[-2] = command[-2].split(" && ", 1)[1]
     done = subprocess.run(
-        shlex.split(str(_hooks()[1]["entry"])),
+        command,
         cwd=tmp_path,
         env=scrub_git_location_env(),
         capture_output=True,
