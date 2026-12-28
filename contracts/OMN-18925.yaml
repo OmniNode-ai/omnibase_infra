@@ -140,5 +140,5 @@ dod_evidence:
     checks:
       - check_type: command
         check_value: >-
-          bash -o pipefail -c 'kubectl -n "${RUNTIME_NAMESPACE:?}" exec deploy/omninode-runtime -- python -c "from omnibase_infra.nodes.node_c16_receipt_identity_effect.handlers.handler_c16_submit import HandlerC16Submit"'
+          bash -o pipefail -c 'kubectl -n "${RUNTIME_NAMESPACE:?}" exec deploy/omninode-runtime -- python -c "from omnibase_infra.nodes.node_chain_canary_effect.handlers.handler_chain_canary import HandlerChainCanary as H; H.submit_c16"'
         cwd: .

@@ -15,6 +15,9 @@ submit, the observation and the grading are the probe's own.
 from __future__ import annotations
 
 import json
+import shlex
+import subprocess
+import sys
 import threading
 from collections.abc import Mapping
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -22,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 from scripts.ci import c16_receipt_identity_probe as probe
 
@@ -229,3 +233,29 @@ def test_a_run_already_sent_again_is_not_resubmitted_for_a_deploy(
     assert len(gateway.posts["healthy"]) == 2
     assert reads == []
     assert probe.grade(observations).verdict == "fail"
+
+
+@pytest.mark.unit
+def test_the_deploy_check_of_this_change_imports_code_that_exists() -> None:
+    """The check runs only against a live runtime, so its import is run here."""
+    root = Path(__file__).resolve().parents[2]
+    contract = yaml.safe_load((root / "contracts" / "OMN-18925.yaml").read_text())
+    (item,) = [
+        entry
+        for entry in contract["dod_evidence"]
+        if entry["id"] == "dod-omn18925-c16-auth-resubmit-deployed"
+    ]
+    (check,) = item["checks"]
+    argv = shlex.split(shlex.split(check["check_value"])[-1])
+    assert argv[-3:-1] == ["python", "-c"], argv
+
+    result = subprocess.run(
+        [sys.executable, "-c", argv[-1]],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
