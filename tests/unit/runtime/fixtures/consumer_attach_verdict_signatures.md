@@ -342,6 +342,8 @@ projection_attachment dormant: '; {count} dormant by lazy start, attached on the
 - dispatch_deadline order: orphans keep their order; the first 3 are named
 - topic_coverage order: live groups keep the order of live_groups; expected groups are grouped by contract_name, contracts in order of first appearance, topics in their own order; the first 5 are named
 - projection_attachment order: unattached names and dormant names are each sorted, and each is cut after the first 8
+- empty parts: {orphans}, {held}, {dormant} and {rejoin} are each the empty string when they have nothing to show
+- what the request refuses: a source's failure is set exactly when its reading is FAILED; a source carries data or a malformed entry only when its reading is ANSWERED; an ANSWERED deadline reading without deadline_status carries a malformed entry of source DEADLINE
 - attempts order: attempts stand in time order: the boot's first, the newest last
 - broker address: broker_reading NOT_AVAILABLE with broker_client_missing False means no address was given; broker_client_missing True means the client library is not installed
 - broker source: EnumReadingSource has no member for the broker reading, so no malformed entry can name it

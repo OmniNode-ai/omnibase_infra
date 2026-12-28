@@ -77,8 +77,10 @@ from tests.helpers.consumer_attach_verdict_old_code import grade_with_old_code
 from tests.helpers.consumer_attach_verdict_records import (
     EnumAttachGrade,
     EnumAttachReading,
+    EnumReadingSource,
     ModelAttachGradingRequest,
     ModelAttachGradingVerdict,
+    ModelMalformedEntry,
 )
 from tests.helpers.consumer_attach_verdict_reference import grade_with_reference
 
@@ -1633,6 +1635,12 @@ TEXT_FACTS: dict[str, str] = {
     f"topics in their own order; the first {MAX_NAMED_UNCOVERED} are named",
     "projection_attachment order": f"unattached names and dormant names are each "
     f"sorted, and each is cut after the first {MAX_NAMED_PROJECTIONS}",
+    "empty parts": "{orphans}, {held}, {dormant} and {rejoin} are each the empty "
+    "string when they have nothing to show",
+    "what the request refuses": "a source's failure is set exactly when its reading "
+    "is FAILED; a source carries data or a malformed entry only when its reading is "
+    "ANSWERED; an ANSWERED deadline reading without deadline_status carries a "
+    "malformed entry of source DEADLINE",
     "attempts order": "attempts stand in time order: the boot's first, the newest last",
     "broker address": "broker_reading NOT_AVAILABLE with broker_client_missing False "
     "means no address was given; broker_client_missing True means the client library "
@@ -1912,6 +1920,34 @@ async def test_old_code_signature_list_attempts_and_broker_address() -> None:
             detail_of(verdict, "consumer_coverage")
             == (DETAIL_STRINGS["consumer_coverage"][shape])
         )
+
+
+@pytest.mark.asyncio
+async def test_old_code_signature_list_empty_parts() -> None:
+    """A part with nothing to show is left out of its detail."""
+    verdict = await grade_with_old_code(
+        ModelAttachGradingRequest(
+            deadline_reading=EnumAttachReading.ANSWERED, deadline_status=deadline(0)
+        )
+    )
+    assert detail_of(verdict, "dispatch_deadline").endswith("since start)")
+
+
+def test_old_code_signature_list_request_refusals() -> None:
+    """The request refuses what the list says it refuses."""
+    broken = failure("RuntimeError", "read failed")
+    entry = ModelMalformedEntry(
+        source=EnumReadingSource.DEADLINE, index=0, identity=None, detail="bad"
+    )
+    for fields in (
+        {"deadline_reading": EnumAttachReading.FAILED},
+        {"deadline_failure": broken},
+        {"deadline_status": deadline(0)},
+        {"malformed": (entry,)},
+        {"deadline_reading": EnumAttachReading.ANSWERED},
+    ):
+        with pytest.raises(ValidationError):
+            ModelAttachGradingRequest.model_validate(fields)
 
 
 def test_old_code_signature_list_names_no_check_and_no_fault() -> None:
