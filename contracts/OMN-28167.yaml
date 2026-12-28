@@ -176,8 +176,8 @@ dod_evidence:
       - label: AC90
         criterion_hash: 491300c7f7f85255bbc9c351e79b6ad713cae17a1a781fb855ae74fd1ca9f645
         proposed_by: lane=q-loglevelpr28167-1052
-        accepted_by: lane=q-rd7058-1302
-        accepted_at: "2026-12-27T13:53:18Z"
+        accepted_by: lane=q-rd7058-1015
+        accepted_at: "2026-12-28T16:20:28Z"
   - id: "dod-omn28167-hosted-deploy-probe-subscription-log"
     description: "Deploy scope: the runtime kernel at the checked-out revision sets the subscription logger level, read from GitHub so the hosted runner can run it. The live pod logs are read by hand after the roll."
     source: manual
