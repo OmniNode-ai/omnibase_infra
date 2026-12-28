@@ -41,6 +41,9 @@ from omnibase_infra.models.health.model_dispatch_deadline_status import (
 from omnibase_infra.models.health.model_projection_contract_ref import (
     ModelProjectionContractRef,
 )
+from omnibase_infra.models.health.model_runtime_health_dimension import (
+    ModelRuntimeHealthDimension,
+)
 from omnibase_infra.utils import (
     apply_instance_discriminator,
     compute_consumer_group_id,
@@ -176,18 +179,32 @@ def failure(error_type: str, error_text: str) -> ModelAttachReadFailure:
     return ModelAttachReadFailure(error_type=error_type, error_text=error_text)
 
 
+def find_dimension(
+    verdict: ModelAttachGradingVerdict, name: str
+) -> ModelRuntimeHealthDimension | None:
+    """The one dimension ``name``, or None; a name that stands twice is refused."""
+    found = [d for d in verdict.dimensions if d.name == name]
+    assert len(found) <= 1, f"{len(found)} {name} dimensions in {verdict.dimensions}"
+    return found[0] if found else None
+
+
+def dimension_named(
+    verdict: ModelAttachGradingVerdict, name: str
+) -> ModelRuntimeHealthDimension:
+    """The one dimension ``name``, which the verdict must carry."""
+    found = find_dimension(verdict, name)
+    assert found is not None, f"no {name} dimension in {verdict.dimensions}"
+    return found
+
+
 def grade_of(verdict: ModelAttachGradingVerdict, name: str) -> EnumAttachGrade:
     """The grade of the dimension ``name``, which the verdict must carry."""
-    dimension = verdict.dimension(name)
-    assert dimension is not None, f"no {name} dimension in {verdict.dimensions}"
-    return EnumAttachGrade(dimension.status)
+    return EnumAttachGrade(dimension_named(verdict, name).status)
 
 
 def detail_of(verdict: ModelAttachGradingVerdict, name: str) -> str:
     """The detail of the dimension ``name``, which the verdict must carry."""
-    dimension = verdict.dimension(name)
-    assert dimension is not None, f"no {name} dimension in {verdict.dimensions}"
-    return dimension.detail
+    return dimension_named(verdict, name).detail
 
 
 def broker_grade_of(verdict: ModelAttachGradingVerdict) -> EnumAttachGrade:

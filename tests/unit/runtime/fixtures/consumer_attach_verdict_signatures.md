@@ -111,8 +111,6 @@ dimensions: tuple[ModelRuntimeHealthDimension, ...]  (required)
 gate: ModelContractAttachGateStatus  (required)
 ```
 
-`ModelAttachGradingVerdict.dimension(name: str) -> ModelRuntimeHealthDimension | None`
-
 ## Records of the running code
 
 ### ModelConsumerSyncStatus

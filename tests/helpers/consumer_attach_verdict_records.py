@@ -268,10 +268,3 @@ class ModelAttachGradingVerdict(BaseModel):
     def _doubled_dimensions_are_refused(self) -> ModelAttachGradingVerdict:
         _refuse_doubled("dimension", (d.name for d in self.dimensions))
         return self
-
-    def dimension(self, name: str) -> ModelRuntimeHealthDimension | None:
-        """Return the dimension with the given name, or None."""
-        for d in self.dimensions:
-            if d.name == name:
-                return d
-        return None

@@ -72,10 +72,12 @@ from tests.helpers.consumer_attach_verdict_checks import (
     covered,
     deadline,
     detail_of,
+    dimension_named,
     exclusion,
     expected_group,
     facts,
     failure,
+    find_dimension,
     listing,
     projection,
     sync_group,
@@ -492,7 +494,7 @@ def names_the_base_id_for_the_effective_one(grade: AttachGrading) -> AttachGradi
     async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
         verdict = await grade(request)
         for group in request.live_groups:
-            found = verdict.dimension("topic_coverage")
+            found = find_dimension(verdict, "topic_coverage")
             if found is not None:
                 verdict = _with_dimension(
                     verdict,
@@ -511,8 +513,8 @@ def writes_one_broker_grade_on_the_other(grade: AttachGrading) -> AttachGrading:
 
     async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
         verdict = await grade(request)
-        empty = verdict.dimension("empty_consumer_groups")
-        topics = verdict.dimension("topic_coverage")
+        empty = find_dimension(verdict, "empty_consumer_groups")
+        topics = find_dimension(verdict, "topic_coverage")
         if empty is None or topics is None:
             return verdict
         swapped = _with_dimension(verdict, "topic_coverage", status=empty.status)
@@ -554,7 +556,7 @@ def grades_ten_uncovered_as_critical(grade: AttachGrading) -> AttachGrading:
 
     async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
         verdict = await grade(request)
-        topics = verdict.dimension("topic_coverage")
+        topics = find_dimension(verdict, "topic_coverage")
         if topics is not None and topics.detail.startswith("10 "):
             return _with_dimension(verdict, "topic_coverage", status="CRITICAL")
         return verdict
@@ -618,7 +620,7 @@ def drops_the_orphan_names(grade: AttachGrading) -> AttachGrading:
 
     async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
         verdict = await grade(request)
-        found = verdict.dimension("dispatch_deadline")
+        found = find_dimension(verdict, "dispatch_deadline")
         if found is None:
             return verdict
         return _with_dimension(
@@ -1815,9 +1817,6 @@ def _signature_list() -> str:
         lines.append("```")
     lines += [
         "",
-        "`ModelAttachGradingVerdict.dimension(name: str) "
-        "-> ModelRuntimeHealthDimension | None`",
-        "",
         "## Records of the running code",
     ]
     for imported in IMPORTED_RECORDS:
@@ -2181,3 +2180,36 @@ async def test_named_difference_is_red_on_a_planted_fault(
     checks = ConsumerAttachVerdictDifferenceChecks(fault(grade_with_reference))
     with pytest.raises(AssertionError, match=words):
         await getattr(checks, check_name)()
+
+
+def _verdict_with_dimensions(*names: str) -> ModelAttachGradingVerdict:
+    """A record holding ``names``, built past its own refusal of doubled names."""
+    dimensions = tuple(
+        ModelRuntimeHealthDimension(name=n, status="HEALTHY", detail=f"part {i}")
+        for i, n in enumerate(names)
+    )
+    return ModelAttachGradingVerdict.model_construct(dimensions=dimensions)
+
+
+def test_old_code_dimension_is_found_by_its_name() -> None:
+    """The lookup returns the one dimension of that name (OMN-28647 AC1)."""
+    verdict = _verdict_with_dimensions("consumer_sync", "topic_coverage")
+    assert dimension_named(verdict, "topic_coverage").detail == "part 1"
+    assert find_dimension(verdict, "dispatch_deadline") is None
+
+
+def test_old_code_dimension_that_is_absent_is_refused() -> None:
+    """A check asking for a dimension that is not there fails (OMN-28647 AC1)."""
+    verdict = _verdict_with_dimensions("consumer_sync")
+    with pytest.raises(AssertionError, match="no topic_coverage dimension"):
+        dimension_named(verdict, "topic_coverage")
+
+
+@pytest.mark.parametrize("lookup", [find_dimension, dimension_named])
+def test_old_code_dimension_name_that_stands_twice_is_refused(
+    lookup: Callable[[ModelAttachGradingVerdict, str], object],
+) -> None:
+    """Neither lookup takes the first of two of one name (OMN-28647 AC1)."""
+    verdict = _verdict_with_dimensions("topic_coverage", "topic_coverage")
+    with pytest.raises(AssertionError, match="2 topic_coverage dimensions"):
+        lookup(verdict, "topic_coverage")
