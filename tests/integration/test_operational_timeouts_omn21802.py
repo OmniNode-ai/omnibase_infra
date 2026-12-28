@@ -24,8 +24,6 @@ from omnibase_infra.adapters.adapter_onex_tool_execution import AdapterONEXToolE
 from omnibase_infra.cli import service_demo_reset
 from omnibase_infra.handlers import done_write_receipt_guard, handler_dev_lane_pin, handler_dev_lane_branch_install
 from omnibase_infra.runtime import freshness_monitor, runtime_scheduler, projector_shell
-from omnibase_infra.runtime.transition_notification_outbox import TransitionNotificationOutbox
-from omnibase_infra.runtime.transition_notification_publisher import TransitionNotificationPublisher
 from omnibase_infra.utils.util_retry_optimistic import retry_on_optimistic_conflict
 from omnibase_infra.utils.util_consumer_restart import run_with_restart
 
@@ -33,7 +31,6 @@ package = Path(model_operational_timeouts.__file__).resolve().parent
 assert package.is_relative_to(Path.cwd())
 declared = yaml.safe_load((package / 'operational_timeouts.yaml').read_text())['timeouts']
 assert TIMEOUTS == ModelOperationalTimeouts.model_validate(declared)
-assert TransitionNotificationOutbox.DEFAULT_QUERY_TIMEOUT_SECONDS == declared['database_query_seconds']
 assert projector_shell.ProjectorShell.DEFAULT_QUERY_TIMEOUT_SECONDS == declared['database_query_seconds']
 assert handler_dev_lane_pin._DOCKER_TIMEOUT_SECONDS == declared['dev_lane_docker_seconds']
 assert handler_dev_lane_branch_install.RESTART_TIMEOUT_SECONDS == declared['dev_lane_restart_seconds']
@@ -151,8 +148,6 @@ def test_timeout_slice_has_no_literal_timeout_findings() -> None:
         "runtime/freshness_monitor.py",
         "runtime/projector_shell.py",
         "runtime/runtime_scheduler.py",
-        "runtime/transition_notification_outbox.py",
-        "runtime/transition_notification_publisher.py",
         "utils/util_consumer_restart.py",
         "utils/util_retry_optimistic.py",
     ]

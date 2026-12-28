@@ -25,7 +25,6 @@
 #   - runtime/runtime_host_process.py        (owns the bus instance)
 #   - runtime/util_wiring.py                 (registers the bus backend)
 #   - runtime/service_kernel.py              (kernel bus wiring)
-#   - runtime/transition_notification_publisher.py  (ProtocolEventBusLike user)
 #   - event_bus/testing/adapter_protocol_event_publisher_inmemory.py (test adapter)
 #
 # There is no free-text comment escape hatch. To add an allowlist entry, edit
@@ -43,7 +42,6 @@ ALLOWLIST=(
     "src/omnibase_infra/runtime/runtime_host_process.py"
     "src/omnibase_infra/runtime/util_wiring.py"
     "src/omnibase_infra/runtime/service_kernel.py"
-    "src/omnibase_infra/runtime/transition_notification_publisher.py"
     "src/omnibase_infra/event_bus/testing/adapter_protocol_event_publisher_inmemory.py"
 )
 

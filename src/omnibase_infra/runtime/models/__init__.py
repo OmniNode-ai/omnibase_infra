@@ -15,16 +15,11 @@ Exports:
     ModelDomainPluginResult: Result of domain plugin lifecycle operations
     ModelEventBusConfig: Event bus configuration model
     ModelEnabledProtocolsConfig: Enabled protocols configuration model
-    ModelProtocolRegistrationConfig: Individual protocol registration config model
     ModelLoggingConfig: Logging configuration model
     ModelShutdownConfig: Shutdown configuration model
     ModelRuntimeConfig: Top-level runtime configuration model
     ModelRuntimeSchedulerConfig: Runtime tick scheduler configuration model
     ModelRuntimeSchedulerMetrics: Runtime scheduler metrics model
-    ModelOptionalString: Wrapper for optional string values
-    ModelOptionalUUID: Wrapper for optional UUID values
-    ModelOptionalCorrelationId: Wrapper for optional correlation ID values
-    ModelPolicyTypeFilter: Wrapper for policy type filter values
     ModelPolicyContext: Structured context model for policy evaluation
     ModelPolicyResult: Structured result model for policy decisions
     ModelPolicyRegistration: Policy registration parameters model
@@ -33,16 +28,12 @@ Exports:
     ModelDuplicateResponse: Response for duplicate message detection
     ModelLifecycleResult: Result of individual handler lifecycle operation
     ModelBatchLifecycleResult: Result of batch handler lifecycle operations
-    ModelFailedComponent: Represents a component that failed during shutdown
-    ModelShutdownBatchResult: Result of batch shutdown operation
     ModelHandshakeCheckResult: Result of a single handshake validation check
     ModelHandshakeResult: Aggregated result of plugin handshake validation
     ModelHealthCheckResult: Result of component health check operation
     ModelHealthCheckResponse: HTTP response model for health check endpoints
     ModelComponentHealth: Per-component health status for detailed diagnostics (OMN-519)
     ModelDetailedHealthResponse: Extended response for /health/detailed endpoint (OMN-519)
-    ModelEventBusAggregateHealth: Typed model for the event_bus sub-dict in :8085/health response (OMN-9266)
-    ModelRuntimeAggregateHealth: Canonical typed model for :8085/health aggregate response shape (OMN-9266)
     ModelProjectorPluginLoaderConfig: Projector plugin loader configuration model
     ModelSecretSourceSpec: Source specification for a single secret
     SecretSourceType: Type alias for secret source types (env, vault, file)
@@ -53,13 +44,9 @@ Exports:
     ModelSecretCacheStats: Cache statistics for observability
     ModelSecretResolverMetrics: Resolution metrics for observability
     ModelSecretSourceInfo: Non-sensitive source information for introspection
-    ModelNodeConfig: Configuration for a single node in the runtime graph (OMN-6306)
-    ModelNodeEdge: Directed dependency edge between two nodes (OMN-6306)
-    ModelRuntimeNodeGraph: Declarative runtime node graph definition (OMN-6306)
     ModelRetryPolicy: Retry policy configuration for handler operations
     ModelTransitionNotificationPublisherMetrics: Metrics for transition notification publisher
     ModelTransitionNotificationOutboxMetrics: Metrics for transition notification outbox
-    ModelTransitionNotificationOutboxConfig: Configuration for transition notification outbox
     ModelStateTransitionNotification: State transition notification (re-export from omnibase_core)
     ModelProjectorNotificationConfig: Configuration for projector notification publishing
     ModelBindingConfig: Configuration for binding a handler to the runtime
@@ -114,11 +101,7 @@ from omnibase_infra.runtime.models.model_duplicate_response import (
 from omnibase_infra.runtime.models.model_enabled_protocols_config import (
     ModelEnabledProtocolsConfig,
 )
-from omnibase_infra.runtime.models.model_event_bus_aggregate_health import (
-    ModelEventBusAggregateHealth,
-)
 from omnibase_infra.runtime.models.model_event_bus_config import ModelEventBusConfig
-from omnibase_infra.runtime.models.model_failed_component import ModelFailedComponent
 from omnibase_infra.runtime.models.model_handshake_check_result import (
     ModelHandshakeCheckResult,
 )
@@ -162,13 +145,6 @@ from omnibase_infra.runtime.models.model_materialized_resources import (
 from omnibase_infra.runtime.models.model_materializer_config import (
     ModelMaterializerConfig,
 )
-from omnibase_infra.runtime.models.model_node_config import ModelNodeConfig
-from omnibase_infra.runtime.models.model_node_edge import ModelNodeEdge
-from omnibase_infra.runtime.models.model_optional_correlation_id import (
-    ModelOptionalCorrelationId,
-)
-from omnibase_infra.runtime.models.model_optional_string import ModelOptionalString
-from omnibase_infra.runtime.models.model_optional_uuid import ModelOptionalUUID
 from omnibase_infra.runtime.models.model_plugin_discovery_entry import (
     ModelPluginDiscoveryEntry,
     PluginDiscoveryStatus,
@@ -182,7 +158,6 @@ from omnibase_infra.runtime.models.model_policy_registration import (
     ModelPolicyRegistration,
 )
 from omnibase_infra.runtime.models.model_policy_result import ModelPolicyResult
-from omnibase_infra.runtime.models.model_policy_type_filter import ModelPolicyTypeFilter
 from omnibase_infra.runtime.models.model_postgres_pool_config import (
     ModelPostgresPoolConfig,
 )
@@ -192,19 +167,10 @@ from omnibase_infra.runtime.models.model_projector_notification_config import (
 from omnibase_infra.runtime.models.model_projector_plugin_loader_config import (
     ModelProjectorPluginLoaderConfig,
 )
-from omnibase_infra.runtime.models.model_protocol_registration_config import (
-    ModelProtocolRegistrationConfig,
-)
 from omnibase_infra.runtime.models.model_retry_policy import ModelRetryPolicy
-from omnibase_infra.runtime.models.model_runtime_aggregate_health import (
-    ModelRuntimeAggregateHealth,
-)
 from omnibase_infra.runtime.models.model_runtime_config import ModelRuntimeConfig
 from omnibase_infra.runtime.models.model_runtime_contract_config import (
     ModelRuntimeContractConfig,
-)
-from omnibase_infra.runtime.models.model_runtime_node_graph import (
-    ModelRuntimeNodeGraph,
 )
 from omnibase_infra.runtime.models.model_runtime_scheduler_config import (
     ModelRuntimeSchedulerConfig,
@@ -230,13 +196,7 @@ from omnibase_infra.runtime.models.model_secret_source_spec import (
     SecretSourceType,
 )
 from omnibase_infra.runtime.models.model_security_config import ModelSecurityConfig
-from omnibase_infra.runtime.models.model_shutdown_batch_result import (
-    ModelShutdownBatchResult,
-)
 from omnibase_infra.runtime.models.model_shutdown_config import ModelShutdownConfig
-from omnibase_infra.runtime.models.model_transition_notification_outbox_config import (
-    ModelTransitionNotificationOutboxConfig,
-)
 from omnibase_infra.runtime.models.model_transition_notification_outbox_metrics import (
     ModelTransitionNotificationOutboxMetrics,
 )
@@ -263,7 +223,6 @@ __all__: list[str] = [
     "ModelDuplicateResponse",
     "ModelEnabledProtocolsConfig",
     "ModelEventBusConfig",
-    "ModelFailedComponent",
     "ModelHandshakeCheckResult",
     "ModelHandshakeResult",
     "ModelHealthCheckResponse",
@@ -275,22 +234,14 @@ __all__: list[str] = [
     "ModelLocalRuntimeIngressRequest",
     "ModelLocalRuntimeIngressResponse",
     "ModelLoggingConfig",
-    "ModelOptionalCorrelationId",
-    "ModelOptionalString",
-    "ModelOptionalUUID",
     "ModelPolicyContext",
     "ModelPolicyKey",
     "ModelPolicyRegistration",
     "ModelPolicyResult",
-    "ModelPolicyTypeFilter",
     "ModelProjectorNotificationConfig",
     "ModelProjectorPluginLoaderConfig",
-    "ModelProtocolRegistrationConfig",
     "ModelRetryPolicy",
     "ModelRuntimeConfig",
-    "ModelNodeConfig",
-    "ModelNodeEdge",
-    "ModelRuntimeNodeGraph",
     "ModelRuntimeSchedulerConfig",
     "ModelRuntimeSchedulerMetrics",
     "ModelRuntimeTick",
@@ -301,10 +252,8 @@ __all__: list[str] = [
     "ModelSecretResolverMetrics",
     "ModelSecretSourceInfo",
     "ModelSecretSourceSpec",
-    "ModelShutdownBatchResult",
     "ModelShutdownConfig",
     "ModelStateTransitionNotification",
-    "ModelTransitionNotificationOutboxConfig",
     "ModelTransitionNotificationOutboxMetrics",
     "ModelTransitionNotificationPublisherMetrics",
     "SecretSourceType",
@@ -323,7 +272,4 @@ __all__: list[str] = [
     "ModelPluginDiscoveryEntry",
     "ModelPluginDiscoveryReport",
     "PluginDiscoveryStatus",
-    # Aggregate health response model (OMN-9266)
-    "ModelEventBusAggregateHealth",
-    "ModelRuntimeAggregateHealth",
 ]

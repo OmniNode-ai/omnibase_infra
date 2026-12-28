@@ -773,22 +773,6 @@ pattern_exemptions:
 
     ticket: OMN-2087
   # ==========================================================================
-  # TransitionNotificationOutbox Method Count Exemption (OMN-1139)
-  # ==========================================================================
-  # Outbox pattern requires lifecycle (start/stop), storage (store/cleanup),
-  # processing (process_pending), and multiple config properties for observability.
-  # NOTE: Pattern anchored with src/omnibase_infra/runtime/ prefix to match only
-  # the production file, not test files.
-  - file_pattern: 'src/omnibase_infra/runtime/transition_notification_outbox\.py'
-    class_pattern: "Class 'TransitionNotificationOutbox'"
-    violation_pattern: 'has \d+ methods'
-    reason: >
-      Transactional outbox pattern inherently requires: lifecycle methods (start/stop), storage operations (store/cleanup_processed), processing (process_pending), background loop (_processor_loop), metrics (get_metrics), and configuration properties (table_name, batch_size, poll_interval, is_running, shutdown_timeout, notifications_stored/processed/failed, strict_transaction_mode). Method count is driven by pattern requirements, not poor design.
-
-    documentation:
-      - src/omnibase_infra/schemas/schema_transition_notification_outbox.sql
-    ticket: OMN-1139
-  # ==========================================================================
   # ServiceTimeoutEmitter/Scanner Naming Exemptions (OMN-1055)
   # ==========================================================================
   # These service classes follow the CLAUDE.md Service<Name> naming convention.
@@ -1219,21 +1203,6 @@ pattern_exemptions:
       - docs/design/ADR_DISPATCHER_TYPE_SAFETY.md
     ticket: OMN-1002
   # ==========================================================================
-  # Failed Component Model Exemptions (OMN-1007)
-  # ==========================================================================
-  # component_name in ModelFailedComponent is a simple string identifier for
-  # the component that failed during shutdown (e.g., "KafkaEventBus", "VaultAdapter").
-  # It is NOT an entity reference requiring UUID + display_name pattern.
-  - file_pattern: 'model_failed_component\.py'
-    violation_pattern: "Field 'component_name' might reference an entity"
-    reason: >
-      component_name is a simple string identifier for the failed component (e.g., "KafkaEventBus"). This is a shutdown tracking field, not an entity reference. The component is identified by its type name, not by a UUID.
-
-    documentation:
-      - docs/adr/ADR-001-graceful-shutdown-drain-period.md
-      - CLAUDE.md (Model Field Naming - computed display names)
-    ticket: OMN-1007
-  # ==========================================================================
   # ModelRegistryResponse Factory Method Exemptions (PR #79)
   # ==========================================================================
   # from_backend_results is a classmethod factory that requires all parameters
@@ -1523,15 +1492,6 @@ pattern_exemptions:
     documentation:
       - knowledge-base-internal:reference/omnibase-infra-handler-protocol-driven-architecture.md
       - CLAUDE.md (Handler Plugin Loader Patterns)
-    ticket: OMN-1133
-  - file_pattern: 'protocol_handler_discovery\.py'
-    class_pattern: "Class name 'ProtocolHandlerDiscovery'"
-    violation_pattern: "contains anti-pattern 'Handler'"
-    reason: >
-      ProtocolHandlerDiscovery defines the interface for handler discovery services. The "Handler" refers to ONEX handler contracts, consistent with ProtocolHandlerPluginLoader.
-
-    documentation:
-      - knowledge-base-internal:reference/omnibase-infra-handler-protocol-driven-architecture.md
     ticket: OMN-1133
   - file_pattern: 'model_loaded_handler\.py'
     violation_pattern: "Field 'handler_name' might reference an entity"

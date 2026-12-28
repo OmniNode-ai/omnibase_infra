@@ -33,12 +33,6 @@ from omnibase_infra.protocols import ProtocolEventBusLike
 from omnibase_infra.runtime import freshness_monitor, projector_shell
 from omnibase_infra.runtime.models import ModelRuntimeSchedulerConfig
 from omnibase_infra.runtime.runtime_scheduler import RuntimeScheduler
-from omnibase_infra.runtime.transition_notification_outbox import (
-    TransitionNotificationOutbox,
-)
-from omnibase_infra.runtime.transition_notification_publisher import (
-    TransitionNotificationPublisher,
-)
 from omnibase_infra.utils.util_consumer_restart import run_with_restart
 from omnibase_infra.utils.util_retry_optimistic import retry_on_optimistic_conflict
 
@@ -115,25 +109,15 @@ def test_an_initial_backoff_above_its_ceiling_is_refused(
         ModelOperationalTimeouts.model_validate(block)
 
 
-def test_outbox_and_projector_defaults_are_the_declared_values() -> None:
-    outbox = TransitionNotificationOutbox
-    assert TIMEOUTS.outbox_poll_interval_seconds == outbox.DEFAULT_POLL_INTERVAL_SECONDS
-    assert TIMEOUTS.database_query_seconds == outbox.DEFAULT_QUERY_TIMEOUT_SECONDS
-    assert TIMEOUTS.outbox_shutdown_seconds == outbox.DEFAULT_SHUTDOWN_TIMEOUT_SECONDS
+def test_projector_defaults_are_the_declared_values() -> None:
     assert (
         TIMEOUTS.database_query_seconds
         == projector_shell.ProjectorShell.DEFAULT_QUERY_TIMEOUT_SECONDS
     )
 
 
-def test_freshness_and_publisher_defaults_are_the_declared_values() -> None:
+def test_freshness_and_adapter_defaults_are_the_declared_values() -> None:
     assert TIMEOUTS.freshness_interval_seconds == freshness_monitor._DEFAULT_INTERVAL
-    assert (
-        _default(
-            TransitionNotificationPublisher.__init__, "circuit_breaker_reset_timeout"
-        )
-        == TIMEOUTS.circuit_breaker_reset_seconds
-    )
     assert (
         _default(AdapterONEXToolExecution.__init__, "circuit_breaker_reset_timeout")
         == TIMEOUTS.circuit_breaker_reset_seconds

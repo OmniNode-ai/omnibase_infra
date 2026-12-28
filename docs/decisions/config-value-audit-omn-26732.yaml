@@ -509,10 +509,10 @@ kinds:
       - {path: src/omnibase_infra/nodes/node_runner_image_roll/contract.yaml, rule: R_SRC_SHAPE, lines: [46, 49, 52]}
       - {path: src/omnibase_infra/observability/runner_health/model_runner_fleet_pool.py, rule: R_SRC_SHAPE, lines: [16]}
   ports:
-    count_lines: 4023
-    count_files: 764
+    count_lines: 4014
+    count_files: 762
     by_home:
-      contract-shape: 3805
+      contract-shape: 3796
       overlay: 218
     files:
       - {path: .env.example, rule: R_PORT_OVERLAY, lines: [51, 66, 68, 74]}
@@ -816,10 +816,8 @@ kinds:
       - {path: src/omnibase_infra/runtime/dogfood_delegation_fault_routes.py, rule: R_PORT_SHAPE, lines: [68, 229]}
       - {path: src/omnibase_infra/runtime/health/container_healthcheck.py, rule: R_PORT_SHAPE, lines: [7, 99, 362]}
       - {path: src/omnibase_infra/runtime/models/model_bounded_lane_broker_topology.py, rule: R_PORT_SHAPE, lines: [8]}
-      - {path: src/omnibase_infra/runtime/models/model_event_bus_aggregate_health.py, rule: R_PORT_SHAPE, lines: [3, 15, 26, 47]}
       - {path: src/omnibase_infra/runtime/models/model_kafka_producer_config.py, rule: R_PORT_SHAPE, lines: [66]}
       - {path: src/omnibase_infra/runtime/models/model_postgres_pool_config.py, rule: R_PORT_SHAPE, lines: [41, 123, 144, 188, 202, 238, 280, 285]}
-      - {path: src/omnibase_infra/runtime/models/model_runtime_aggregate_health.py, rule: R_PORT_SHAPE, lines: [3, 7, 39, 66, 104]}
       - {path: src/omnibase_infra/runtime/request_response_wiring.py, rule: R_PORT_SHAPE, lines: [235]}
       - {path: src/omnibase_infra/runtime/security_metadata_validator.py, rule: R_PORT_SHAPE, lines: [157, 181, 186, 203, 278, 440, 445, 448, 455, 517, 545, 546, 553, 557, 562, 565, 567, 574, 582, 586]}
       - {path: src/omnibase_infra/runtime/service_kernel.py, rule: R_PORT_SHAPE, lines: [37, 51, 1676, 1697, 1750, 1774, 2005, 3527, 3557, 3584, 4345]}

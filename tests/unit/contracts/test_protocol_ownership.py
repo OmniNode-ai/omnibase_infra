@@ -194,19 +194,16 @@ KNOWN_INFRA_PROTOCOLS: dict[str, str] = {
     "ProtocolInfisicalEffect": "nodes/node_setup_orchestrator/protocols/protocol_infisical_effect.py",
     "ProtocolValidateEffect": "nodes/node_setup_orchestrator/protocols/protocol_validate_effect.py",
     # === [RUNTIME] Runtime-internal protocols ===
-    "ProtocolContractDescriptor": "runtime/protocol_contract_descriptor.py",
     "ProtocolContractSource": "runtime/protocol_contract_source.py",
     # [RUNTIME] OMN-8550: canonical location pending resolution. Currently present in omnibase_infra.runtime.protocol_domain_plugin.
     # See OMN-8550 for SPI migration status. Follow-up tracked separately.
     "ProtocolDomainPlugin": "runtime/protocol_domain_plugin.py",
     "ProtocolHandlerPluginLoader": "runtime/protocol_handler_plugin_loader.py",
-    "ProtocolHandlerDiscovery": "runtime/protocol_handler_discovery.py",
     "ProtocolPolicy": "runtime/protocol_policy.py",
     "ProtocolProjectionEffect": "runtime/protocol_projection_effect.py",
     "ProtocolContractEventCallbacks": "runtime/kafka_contract_source.py",
     "ProtocolIntentEffect": "runtime/service_intent_executor.py",
     "ProtocolIntentPayload": "runtime/protocols/protocol_intent_payload.py",
-    "ProtocolRuntimeScheduler": "runtime/protocols/protocol_runtime_scheduler.py",
     "ProtocolContractScopedDispatchEngine": "runtime/protocols/protocol_contract_scoped_dispatch_engine.py",  # [RUNTIME] OMN-15474 exact contract-owned dispatcher scope capability
     "ProtocolActionAuthorizationClaimPort": "runtime/action_authorization_claim/protocol.py",  # [DI] OMN-17486 restricted nonce-claim port injected into the local Unix RPC boundary so request framing and peer authentication can be tested without a database connection.
     "ProtocolSecretResolver": "runtime/config_discovery/models/protocol_secret_resolver.py",

@@ -18,20 +18,12 @@ import pytest
 from omnibase_infra.models.runtime.model_discovery_result import ModelDiscoveryResult
 from omnibase_infra.runtime import (
     ContractHandlerDiscovery,
-    ProtocolHandlerDiscovery,
     RegistryProtocolBinding,
 )
 
 
 class TestContractHandlerDiscoveryProtocolCompliance:
     """Tests for ProtocolHandlerDiscovery protocol compliance."""
-
-    def test_implements_protocol_handler_discovery(
-        self,
-        discovery_service: ContractHandlerDiscovery,
-    ) -> None:
-        """Test that ContractHandlerDiscovery implements ProtocolHandlerDiscovery."""
-        assert isinstance(discovery_service, ProtocolHandlerDiscovery)
 
     def test_has_discover_and_register_method(
         self,

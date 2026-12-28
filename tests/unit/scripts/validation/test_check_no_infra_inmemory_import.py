@@ -35,8 +35,6 @@ BSD_GREP_ALLOWLISTED_HITS = (
     "from omnibase_infra.event_bus.event_bus_inmemory import EventBusInmemory",
     "src//omnibase_infra/runtime/service_kernel.py:104:"
     "from omnibase_infra.event_bus.event_bus_inmemory import EventBusInmemory",
-    "src//omnibase_infra/runtime/transition_notification_publisher.py:752:"
-    "    from omnibase_infra.event_bus.event_bus_inmemory import EventBusInmemory",
     "src//omnibase_infra/event_bus/__init__.py:44:"
     "from omnibase_infra.event_bus.event_bus_inmemory import EventBusInmemory",
     "src//omnibase_infra/event_bus/testing/adapter_protocol_event_publisher_inmemory.py:18:"
