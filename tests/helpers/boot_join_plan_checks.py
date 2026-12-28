@@ -15,8 +15,9 @@ of OMN-28649.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from enum import StrEnum
+from typing import Any
 
 import pytest
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -529,6 +530,53 @@ class BootJoinPlanChecks:
         second = await self.decide(request)
         third = await self.decide(request)
         assert first == second == third
+
+    async def recorded_start(self, record: Mapping[str, Any]) -> None:
+        """OMN-28646 AC3: the decision gives every contract the outcome one recorded start gave it."""
+        topics = record["topics"]
+        watched_topics = record["watched_topics"]
+        joined = record["joined"]
+        contracts = tuple(
+            ModelBootContractFacts(name=name, subscribe_topics=tuple(topics[name]))
+            for name in topics
+        )
+        distinct_topics = sorted(
+            {topic for topic_list in topics.values() for topic in topic_list}
+        )
+        topic_readings = tuple(
+            ModelBootTopicReading(
+                topic=topic,
+                reading=EnumBootTopicReading.EMPTY
+                if topic in watched_topics
+                else EnumBootTopicReading.RETAINED,
+            )
+            for topic in distinct_topics
+        )
+        request = ModelBootJoinRequest(
+            contracts=contracts,
+            topic_readings=topic_readings,
+            priority_contracts=tuple(record["priority_contracts"]),
+            policy=EnumBootDemandPolicy.GATE_REQUIRED,
+        )
+        plan = await self.decide(request)
+        assert len(joined) == record["boot_count"]
+        assert len(topics) - len(joined) == record["deferred_count"]
+        excluded_by_name = {
+            excluded.contract_name: excluded.reason for excluded in plan.excluded
+        }
+        mismatching = []
+        for name in topics:
+            actual = (name in plan.join_order, excluded_by_name.get(name))
+            expected = (
+                (True, None)
+                if name in joined
+                else (False, EnumContractAttachExclusionReason.DEMAND_DEFERRED)
+            )
+            if actual != expected:
+                mismatching.append(name)
+        assert mismatching == [], mismatching
+        assert all(name in topics for name in plan.join_order)
+        assert all(excluded.contract_name in topics for excluded in plan.excluded)
 
 
 class BootJoinDifferenceChecks:
