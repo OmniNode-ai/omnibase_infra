@@ -33,7 +33,12 @@ from typing import Final
 import httpx
 from pydantic import ValidationError
 
-from omnibase_infra.errors import InfraUnavailableError
+from omnibase_infra.errors import (
+    InfraAuthenticationError,
+    InfraTimeoutError,
+    InfraUnavailableError,
+    SecretResolutionError,
+)
 from omnibase_infra.gateway.models.model_gateway_attachment import (
     ModelGatewayAttachment,
 )
@@ -49,6 +54,12 @@ _DETACH: Final[str] = "detach"
 _RETRY_SECONDS: Final[float] = 1.0
 _RETRY_MAX_SECONDS: Final[float] = 30.0
 _DETACH_REASON: Final[str] = "forwarder stopped"
+_TRANSIENT_RESOLVE_ERRORS: Final[tuple[type[Exception], ...]] = (
+    SecretResolutionError,
+    InfraAuthenticationError,
+    InfraTimeoutError,
+    InfraUnavailableError,
+)
 
 
 class NodeGatewayAttachKeeper:
@@ -133,7 +144,7 @@ class NodeGatewayAttachKeeper:
                 )
                 await asyncio.sleep(delay)
                 delay = min(delay * 2, _RETRY_MAX_SECONDS)
-            except InfraUnavailableError as exc:
+            except _TRANSIENT_RESOLVE_ERRORS as exc:
                 # Not attached any more as far as this machine can tell: the
                 # source holds its pulls until the next attach succeeds.
                 attached.clear()
@@ -217,7 +228,7 @@ class NodeGatewayAttachKeeper:
                 },
                 resolve=self._resolve_token,
             )
-        except InfraUnavailableError as exc:
+        except _TRANSIENT_RESOLVE_ERRORS as exc:
             # The session still lapses when heartbeats stop; say so, do not hide it.
             logger.warning("gateway detach not confirmed: %s", exc)
 
