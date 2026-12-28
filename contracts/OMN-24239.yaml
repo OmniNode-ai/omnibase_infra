@@ -4,6 +4,14 @@ title: Host processes read their settings from the settings store at start, so n
 summary: >-
   Operator rulings 2026-12-08T13:10:12Z and 13:15:15Z move every env file on a lab or runtime host into the settings store; a host keeps only the store address and its machine identity. The remaining readers in this repository read at start: a standard-library store reader in node_setup_local_provision_effect prints export lines for named settings with the host's bootstrap identity; the lab dev deploy agent reads the names the provision contract declares (the /mcp allow-lists) from the store for the dev and stability lanes; the pool slot, runner-monitor.sh, deploy-runners.sh remote compose commands and the dev-member standby bring-up read theirs through the reader.
 delivers: [AC51]
+context:
+  ac_binding_provenance:
+    dod-omn24239-reporter-retired-copy:
+      - label: AC51
+        criterion_hash: 20f20fc37d32709f052efc2e898e637191dd2ebcb9a417a734eee7c4874732fa
+        proposed_by: lane=q-fw-reporter-2245
+        accepted_by: lane=q-rd7044d-0005
+        accepted_at: '2026-12-28T06:09:13Z'
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
