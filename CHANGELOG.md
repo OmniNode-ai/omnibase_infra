@@ -1,3 +1,18 @@
+## v0.38.114 (2026-12-28)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.114 by the scheduled release train.
+- 6 release-relevant commit(s) merged since v0.38.113.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.113
+- fix: a projection write the database refuses is counted, and health names the projection (#7017)
+- fix: log in again after a refused store read and keep the attach (#7073)
+- fix: bound the whole publish attempt and keep the newer producer (#7042)
+- fix: build the omnimarket layer from the pinned tree and refuse an image that holds another commit (#7052)
+- fix: give the required_contexts sequence its pinned owner and refuse unpinned ones (#7051)
+- fix: vendor the code job count table migrations (#7043)
+
 ## v0.38.113 (2026-12-27)
 
 ### Release
