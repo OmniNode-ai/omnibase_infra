@@ -239,6 +239,19 @@ class ModelAttachGradingRequest(BaseModel):
                 "and no malformed entry for it"
             )
 
+        for group in self.expected_groups:
+            if group.effective_group_id == group.base_group_id:
+                raise ValueError(
+                    f"base id in the place of the effective id: {group.effective_group_id}"
+                )
+        seen_effective: set[str] = set()
+        for group in self.expected_groups:
+            if group.effective_group_id in seen_effective:
+                raise ValueError(
+                    f"one effective id used by two expected groups: {group.effective_group_id}"
+                )
+            seen_effective.add(group.effective_group_id)
+
         return self
 
 

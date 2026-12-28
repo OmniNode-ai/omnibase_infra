@@ -246,9 +246,9 @@ def assert_gate(
     assert actual_excluded == excluded, f"excluded {actual_excluded}: {gate}"
 
 
-def projection(name: str, topic: str) -> ModelProjectionContractRef:
-    """A projection contract that must consume ``topic``."""
-    return ModelProjectionContractRef(name=name, subscribe_topics=(topic,))
+def projection(name: str, *topics: str) -> ModelProjectionContractRef:
+    """A projection contract that must consume each of ``topics``."""
+    return ModelProjectionContractRef(name=name, subscribe_topics=topics)
 
 
 def facts(
@@ -277,6 +277,66 @@ def attempt(*outcomes: tuple[str, EnumContractAttachStatus]) -> ModelAttachAttem
     )
 
 
+def registry(
+    *groups: ModelExpectedGroup,
+    listed: tuple[ModelExpectedGroup, ...],
+    expected: tuple[ModelExpectedGroup, ...] | None = None,
+) -> ModelAttachGradingRequest:
+    """A live registry holding ``groups``; the broker lists those of ``listed``.
+
+    ``expected`` are the derived groups, the live ones unless given.
+    """
+    ids = dict.fromkeys(g.effective_group_id for g in listed)
+    return ModelAttachGradingRequest(
+        expected_groups=groups if expected is None else expected,
+        live_groups=groups,
+        broker_groups=tuple(listing(group_id) for group_id in ids),
+    )
+
+
+def assert_covered(
+    verdict: ModelAttachGradingVerdict,
+    *,
+    listed: int,
+    groups: int,
+    missing: tuple[ModelExpectedGroup, ...] = (),
+) -> None:
+    """The broker dimensions over a live registry of ``groups`` entries.
+
+    A live group is named in the detail by its base id.
+    """
+    named = ", ".join(
+        f"{g.topic} ({g.base_group_id}: {g.effective_group_id})" for g in missing
+    )
+    coverage = (
+        (
+            "DEGRADED",
+            f"{len(missing)} subscribe topic(s) have no active consumer group: {named}",
+        )
+        if missing
+        else ("HEALTHY", f"All {groups} expected consumer group(s) covered")
+    )
+    assert_broker(
+        verdict,
+        {
+            "empty_consumer_groups": (
+                "HEALTHY",
+                f"All {listed} consumer groups active",
+            ),
+            "topic_coverage": coverage,
+        },
+    )
+
+
+def assert_grades(
+    verdict: ModelAttachGradingVerdict, whole: str, parts: dict[str, str]
+) -> None:
+    """The grade of each dimension and of the whole, exactly."""
+    actual = {d.name: d.status for d in verdict.dimensions}
+    assert actual == parts, f"part grades {actual} != {parts}"
+    assert verdict.grade.value == whole, f"whole grade {verdict.grade.value} != {whole}"
+
+
 def exclusion(
     name: str, reason: EnumContractAttachExclusionReason
 ) -> ModelContractAttachExclusion:
@@ -302,7 +362,7 @@ class ConsumerAttachVerdictChecks:
             )
         )
         assert grade_of(verdict, "consumer_sync") is EnumAttachGrade.CRITICAL, (
-            detail_of(verdict, "consumer_sync")
+            f"not-ready group not CRITICAL: {detail_of(verdict, 'consumer_sync')}"
         )
         assert verdict.grade is EnumAttachGrade.CRITICAL, detail_of(
             verdict, "consumer_sync"
@@ -318,8 +378,8 @@ class ConsumerAttachVerdictChecks:
                 sync_groups=(sync_group("group-held", stalled_seconds=200.0),)
             )
         )
-        assert grade_of(verdict, "consumer_sync") is EnumAttachGrade.HEALTHY, detail_of(
-            verdict, "consumer_sync"
+        assert grade_of(verdict, "consumer_sync") is EnumAttachGrade.HEALTHY, (
+            f"stall inside its window faulted: {detail_of(verdict, 'consumer_sync')}"
         )
         assert verdict.grade is EnumAttachGrade.HEALTHY, detail_of(
             verdict, "consumer_sync"
@@ -344,7 +404,7 @@ class ConsumerAttachVerdictChecks:
             )
         )
         assert grade_of(verdict, "consumer_sync") is EnumAttachGrade.CRITICAL, (
-            detail_of(verdict, "consumer_sync")
+            f"stall equal to the window not CRITICAL: {verdict.dimensions}"
         )
 
     async def check_a_failed_rejoin_is_a_fault_inside_the_window(self) -> None:
@@ -359,7 +419,7 @@ class ConsumerAttachVerdictChecks:
             )
         )
         assert grade_of(verdict, "consumer_sync") is EnumAttachGrade.CRITICAL, (
-            detail_of(verdict, "consumer_sync")
+            f"failed rejoin not CRITICAL: {detail_of(verdict, 'consumer_sync')}"
         )
         assert "group-r" in detail_of(verdict, "consumer_sync"), detail_of(
             verdict, "consumer_sync"
@@ -376,8 +436,8 @@ class ConsumerAttachVerdictChecks:
                 broker_reading=EnumAttachReading.NOT_AVAILABLE,
             )
         )
-        assert verdict.grade is EnumAttachGrade.HEALTHY, detail_of(
-            verdict, "consumer_sync"
+        assert verdict.grade is EnumAttachGrade.HEALTHY, (
+            f"unanswering transport failed: {detail_of(verdict, 'consumer_sync')}"
         )
         assert grade_of(verdict, "consumer_sync") is EnumAttachGrade.HEALTHY, detail_of(
             verdict, "consumer_sync"
@@ -405,7 +465,7 @@ class ConsumerAttachVerdictChecks:
             )
         )
         assert grade_of(verdict, "consumer_sync") is EnumAttachGrade.DEGRADED, (
-            detail_of(verdict, "consumer_sync")
+            f"failed sync read not DEGRADED: {detail_of(verdict, 'consumer_sync')}"
         )
         assert verdict.grade is EnumAttachGrade.DEGRADED, detail_of(
             verdict, "consumer_sync"
@@ -420,7 +480,7 @@ class ConsumerAttachVerdictChecks:
             )
         )
         assert grade_of(verdict, "dispatch_deadline") is EnumAttachGrade.DEGRADED, (
-            detail_of(verdict, "dispatch_deadline")
+            f"failed deadline read not DEGRADED: {detail_of(verdict, 'dispatch_deadline')}"
         )
         assert verdict.grade is EnumAttachGrade.DEGRADED, detail_of(
             verdict, "dispatch_deadline"
@@ -434,8 +494,8 @@ class ConsumerAttachVerdictChecks:
                 broker_failure=failure("RuntimeError", "broker read failed"),
             )
         )
-        assert broker_grade_of(verdict) is EnumAttachGrade.DEGRADED, broker_detail_of(
-            verdict
+        assert broker_grade_of(verdict) is EnumAttachGrade.DEGRADED, (
+            f"failed broker read not DEGRADED: {broker_detail_of(verdict)}"
         )
         assert verdict.grade is EnumAttachGrade.DEGRADED, broker_detail_of(verdict)
 
@@ -448,8 +508,8 @@ class ConsumerAttachVerdictChecks:
                 deadline_failure=failure("RuntimeError", "deadline read failed"),
             )
         )
-        assert verdict.grade is EnumAttachGrade.CRITICAL, detail_of(
-            verdict, "consumer_sync"
+        assert verdict.grade is EnumAttachGrade.CRITICAL, (
+            f"worst grade lost: {detail_of(verdict, 'consumer_sync')}"
         )
         verdict = await self.grade(
             ModelAttachGradingRequest(
@@ -484,14 +544,14 @@ class ConsumerAttachVerdictChecks:
         )
         verdict = await self.grade(answered_deadline(deadline(3)))
         assert grade_of(verdict, "dispatch_deadline") is EnumAttachGrade.CRITICAL, (
-            detail_of(verdict, "dispatch_deadline")
+            f"orphan limit not CRITICAL: {detail_of(verdict, 'dispatch_deadline')}"
         )
 
     async def check_orphans_past_the_grace_do_not_degrade(self) -> None:
         """OMN-20464: an orphan past its grace counts toward the limit but no longer degrades."""
         verdict = await self.grade(answered_deadline(deadline(2, degrading=0)))
         assert grade_of(verdict, "dispatch_deadline") is EnumAttachGrade.HEALTHY, (
-            detail_of(verdict, "dispatch_deadline")
+            f"orphan past grace degrades: {detail_of(verdict, 'dispatch_deadline')}"
         )
         verdict = await self.grade(answered_deadline(deadline(3, degrading=0)))
         assert grade_of(verdict, "dispatch_deadline") is EnumAttachGrade.CRITICAL, (
@@ -507,8 +567,8 @@ class ConsumerAttachVerdictChecks:
                 broker_groups=listed,
             )
         )
-        assert broker_grade_of(verdict) is EnumAttachGrade.DEGRADED, broker_detail_of(
-            verdict
+        assert broker_grade_of(verdict) is EnumAttachGrade.DEGRADED, (
+            f"empty group not DEGRADED: {broker_detail_of(verdict)}"
         )
         assert verdict.grade is EnumAttachGrade.DEGRADED, broker_detail_of(verdict)
         assert "topic-0" in broker_detail_of(verdict), broker_detail_of(verdict)
@@ -532,8 +592,8 @@ class ConsumerAttachVerdictChecks:
         )
         expected, _ = covered(11, "STABLE")
         verdict = await self.grade(ModelAttachGradingRequest(expected_groups=expected))
-        assert broker_grade_of(verdict) is EnumAttachGrade.CRITICAL, broker_detail_of(
-            verdict
+        assert broker_grade_of(verdict) is EnumAttachGrade.CRITICAL, (
+            f"eleven uncovered not CRITICAL: {broker_detail_of(verdict)}"
         )
 
     async def check_a_contract_waiting_for_its_first_record_is_never_missing(
@@ -562,7 +622,7 @@ class ConsumerAttachVerdictChecks:
             )
         )
         assert grade_of(verdict, "projection_attachment") is EnumAttachGrade.HEALTHY, (
-            detail_of(verdict, "projection_attachment")
+            f"waiting projection missing: {detail_of(verdict, 'projection_attachment')}"
         )
         assert verdict.grade is EnumAttachGrade.HEALTHY, detail_of(
             verdict, "projection_attachment"
@@ -585,7 +645,7 @@ class ConsumerAttachVerdictChecks:
             )
         )
         assert grade_of(verdict, "projection_attachment") is EnumAttachGrade.DEGRADED, (
-            detail_of(verdict, "projection_attachment")
+            f"lost projection not named: {detail_of(verdict, 'projection_attachment')}"
         )
         assert verdict.grade is EnumAttachGrade.DEGRADED, detail_of(
             verdict, "projection_attachment"
@@ -606,13 +666,15 @@ class ConsumerAttachVerdictChecks:
                 )
             )
         )
-        assert verdict.gate.required_contracts == ("takes-command",)
+        assert verdict.gate.required_contracts == ("takes-command",), (
+            f"required set wrong: {verdict.gate.required_contracts}"
+        )
 
     async def check_a_required_contract_with_no_result_blocks(self) -> None:
         """OMN-17372: a required contract blocks readiness until it is attached."""
         verdict = await self.grade(ModelAttachGradingRequest(contracts=(facts("a"),)))
-        assert verdict.gate.ready is False
-        assert verdict.gate.pending_contracts == ("a",)
+        assert verdict.gate.ready is False, f"no result read as ready: {verdict.gate}"
+        assert verdict.gate.pending_contracts == ("a",), f"pending: {verdict.gate}"
         for status in (
             EnumContractAttachStatus.NOT_READY,
             EnumContractAttachStatus.FAILED,
@@ -643,7 +705,7 @@ class ConsumerAttachVerdictChecks:
                 ),
             )
         )
-        assert verdict.gate.ready is True
+        assert verdict.gate.ready is True, f"newest attempt lost: {verdict.gate}"
         verdict = await self.grade(
             ModelAttachGradingRequest(
                 contracts=(facts("a"),),
@@ -666,7 +728,7 @@ class ConsumerAttachVerdictChecks:
                 ),
             )
         )
-        assert verdict.gate.ready is False, verdict.gate
+        assert verdict.gate.ready is False, f"tried contract hidden: {verdict.gate}"
         assert verdict.gate.failed_contracts == ("a",), verdict.gate
 
     async def check_expected_groups_stand_when_the_live_registry_is_empty(
@@ -1011,6 +1073,401 @@ class ConsumerAttachVerdictChecks:
             excluded=("a", "b"),
         )
 
+    async def check_edge_case_three_degraded_parts_stay_degraded(self) -> None:
+        """OMN-28647 AC1: the worst grade wins; DEGRADED parts never add up to CRITICAL."""
+        group = expected_group("alpha", "topic-a")
+        both_reads = {
+            "sync_reading": EnumAttachReading.FAILED,
+            "sync_failure": failure("RuntimeError", "sync read failed"),
+            "deadline_reading": EnumAttachReading.FAILED,
+            "deadline_failure": failure("RuntimeError", "deadline read failed"),
+        }
+        three = await self.grade(
+            ModelAttachGradingRequest.model_validate(
+                {
+                    **both_reads,
+                    "live_reading": EnumAttachReading.NOT_AVAILABLE,
+                    "broker_reading": EnumAttachReading.FAILED,
+                    "broker_failure": failure("RuntimeError", "broker read failed"),
+                }
+            )
+        )
+        assert_grades(
+            three,
+            "DEGRADED",
+            {
+                "consumer_sync": "DEGRADED",
+                "dispatch_deadline": "DEGRADED",
+                "consumer_coverage": "DEGRADED",
+                "projection_attachment": "HEALTHY",
+            },
+        )
+        four = await self.grade(
+            ModelAttachGradingRequest.model_validate(
+                {
+                    **both_reads,
+                    "expected_groups": (group,),
+                    "live_groups": (group,),
+                    "broker_groups": (listing(group.effective_group_id, "EMPTY"),),
+                    "projections": (projection("lost-one", "t-lost"),),
+                }
+            )
+        )
+        assert_grades(
+            four,
+            "DEGRADED",
+            {
+                "consumer_sync": "DEGRADED",
+                "dispatch_deadline": "DEGRADED",
+                "empty_consumer_groups": "DEGRADED",
+                "topic_coverage": "DEGRADED",
+                "projection_attachment": "DEGRADED",
+            },
+        )
+
+    async def check_edge_case_critical_outlasts_a_bad_live_reading(self) -> None:
+        """OMN-28647 AC1: the worst grade wins beside a failed or malformed live read."""
+        uncovered_groups, _ = covered(11, "STABLE")
+        criticals: tuple[dict[str, object], ...] = (
+            {"sync_groups": (sync_group("group-bad", stalled_seconds=900.0),)},
+            {
+                "deadline_reading": EnumAttachReading.ANSWERED,
+                "deadline_status": deadline(3),
+            },
+            {"expected_groups": uncovered_groups},
+        )
+        bad_live: tuple[dict[str, object], ...] = (
+            {
+                "live_reading": EnumAttachReading.FAILED,
+                "live_failure": failure("TimeoutError", "registry read timed out"),
+            },
+            {
+                "malformed": (
+                    ModelMalformedEntry(
+                        source=EnumReadingSource.LIVE,
+                        index=0,
+                        identity="group-lost",
+                        detail="entry has no effective group id",
+                    ),
+                )
+            },
+        )
+        for critical in criticals:
+            for live in bad_live:
+                verdict = await self.grade(
+                    ModelAttachGradingRequest.model_validate({**critical, **live})
+                )
+                assert verdict.grade is EnumAttachGrade.CRITICAL, (
+                    f"CRITICAL lowered beside a bad live read: {critical} {live}"
+                )
+
+    async def check_edge_case_a_projection_with_no_live_registry_is_stated(
+        self,
+    ) -> None:
+        """OMN-28647 AC1: a transport that cannot answer is stated and not failed."""
+        for reading in (EnumAttachReading.NOT_AVAILABLE, EnumAttachReading.ANSWERED):
+            verdict = await self.grade(
+                ModelAttachGradingRequest(
+                    live_reading=reading,
+                    broker_reading=EnumAttachReading.NOT_AVAILABLE,
+                    projections=(projection("boot-one", "t-boot"),),
+                )
+            )
+            actual = (
+                grade_of(verdict, "projection_attachment").value,
+                detail_of(verdict, "projection_attachment"),
+                verdict.grade.value,
+            )
+            assert actual == (
+                "HEALTHY",
+                "no live subscription registry available — projection attachment "
+                "UNKNOWN (not asserted healthy)",
+                "HEALTHY",
+            ), f"unobservable projection failed: {actual}"
+
+    async def check_edge_case_a_retry_keeps_the_contracts_it_does_not_name(
+        self,
+    ) -> None:
+        """OMN-15215: the retry loop reports only the contracts it retried."""
+        contracts = (facts("a"), facts("b"), facts("c"))
+        boot = attempt(
+            ("a", EnumContractAttachStatus.ATTACHED),
+            ("b", EnumContractAttachStatus.NOT_READY),
+            ("c", EnumContractAttachStatus.FAILED),
+        )
+        retry_b = attempt(("b", EnumContractAttachStatus.ATTACHED))
+        verdict = await self.grade(
+            ModelAttachGradingRequest(contracts=contracts, attempts=(boot, retry_b))
+        )
+        assert_gate(
+            verdict,
+            phase="blocked",
+            required_contracts=("a", "b", "c"),
+            attached_contracts=("a", "b"),
+            failed_contracts=("c",),
+        )
+        verdict = await self.grade(
+            ModelAttachGradingRequest(
+                contracts=contracts,
+                attempts=(
+                    boot,
+                    retry_b,
+                    attempt(),
+                    attempt(("c", EnumContractAttachStatus.ATTACHED)),
+                ),
+            )
+        )
+        assert_gate(
+            verdict,
+            phase="attached",
+            required_contracts=("a", "b", "c"),
+            attached_contracts=("a", "b", "c"),
+        )
+
+    async def check_edge_case_one_unattached_beside_an_attached_one_blocks(
+        self,
+    ) -> None:
+        """OMN-17372: every required contract must be attached, not some of them."""
+        for status, blocking in (
+            (EnumContractAttachStatus.NOT_READY, "not_ready_contracts"),
+            (EnumContractAttachStatus.FAILED, "failed_contracts"),
+        ):
+            verdict = await self.grade(
+                ModelAttachGradingRequest(
+                    contracts=(facts("a"), facts("b")),
+                    attempts=(
+                        attempt(
+                            ("a", EnumContractAttachStatus.ATTACHED),
+                            ("b", status),
+                        ),
+                    ),
+                )
+            )
+            assert_gate(
+                verdict,
+                phase="blocked",
+                required_contracts=("a", "b"),
+                attached_contracts=("a",),
+                **{blocking: ("b",)},
+            )
+
+    async def check_edge_case_pending_outranks_not_ready(self) -> None:
+        """Old code ContractAttachReadinessGate.status: pending beside not-ready is wiring in progress."""
+        verdict = await self.grade(
+            ModelAttachGradingRequest(
+                contracts=(facts("a"), facts("b")),
+                attempts=(attempt(("a", EnumContractAttachStatus.NOT_READY)),),
+            )
+        )
+        assert_gate(
+            verdict,
+            phase="wiring_in_progress",
+            required_contracts=("a", "b"),
+            not_ready_contracts=("a",),
+            pending_contracts=("b",),
+        )
+
+    async def check_edge_case_a_contract_that_is_not_required_never_blocks(
+        self,
+    ) -> None:
+        """OMN-17372: the result of an event-only contract does not decide readiness."""
+        for status in (
+            EnumContractAttachStatus.FAILED,
+            EnumContractAttachStatus.NOT_READY,
+        ):
+            verdict = await self.grade(
+                ModelAttachGradingRequest(
+                    contracts=(facts("a"), facts("e", topics=(EVENT_TOPIC,))),
+                    exclusions=(
+                        exclusion("e", EnumContractAttachExclusionReason.NOT_WIRED),
+                    ),
+                    attempts=(
+                        attempt(
+                            ("a", EnumContractAttachStatus.ATTACHED),
+                            ("e", status),
+                            ("unknown-one", status),
+                        ),
+                    ),
+                )
+            )
+            assert_gate(
+                verdict,
+                phase="attached",
+                required_contracts=("a",),
+                attached_contracts=("a",),
+            )
+
+    async def check_edge_case_a_command_topic_beside_an_event_topic_is_enough(
+        self,
+    ) -> None:
+        """OMN-17372: not every subscribed topic has to be a command."""
+        verdict = await self.grade(
+            ModelAttachGradingRequest(
+                contracts=(facts("mixed", topics=(COMMAND_TOPIC, EVENT_TOPIC)),)
+            )
+        )
+        assert_gate(
+            verdict,
+            phase="wiring_in_progress",
+            required_contracts=("mixed",),
+            pending_contracts=("mixed",),
+        )
+
+    async def check_edge_case_a_command_topic_listed_second_is_read(self) -> None:
+        """OMN-17372: every subscribed topic is read, not only the first."""
+        verdict = await self.grade(
+            ModelAttachGradingRequest(
+                contracts=(facts("mixed", topics=(EVENT_TOPIC, COMMAND_TOPIC)),)
+            )
+        )
+        assert_gate(
+            verdict,
+            phase="wiring_in_progress",
+            required_contracts=("mixed",),
+            pending_contracts=("mixed",),
+        )
+
+    async def check_edge_case_a_contract_with_no_topic_is_not_required(self) -> None:
+        """OMN-17372: a contract that subscribes nothing is never waited for."""
+        verdict = await self.grade(
+            ModelAttachGradingRequest(contracts=(facts("silent", topics=()),))
+        )
+        assert_gate(verdict, phase="attached")
+
+    async def check_edge_case_an_intent_only_contract_is_not_required(self) -> None:
+        """OMN-17372: an intent topic is not a command topic."""
+        intent = ".".join(("onex", "intent", "demo", "store-it", "v1"))
+        verdict = await self.grade(
+            ModelAttachGradingRequest(contracts=(facts("intents", topics=(intent,)),))
+        )
+        assert_gate(verdict, phase="attached")
+
+    async def check_edge_case_two_contracts_on_one_topic_are_each_covered(
+        self,
+    ) -> None:
+        """Old code consumer coverage: a live group covers its own contract only."""
+        alpha = expected_group("alpha", "topic-a")
+        beta = expected_group("beta", "topic-a")
+        for held, lost in ((alpha, beta), (beta, alpha)):
+            verdict = await self.grade(registry(alpha, beta, listed=(held,)))
+            assert_covered(verdict, listed=1, groups=2, missing=(lost,))
+
+    async def check_edge_case_each_topic_of_one_contract_is_covered(self) -> None:
+        """Old code consumer coverage: a live group covers its own topic only."""
+        first = expected_group("alpha", "topic-a")
+        second = expected_group("alpha", "topic-b")
+        for held, lost in ((first, second), (second, first)):
+            verdict = await self.grade(registry(first, second, listed=(held,)))
+            assert_covered(verdict, listed=1, groups=2, missing=(lost,))
+
+    async def check_edge_case_one_base_group_on_two_topics_is_two_entries(
+        self,
+    ) -> None:
+        """Old code consumer coverage: the live registry is keyed by topic and base group."""
+        first = expected_group("alpha", "topic-a")
+        second = expected_group("alpha", "topic-b")
+        verdict = await self.grade(registry(first, second, listed=(first, second)))
+        assert_covered(verdict, listed=2, groups=2)
+
+    async def check_edge_case_two_base_groups_on_one_topic_are_two_entries(
+        self,
+    ) -> None:
+        """Old code consumer coverage: two groups on one topic are two entries."""
+        alpha = expected_group("alpha", "topic-a")
+        beta = expected_group("beta", "topic-a")
+        verdict = await self.grade(registry(alpha, beta, listed=(alpha, beta)))
+        assert_covered(verdict, listed=2, groups=2)
+
+    async def check_edge_case_a_projection_with_one_idle_topic_is_still_missing(
+        self,
+    ) -> None:
+        """OMN-21629: a projection is deferred only when every one of its topics waits."""
+        group = expected_group("alpha", "topic-a")
+        for idle, grade, detail in (
+            (
+                ("t-one",),
+                "DEGRADED",
+                "1/1 declared projection(s) have no attached consumer and persist "
+                "nothing: two-topics",
+            ),
+            (("t-one", "t-two"), "HEALTHY", "All 0 declared projection(s) attached"),
+        ):
+            verdict = await self.grade(
+                ModelAttachGradingRequest(
+                    expected_groups=(group,),
+                    live_groups=(group,),
+                    broker_groups=(listing(group.effective_group_id),),
+                    projections=(projection("two-topics", "t-one", "t-two"),),
+                    idle_topics=idle,
+                )
+            )
+            actual = (
+                grade_of(verdict, "projection_attachment").value,
+                detail_of(verdict, "projection_attachment"),
+            )
+            assert actual == (grade, detail), f"idle {idle} graded {actual}"
+
+    async def check_edge_case_a_failed_read_with_no_text_is_degraded(self) -> None:
+        """OMN-28647 AC1: an exception may carry no text, as TimeoutError() does."""
+        verdict = await self.grade(
+            ModelAttachGradingRequest(
+                sync_reading=EnumAttachReading.FAILED,
+                sync_failure=failure("TimeoutError", ""),
+                deadline_reading=EnumAttachReading.FAILED,
+                deadline_failure=failure("TimeoutError", ""),
+            )
+        )
+        actual = tuple(
+            (grade_of(verdict, name).value, detail_of(verdict, name))
+            for name in ("consumer_sync", "dispatch_deadline")
+        )
+        assert actual == (
+            ("DEGRADED", "consumer-group sync could not be read: "),
+            ("DEGRADED", "abandoned dispatches could not be read: "),
+        ), f"textless failure graded {actual}"
+
+    async def check_edge_case_a_live_group_named_by_its_base_id_is_compared(
+        self,
+    ) -> None:
+        """Old code EventBusInmemory.get_consumer_groups: the effective id is the base id."""
+        derived = expected_group("alpha", "topic-a")
+        plain = derived.model_copy(update={"effective_group_id": derived.base_group_id})
+        for listed, missing in (((plain,), ()), ((), (plain,))):
+            verdict = await self.grade(
+                registry(plain, listed=listed, expected=(derived,))
+            )
+            assert_covered(verdict, listed=len(listed), groups=1, missing=missing)
+
+    async def check_edge_case_the_live_id_stands_when_it_differs_from_the_derived_one(
+        self,
+    ) -> None:
+        """Old code EventBusKafka.get_consumer_groups: the bus may shorten or namespace an id."""
+        derived = expected_group("alpha", "topic-a")
+        live = derived.model_copy(
+            update={"effective_group_id": f"ns.{derived.effective_group_id}"}
+        )
+        for listed, missing in ((live, ()), (derived, (live,))):
+            verdict = await self.grade(
+                ModelAttachGradingRequest(
+                    expected_groups=(derived,),
+                    live_groups=(live,),
+                    broker_groups=(listing(listed.effective_group_id),),
+                )
+            )
+            assert_covered(verdict, listed=1, groups=1, missing=missing)
+
+    async def check_edge_case_two_entries_may_share_one_live_id(self) -> None:
+        """Old code EventBusKafka._resolve_effective_group_id: a pre-scoped id resolves to the same one."""
+        derived = expected_group("alpha", "topic-a")
+        scoped = derived.model_copy(
+            update={"base_group_id": f"{derived.base_group_id}.__t.topic-a"}
+        )
+        for listed, missing in (((derived,), ()), ((), (derived, scoped))):
+            verdict = await self.grade(
+                registry(derived, scoped, listed=listed, expected=(derived,))
+            )
+            assert_covered(verdict, listed=len(listed), groups=2, missing=missing)
+
 
 class ConsumerAttachVerdictDifferenceChecks:
     """Where the old code does what the ticket's words forbid.
@@ -1131,6 +1588,45 @@ class ConsumerAttachVerdictDifferenceChecks:
             f"waiting contract counted missing: {broker_detail_of(verdict)}"
         )
         assert_named(verdict, "topic-lost")
+
+    async def check_difference_a_malformed_entry_never_lowers_a_critical_grade(
+        self,
+    ) -> None:
+        """OMN-28647 AC1: the worst grade wins. Boundary: one bad entry beside a CRITICAL part."""
+        for source, critical in (
+            (
+                EnumReadingSource.SYNC,
+                {"sync_groups": (sync_group("group-bad", stalled_seconds=900.0),)},
+            ),
+            (
+                EnumReadingSource.SYNC,
+                {
+                    "deadline_reading": EnumAttachReading.ANSWERED,
+                    "deadline_status": deadline(3),
+                },
+            ),
+            (
+                EnumReadingSource.DEADLINE,
+                {
+                    "sync_groups": (sync_group("group-bad", stalled_seconds=900.0),),
+                    "deadline_reading": EnumAttachReading.ANSWERED,
+                },
+            ),
+        ):
+            entry = ModelMalformedEntry(
+                source=source,
+                index=0,
+                identity="entry-lost",
+                detail="entry cannot be understood",
+            )
+            verdict = await self.grade(
+                ModelAttachGradingRequest.model_validate(
+                    {**critical, "malformed": (entry,)}
+                )
+            )
+            assert verdict.grade is EnumAttachGrade.CRITICAL, (
+                f"malformed {source.value} entry lowered CRITICAL to {verdict.grade}"
+            )
 
 
 def assert_named(verdict: ModelAttachGradingVerdict, name: str) -> None:

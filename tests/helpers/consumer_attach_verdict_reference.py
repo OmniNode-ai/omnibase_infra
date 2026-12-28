@@ -53,7 +53,11 @@ def _malformed_text(entries: list[ModelMalformedEntry]) -> str:
 async def grade_with_reference(
     request: ModelAttachGradingRequest,
 ) -> ModelAttachGradingVerdict:
-    not_ready = [g for g in request.sync_groups if not g.ready]
+    not_ready = [
+        g
+        for g in request.sync_groups
+        if g.last_rejoin_failed or g.stalled_seconds >= g.unready_after_seconds
+    ]
     sync_malformed = _malformed(request, EnumReadingSource.SYNC)
     if not_ready:
         sync_status = EnumAttachGrade.CRITICAL
@@ -74,14 +78,12 @@ async def grade_with_reference(
     dimensions = [_dim("consumer_sync", sync_status, sync_detail)]
 
     deadline_malformed = _malformed(request, EnumReadingSource.DEADLINE)
-    if request.deadline_status is not None:
-        deadline_status = {
-            "unhealthy": EnumAttachGrade.CRITICAL,
-            "degraded": EnumAttachGrade.DEGRADED,
-            "healthy": EnumAttachGrade.HEALTHY,
-        }[request.deadline_status.status]
-    else:
-        deadline_status = EnumAttachGrade.HEALTHY
+    reading = request.deadline_status
+    deadline_status = EnumAttachGrade.HEALTHY
+    if reading is not None and reading.orphaned_dispatches >= reading.orphan_limit:
+        deadline_status = EnumAttachGrade.CRITICAL
+    elif reading is not None and reading.degrading_orphans > 0:
+        deadline_status = EnumAttachGrade.DEGRADED
     if (
         request.deadline_reading is EnumAttachReading.FAILED or deadline_malformed
     ) and deadline_status is EnumAttachGrade.HEALTHY:

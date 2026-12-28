@@ -9,8 +9,6 @@ interface_change: false
 interfaces_touched: []
 delivers:
   - AC1
-  - AC2
-  - AC4
 context:
   ac_binding_provenance:
     dod-omn28647-planted-record:
@@ -41,7 +39,7 @@ evidence_requirements:
     command: uv run --frozen pytest tests/unit/runtime/health/test_consumer_attach_verdict_checks.py -q -k planted_fault -n 0 --no-cov -p no:cacheprovider
 dod_evidence:
   - id: dod-omn28647-old-code
-    description: The shared checks pass on the current code. The test file does not exist at the merge base, so the same command fails there.
+    description: The shared checks pass on the current code. The test file is already on the landing branch (omnibase_infra#7066), so this command passes at the merge base too.
     source: manual
     execution_scope: hosted_and_local
     binds_ac:
@@ -79,4 +77,14 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/runtime/health/test_consumer_attach_verdict_checks.py -q -k "named_difference" -n 0 --no-cov -p no:cacheprovider
+        cwd: .
+  - id: dod-omn28647-old-code-edge
+    description: The edge-case checks of the worst grade, the unanswering transport, repeated attach attempts, the required rule and topic coverage pass on the current code. The test names do not exist at the merge base, so the command selects nothing and fails there.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/health/test_consumer_attach_verdict_checks.py -q -k "old_code and edge_case" -n 0 --no-cov -p no:cacheprovider
         cwd: .
