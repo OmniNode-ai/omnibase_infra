@@ -51,6 +51,8 @@ dod_evidence:
       - label: AC1
         criterion_hash: 045b1ce2061bacd4311657371c35e2d7827dc5c278414c39bea41f90d00bc9cd
         proposed_by: lane=q-receipt28634-1401
+        accepted_by: lane=q-rd7061b-0600
+        accepted_at: '2026-12-28T10:06:53Z'
   - id: dod-omn28634-integration-proof
     description: Run the receipt file replay test on a lab worker at the pushed revision. The consumer is in memory, so it binds no criterion and says nothing about AC2.
     source: manual
