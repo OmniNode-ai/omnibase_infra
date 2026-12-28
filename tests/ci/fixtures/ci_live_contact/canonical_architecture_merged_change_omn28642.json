@@ -1,7 +1,7 @@
 {
  "_provenance": {
-  "source": "OmniNode-ai/omnibase_infra@8f8670fa2ba0810fd28fe32b601f884d1311ce38 against its first parent, read by node_canonical_architecture_facts_effect and judged by node_canonical_architecture_check_compute at OmniNode-ai/omnimarket@aeb1d7104d4435fa3fb806fa2a8872f6223affdf",
-  "captured_utc": "2026-12-28T02:34:39Z",
+  "source": "OmniNode-ai/omnibase_infra@8f8670fa2ba0810fd28fe32b601f884d1311ce38 against its first parent, read by node_canonical_architecture_facts_effect and judged by node_canonical_architecture_check_compute at OmniNode-ai/omnimarket@dev-20261228022602-aeb1d7104d44",
+  "captured_utc": "2026-12-28T04:48:29Z",
   "source_sha256": "dfdfe35707937f2e154f2069e343330381ebbe1839a539d389496c714e6fc82f",
   "ticket": "OMN-28642",
   "note": "source_sha256 covers the facts file as the first node wrote it, told that the change was opened after go-live; request is that file parsed, response is the second node's answer"

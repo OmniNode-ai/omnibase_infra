@@ -13,6 +13,7 @@ import json
 import re
 import shlex
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -95,9 +96,20 @@ def test_the_required_job_runs_the_check_against_the_merge_base() -> None:
     assert step["run"].index(f"node {FACTS} ") < step["run"].index(f"node {CHECK} ")
     gate = (ROOT / "scripts/ci/ci_summary_gate.py").read_text(encoding="utf-8")
     assert f'"{jobs[JOB]["name"]}"' in gate
-    hook_pins = PIN.findall(str(_hook()["entry"]))
-    assert set(hook_pins) == set(PIN.findall(step["run"]))
-    assert len(set(hook_pins)) == 1
+    # The job holds no pin of its own: it reads the hook's, and the read gives that very pin.
+    hook_pins = set(PIN.findall(str(_hook()["entry"])))
+    assert len(hook_pins) == 1
+    assert PIN.findall(step["run"]) == []
+    assert "omnimarket.git@${pin}" in step["run"]
+    read = step["run"].split("python -c '", 1)[1].split("')\"", 1)[0]
+    done = subprocess.run(
+        [sys.executable, "-c", read],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert {done.stdout.strip()} == hook_pins
 
 
 def test_one_hook_to_read_first_and_only_check() -> None:

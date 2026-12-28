@@ -4384,7 +4384,14 @@ jobs:
             number="${QUEUE_REF##*/pr-}"
             OPENED_AT="$(gh api "repos/$GITHUB_REPOSITORY/pulls/${number%%-*}" --jq .created_at)"
           fi
-          market="omnimarket @ git+${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY_OWNER}/omnimarket.git@aeb1d7104d4435fa3fb806fa2a8872f6223affdf"
+          # The pin has one home, the hook's entry in .pre-commit-config.yaml.
+          pin="$(uv run --no-project --with pyyaml python -c '
+          import yaml
+          config = yaml.safe_load(open(".pre-commit-config.yaml"))
+          (entry,) = [h["entry"] for r in config["repos"] for h in r["hooks"] if h["id"] == "canonical-architecture-check"]
+          print(sorted({w.rsplit("@", 1)[1].rstrip(chr(34)) for w in entry.split() if "omnimarket@" in w})[0])
+          ')"
+          market="omnimarket @ git+${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY_OWNER}/omnimarket.git@${pin}"
           node() { uv run --no-project --with "$market" python -m omnibase_core.cli.cli_commands node "$@"; }
           mkdir -p .onex_state/canonical_architecture
           printf '{"base": "%s", "head": "HEAD", "opened_at": "%s"}\n' "$BASE" "$OPENED_AT" > .onex_state/canonical_architecture/request.json
