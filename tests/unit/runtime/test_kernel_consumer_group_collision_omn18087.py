@@ -21,6 +21,7 @@ built from it and keeps ``runtime-main``. That ``bootstrap`` hands those names t
 consumers is asserted by ``test_kernel.py::TestBootstrap``.
 """
 
+import re
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -167,23 +168,69 @@ def test_unselected_process_ignores_its_declared_group_id() -> None:
     )
 
 
-def _selected_services() -> Iterator[tuple[str, dict[str, object]]]:
-    """Every service in this repository that declares a node selection."""
+# A member compose file is one service rendered once per host row of the member
+# table, so the rows, not the file, are the processes that declare an id.
+MEMBER_ROWS = {
+    "docker-compose.dev-projection-member.yml": ("members", "DEV_PROJECTION_MEMBER"),
+    "docker-compose.dev-delegation-member.yml": (
+        "delegation_members",
+        "DEV_DELEGATION_MEMBER",
+    ),
+}
+
+
+def _render_rows(
+    docker: Path, file_name: str, environment: dict[str, object]
+) -> Iterator[tuple[str, dict[str, object]]]:
+    """The service environment once for each host row that renders it."""
+    table, prefix = MEMBER_ROWS[file_name]
+    spec = yaml.safe_load(
+        (docker.parent / "config" / "dev_member_hosts.yaml").read_text()
+    )
+    for row in spec[table]:
+        values = {
+            f"{prefix}_HOST": str(row["host"]),
+            f"{prefix}_HOSTNAME": str(row["hostname"]),
+            f"{prefix}_NODE_SELECTION": ",".join(row.get("nodes", ())),
+        }
+        rendered: dict[str, object] = {}
+        for key, value in environment.items():
+            text = str(value)
+            for name, replacement in values.items():
+                text = re.sub(r"\$\{" + name + r"(?::[?-][^}]*)?\}", replacement, text)
+            rendered[key] = text
+        yield str(row["host"]), rendered
+
+
+def _selected_services() -> Iterator[tuple[str, str, dict[str, object]]]:
+    """Every process this repository declares with a node selection.
+
+    Yields a label, the process it is (empty when the selection tells: a compose
+    service and the catalog entry that renders it are one process) and its
+    environment.
+    """
     docker = Path(__file__).resolve().parents[3] / "docker"
     for path in sorted(docker.glob("docker-compose*.yml")):
         document = _ComposeLoader(path.read_text()).get_single_data()
         for name, service in (document.get("services") or {}).items():
             environment = (service or {}).get("environment") or {}
-            if isinstance(environment, dict) and ENV_RUNTIME_NODE_SELECTION in (
-                environment
+            if not isinstance(environment, dict) or (
+                ENV_RUNTIME_NODE_SELECTION not in environment
             ):
-                yield f"{path.name}:{name}", environment
+                continue
+            label = f"{path.name}:{name}"
+            if path.name not in MEMBER_ROWS:
+                yield label, "", environment
+                continue
+            for host, rendered in _render_rows(docker, path.name, environment):
+                yield f"{label}@{host}", f"{label}@{host}", rendered
     for path in sorted((docker / "catalog" / "services").glob("*.yaml")):
         text = path.read_text()
         if f"{ENV_RUNTIME_NODE_SELECTION}:" in text:
             document = yaml.safe_load(text)
             yield (
                 f"catalog:{path.name}",
+                "",
                 {
                     **(document.get("operational_defaults") or {}),
                     **(document.get("hardcoded_env") or {}),
@@ -199,18 +246,14 @@ _ComposeLoader.add_multi_constructor("!", lambda _loader, _suffix, _node: None)
 
 
 def test_every_selected_service_declares_its_own_group_id() -> None:
-    """Two selected services with one group id would join one set of groups.
-
-    A compose service and the catalog entry that renders it are the same process,
-    so an id may repeat only under one selection.
-    """
+    """Two selected processes with one group id would join one set of groups."""
     owners: dict[str, set[str]] = {}
-    for label, environment in _selected_services():
+    for label, process, environment in _selected_services():
         group_id = str(environment.get(GROUP_ID_ENV) or "")
         assert group_id, f"{label} selects contracts and declares no group id"
         owners.setdefault(group_id, set()).add(
-            str(environment[ENV_RUNTIME_NODE_SELECTION])
+            process or str(environment[ENV_RUNTIME_NODE_SELECTION])
         )
     assert owners, "no selected service was found"
     shared = {key: value for key, value in owners.items() if len(value) > 1}
-    assert not shared, f"one group id, different selections: {shared}"
+    assert not shared, f"one group id, several processes: {shared}"
