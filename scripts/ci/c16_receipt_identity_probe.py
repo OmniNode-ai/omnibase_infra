@@ -87,7 +87,6 @@ import re
 import sys
 import time
 import urllib.parse
-import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -104,9 +103,13 @@ from omnibase_infra.handlers.c16_deploy_retry import (
     retry_reason,
 )
 from omnibase_infra.handlers.c16_gateway_http import http_request as _http
-from omnibase_infra.handlers.c16_gateway_http import send_once_more_if_unanswered
 from omnibase_infra.handlers.c16_terminal_scan import (
     scan_terminal,
+)
+from omnibase_infra.models.model_c16_submit_request import ModelC16SubmitRequest
+from omnibase_infra.models.model_c16_submitted import ModelC16Submitted as _Submitted
+from omnibase_infra.nodes.node_chain_canary_effect.handlers.handler_chain_canary import (
+    HandlerChainCanary,
 )
 
 WORKFLOW_TYPE: Final[str] = "delegate-skill"
@@ -182,6 +185,7 @@ class Observations:
     dying: RunObservation
     healthy_correlation_id: str = ""
     healthy_attempts: tuple[Mapping[str, Any], ...] = ()
+    dying_attempts: tuple[Mapping[str, Any], ...] = ()
 
 
 # ---------------------------------------------------------------------------
@@ -433,6 +437,7 @@ class Record:
     results: list[ProbeResult]
     healthy_correlation_id: str = ""
     healthy_attempts: tuple[Mapping[str, Any], ...] = ()
+    dying_attempts: tuple[Mapping[str, Any], ...] = ()
 
     @property
     def failures(self) -> list[str]:
@@ -487,6 +492,7 @@ def grade(observations: Observations) -> Record:
         results,
         healthy_correlation_id=observations.healthy_correlation_id,
         healthy_attempts=observations.healthy_attempts,
+        dying_attempts=observations.dying_attempts,
     )
 
 
@@ -495,38 +501,12 @@ def grade(observations: Observations) -> Record:
 # ---------------------------------------------------------------------------
 
 
-@dataclass
-class _Submitted:
-    submit_status: int | None
-    workflow_id: str | None
-    correlation_id: str
-    error: str | None
-    resent: bool = False
-
-
-def _submit(
-    base_url: str, payload: Mapping[str, Any], *, api_key: str, timeout: float
-) -> _Submitted:
-    correlation_id = str(uuid.uuid4())
-    request_body = {
-        "workflow_type": WORKFLOW_TYPE,
-        "correlation_id": correlation_id,
-        "payload": dict(payload),
-    }
-    (status, body, error), resent = send_once_more_if_unanswered(
-        lambda: _http(
-            "POST",
-            f"{base_url}/v1/workflows",
-            api_key=api_key,
-            body=request_body,
-            timeout=timeout,
-        )
+def _submit(base_url: str, payload: Mapping[str, Any], **send: Any) -> _Submitted:
+    body = {"workflow_type": WORKFLOW_TYPE, "payload": dict(payload)}
+    url = f"{base_url}/v1/workflows"
+    return HandlerChainCanary.submit_c16(
+        ModelC16SubmitRequest(url=url, body=body, http=_http, **send)
     )
-    workflow_id = body.get("workflow_id") if isinstance(body, dict) else None
-    if status != 202 and error is None:
-        # The gateway's own refusal (never the request), so a red names its cause.
-        error = f"submit answered {status}: {str(body)[:200] or 'no body'}"
-    return _Submitted(status, _text(workflow_id), correlation_id, error, resent)
 
 
 def _observe_run(
@@ -632,8 +612,11 @@ def observe_live(
 ) -> Observations:
     base_url = base_url.rstrip("/")
     submitted_at = retry.now() if retry is not None else None
-    healthy = _submit(base_url, HEALTHY_PAYLOAD, api_key=api_key, timeout=timeout)
-    dying = _submit(base_url, DYING_PAYLOAD, api_key=api_key, timeout=timeout)
+    # OMN-18925: a submit the gateway could not authenticate is sent once more.
+    send: dict[str, Any] = {"api_key": api_key, "timeout": timeout}
+    send["refusal_pause_seconds"] = poll_seconds
+    healthy = _submit(base_url, HEALTHY_PAYLOAD, **send)
+    dying = _submit(base_url, DYING_PAYLOAD, **send)
     deadline = time.monotonic() + budget_seconds
     kwargs: dict[str, Any] = {
         "api_key": api_key,
@@ -643,18 +626,20 @@ def observe_live(
         "poll_seconds": poll_seconds,
     }
     healthy_run = _observe_run(base_url, healthy, **kwargs)
-    attempts = [_attempt(healthy, healthy_run, "")]
+    attempts = HandlerChainCanary.c16_refused_attempts(healthy)
+    attempts.append(_attempt(healthy, healthy_run, ""))
     stuck = healthy.workflow_id and not healthy_run.receipt
     if (
         retry is not None
         and submitted_at is not None
         and stuck
+        and not healthy.refused  # one resubmission per run, whatever its cause
         and _status_of(healthy_run.status) not in TERMINAL_STATUSES
     ):
         # OMN-19181: a redeploy under the run is not a platform verdict. One retry.
         reason = retry_reason(retry, submitted_at)
         if reason:
-            attempts[0]["retry_reason"] = reason
+            attempts[-1]["retry_reason"] = reason
             healthy = _submit(
                 base_url, HEALTHY_PAYLOAD, api_key=api_key, timeout=timeout
             )
@@ -678,6 +663,10 @@ def observe_live(
         dying_run,
         healthy_correlation_id=healthy.correlation_id,
         healthy_attempts=tuple(attempts),
+        dying_attempts=(
+            *HandlerChainCanary.c16_refused_attempts(dying),
+            _attempt(dying, dying_run, ""),
+        ),
     )
 
 
@@ -744,6 +733,7 @@ def record_dict(record: Record, *, base_url: str, as_of: str) -> dict[str, Any]:
         "dying_task_type": DYING_TASK_TYPE,
         "healthy_correlation_id": record.healthy_correlation_id,
         "healthy_attempts": [dict(a) for a in record.healthy_attempts],
+        "dying_attempts": [dict(a) for a in record.dying_attempts],
         "verdict": record.verdict,
         "detail": record.detail,
         "probes": [r.to_dict() for r in record.results],

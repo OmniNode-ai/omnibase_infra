@@ -1,9 +1,9 @@
 schema_version: "1.0.0"
 ticket_id: OMN-18925
-title: A delegate run that ends early says why, also when the client could record nothing
+title: The C16 probe sends a submit the gateway could not authenticate once more
 summary: >-
-  A client ended by SIGKILL left its receipt reading in_flight. The next delegate run on the same state root now closes such a receipt as client ended before recording, names the seconds since dispatch and takes the outcome from workflow_result.json when that file exists (AC21). The earlier bindings for AC15 and AC16 stay. The other criteria of this epic are not bound here.
-delivers: [AC21]
+  The C16 probe sends a submit answered 503 authentication is temporarily unavailable once more, records both attempts and grades the second answer (AC43). A 503 on both stays red, and any other refusal is graded as answered. The earlier bindings for AC15, AC16 and AC21 stay. The other criteria of this epic are not bound here.
+delivers: [AC43]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -34,7 +34,17 @@ requirements:
       - id: AC21
         statement: >-
           AC21: a delegate receipt left in_flight after its client process ended is closed by the next delegate run on the same host as 'client ended before recording', naming the seconds since dispatch and taking the outcome from workflow_result.json when that file exists -- falsifier: a unit test that writes a stale in_flight receipt and runs the closing step fails while the receipt still reads in_flight
+  - id: req-omn18925-c16-auth-resubmit
+    statement: A submit the gateway could not authenticate is sent once more.
+    acceptance:
+      - id: AC43
+        statement: >-
+          AC43: isolated: the C16 probe sends a submit answered 503 authentication is temporarily unavailable once more and records both attempts, a 202 on the second send is graded on that run and a 503 on both stays red -- falsifier: uv run pytest tests/ci/test_c16_auth_unavailable_resubmit_omn18925.py -q fails at the merge base and passes on the change
 evidence_requirements:
+  - kind: tests
+    description: Drives the C16 probe against a gateway that answers 503 authentication unavailable, then 202.
+    command: >-
+      uv run --frozen pytest tests/ci/test_c16_auth_unavailable_resubmit_omn18925.py -q -p no:cacheprovider
   - kind: tests
     description: Writes a stale in_flight receipt and runs the closing step.
     command: >-
@@ -111,4 +121,24 @@ dod_evidence:
       - check_type: command
         check_value: >-
           bash -o pipefail -c 'kubectl -n "${RUNTIME_NAMESPACE:?}" exec deploy/omninode-runtime -- python -c "from omnibase_infra.handlers.store_delegate_stale_receipt import close_stale_receipts"'
+        cwd: .
+  - id: dod-omn18925-c16-auth-resubmit
+    description: Red at the merge base (the refused submit is not sent again), green on this head.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC43]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_c16_auth_unavailable_resubmit_omn18925.py -q -p no:cacheprovider
+        cwd: .
+  - id: dod-omn18925-c16-auth-resubmit-deployed
+    description: >-
+      The lab dev runtime's installed package has the C16 submit handler. It fails on every image built without this change.
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: >-
+          bash -o pipefail -c 'kubectl -n "${RUNTIME_NAMESPACE:?}" exec deploy/omninode-runtime -- python -c "from omnibase_infra.nodes.node_c16_receipt_identity_effect.handlers.handler_c16_submit import HandlerC16Submit"'
         cwd: .
