@@ -3,7 +3,7 @@ ticket_id: OMN-18925
 title: A delegate run that ends early says why, also when the client could record nothing
 summary: >-
   A client ended by SIGKILL left its receipt reading in_flight. The next delegate run on the same state root now closes such a receipt as client ended before recording, names the seconds since dispatch and takes the outcome from workflow_result.json when that file exists (AC21). The earlier bindings for AC15 and AC16 stay. The other criteria of this epic are not bound here.
-delivers: [AC21]
+delivers: [AC36]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -34,6 +34,12 @@ requirements:
       - id: AC21
         statement: >-
           AC21: a delegate receipt left in_flight after its client process ended is closed by the next delegate run on the same host as 'client ended before recording', naming the seconds since dispatch and taking the outcome from workflow_result.json when that file exists -- falsifier: a unit test that writes a stale in_flight receipt and runs the closing step fails while the receipt still reads in_flight
+  - id: req-omn18925-port-node-option-refusal
+    statement: The node-bound deployed dispatch port types its option refusal and is wired with its terminal handler.
+    acceptance:
+      - id: AC36
+        statement: >-
+          AC36: isolated: the deployed delegation dispatch port, bound as a node, refuses model, probe_ladder and named tests it cannot carry with dispatch_option_unsupported before it publishes, and auto-wiring builds it with its terminal handler passed in -- falsifier: uv run pytest tests/integration/delegation -q -k 'deployed_port_refuses_uncarried_option or dispatch_port_wired_at_runtime_startup' fails at the merge base and passes on the change
 evidence_requirements:
   - kind: tests
     description: Writes a stale in_flight receipt and runs the closing step.
@@ -122,20 +128,20 @@ dod_evidence:
         cwd: .
   - id: dod-omn18925-port-option-refusal
     description: >-
-      The deployed dispatch port raises the typed option refusal and publishes nothing. Red at the merge base (the port raises an untyped error), green on this head. Binds no criterion: AC32 also asks for one port implementation, which this change does not deliver.
+      The deployed dispatch port raises the typed option refusal and publishes nothing. Red at the merge base (the port raises an untyped error), green on this head. Binds AC36 only: AC32 also asks for one port implementation, which this change does not deliver.
     source: manual
     execution_scope: hosted_and_local
-    binds_ac: []
+    binds_ac: [AC36]
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/delegation/test_omn18925_deployed_port_refuses_uncarried_option.py -q -p no:cacheprovider
         cwd: .
   - id: dod-omn18925-port-runtime-startup
     description: >-
-      The real wire_from_manifest injects the node-bound dispatch port with its terminal handler and reports no failed contract. Binds no criterion.
+      The real wire_from_manifest injects the node-bound dispatch port with its terminal handler and reports no failed contract.
     source: manual
     execution_scope: hosted_and_local
-    binds_ac: []
+    binds_ac: [AC36]
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/delegation/test_omn18925_dispatch_port_runtime_startup.py -q -p no:cacheprovider
