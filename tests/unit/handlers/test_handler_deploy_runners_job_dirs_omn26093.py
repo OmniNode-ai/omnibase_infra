@@ -36,6 +36,7 @@ NVME_ROOT = "/mnt/h053-nvme/runners/hp053-ci-runner"
 HOME = "/home/runner"
 SCRATCH = "tmp"
 SHARED_CACHE_NAMES = (
+    "terraform-plugins",  # OMN-24054
     "pip",
     "pre-commit",
     "pnpm",

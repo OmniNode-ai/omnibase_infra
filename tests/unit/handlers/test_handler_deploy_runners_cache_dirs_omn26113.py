@@ -164,7 +164,10 @@ async def test_runner_cache_dirs_leave_the_workspace_and_foreign_binds_alone() -
     handler = FakeHostHandler(OMNIBASE_POOL)
     await handler.handle(_request(OMNIBASE_POOL))
 
-    caches = set(_expected_caches(OMNIBASE_POOL))
+    # OMN-24054: the pool's one terraform plugin cache is a cache mount too.
+    caches = set(_expected_caches(OMNIBASE_POOL)) | {
+        "/mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/terraform-plugins"
+    }
     tmpdirs = {
         f"/mnt/h051-nvme/runners/hp051-omnibase-ci-runner/{n}/{SCRATCH}"
         for n in range(1, 17)

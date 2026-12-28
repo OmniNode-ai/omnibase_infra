@@ -4952,9 +4952,9 @@ async def bootstrap() -> int:
         # contract subscribed to it never fired. Only the main role publishes,
         # and only on a lane whose overlay sets ONEX_RUNTIME_SCHEDULER_ENABLED.
         runtime_tick_scheduler = await start_lane_runtime_scheduler(
-            event_bus,
-            resolve_runtime_profile_name(),
+            event_bus, resolve_runtime_profile_name()
         )
+        health_server.tick_scheduler = runtime_tick_scheduler
 
         # Calculate total bootstrap time
         bootstrap_duration = time.time() - bootstrap_start_time
