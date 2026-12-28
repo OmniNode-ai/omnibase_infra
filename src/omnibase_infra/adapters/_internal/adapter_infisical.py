@@ -58,6 +58,7 @@ from omnibase_infra.errors import (
     InfraTimeoutError,
     InfraUnavailableError,
     ModelInfraErrorContext,
+    RuntimeHostError,
     SecretResolutionError,
 )
 from omnibase_infra.utils.util_error_sanitization import (
@@ -92,9 +93,7 @@ def _infisical_read_or_delete_error(
     *,
     operation: str,
     message: str,
-    no_status_error: type[
-        SecretResolutionError | InfraConnectionError | InfraAuthenticationError
-    ] = SecretResolutionError,
+    no_status_error: type[RuntimeHostError] = SecretResolutionError,
 ) -> Exception:
     """The typed error for an Infisical SDK failure, by status code."""
     ctx = ModelInfraErrorContext.with_correlation(
@@ -346,9 +345,7 @@ class AdapterInfisical:
             "Failed to retrieve secret from Infisical "
             f"(path={sanitize_secret_path(effective_path)})"
         )
-        no_status_error: type[SecretResolutionError | InfraAuthenticationError] = (
-            SecretResolutionError
-        )
+        no_status_error: type[RuntimeHostError] = SecretResolutionError
         try:
             try:
                 result = _read()
