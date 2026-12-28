@@ -323,11 +323,15 @@ invalid_line: [unclosed bracket
 
         loader = HandlerPluginLoader()
 
-        # Mock file open to raise OSError
-        def mock_open(*args, **kwargs):
-            raise OSError("Permission denied")
+        # The shared contract reader opens the file with the builtin open
+        real_open = open
 
-        with patch.object(Path, "open", mock_open):
+        def mock_open(file, *args, **kwargs):
+            if Path(file) == yaml_file:
+                raise OSError("Permission denied")
+            return real_open(file, *args, **kwargs)
+
+        with patch("builtins.open", mock_open):
             with pytest.raises(ProtocolConfigurationError) as exc_info:
                 loader._validate_yaml_syntax(yaml_file, raise_on_error=True)
 

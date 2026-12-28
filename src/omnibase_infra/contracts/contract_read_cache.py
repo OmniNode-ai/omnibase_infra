@@ -95,14 +95,18 @@ class ContractReadCache:
     def parse_counts(cls) -> dict[str, int]:
         """Parses run in this process, keyed by contract directory name (OMN-21592).
 
-        Two files in directories of the same name add into one entry, so the total
-        always equals :meth:`parse_runs` less parses that raised nothing to store.
+        Two files in directories of the same name are two contracts, not one read
+        twice, so each of them is keyed by its full path instead; a count above one
+        therefore always means one file was parsed more than once.
         """
         with cls._lock:
+            paths_by_name: dict[str, list[str]] = {}
+            for path in cls._parse_counts:
+                paths_by_name.setdefault(Path(path).parent.name, []).append(path)
             counts: dict[str, int] = {}
-            for path, count in cls._parse_counts.items():
-                name = Path(path).parent.name
-                counts[name] = counts.get(name, 0) + count
+            for name, paths in paths_by_name.items():
+                for path in paths:
+                    counts[name if len(paths) == 1 else path] = cls._parse_counts[path]
             return counts
 
     @classmethod
