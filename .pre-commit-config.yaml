@@ -72,6 +72,15 @@ repos:
         files: ^(contracts/[^/]+\.yaml|tests/ci/test_contracts_strict_load_omn20945\.py|\.pre-commit-config\.yaml)$
         pass_filenames: false
         stages: [pre-commit]
+      # OMN-28617: no test file uses the retired work record file or its path variable.
+      # The same test runs in the CI test splits.
+      - id: no-work-record-file-in-tests
+        name: No test file uses the retired work record file (OMN-28617)
+        entry: uv run --frozen pytest tests/ci/test_no_work_record_file_in_tests_omn24239.py -q -n 0 -p no:randomly
+        language: system
+        files: ^(tests/|scripts/.+/tests/|config/ledger_file_census_ratchet\.yaml|\.pre-commit-config\.yaml)
+        pass_filenames: false
+        stages: [pre-commit]
       # OMN-26460: a node-exclusion profile whose lane no runtime declares is a
       # list nothing reads. The same test runs in the CI test splits.
       - id: runtime-lane-profile-declared
@@ -2974,6 +2983,22 @@ repos:
         pass_filenames: false
         require_serial: true
         files: ^(deploy/unit-drift-manifest\.yaml|scripts/deploy-agent/(deploy_agent/unit_drift\.py|tests/unit/test_unit_drift\.py|tests/unit/test_unit_installers_omn21288\.py|tests/unit/fixtures/unit_drift_dev201_omn21288\.json|deploy/.*\.service)|deploy/(disk-gc|systemd)/.*\.service|scripts/systemd/.*\.service|docker/runners/systemd/.*\.(service|timer)|deploy/disk-gc/install-host-maintenance\.sh|deploy/maintenance/omninode-host-maintenance-sync\.sh)$
+        stages: [pre-commit]
+  # OMN-28642: logic lives only in node handlers, declarations only in contracts. The facts node reads the staged
+  # change against its merge base with origin/dev, then the check node judges it, both with omnimarket's nodes at a
+  # pinned commit. SYNC with the CI step in the canonical-file-shape job. One hook, because the second node reads the
+  # file the first writes and hooks may be run side by side. OMNIBASE_PATH is left out, because the node command would
+  # otherwise demand the omnimarket commit of the host's workspace instead of the pinned one.
+  - repo: local
+    hooks:
+      - id: canonical-architecture-check
+        name: Canonical architecture ratchet (OMN-28642)
+        entry: >-
+          env -u PYTHONPATH -u OMNIBASE_PATH bash -c ' uv run --no-project --with "omnimarket @ git+https://github.com/OmniNode-ai/omnimarket@dev-20261228022602-aeb1d7104d44" python -m omnibase_core.cli.cli_commands node node_canonical_architecture_facts_effect "$@" && uv run --no-project --with "omnimarket @ git+https://github.com/OmniNode-ai/omnimarket@dev-20261228022602-aeb1d7104d44" python -m omnibase_core.cli.cli_commands node node_canonical_architecture_check_compute --input .onex_state/canonical_architecture/facts.json' --
+        language: system
+        files: \.(py|yaml)$
+        pass_filenames: false
+        require_serial: true
         stages: [pre-commit]
 default_install_hook_types: [pre-commit, pre-push, commit-msg]
 default_stages: [pre-commit]

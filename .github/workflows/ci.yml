@@ -4365,6 +4365,39 @@ jobs:
               python -m omnibase_core.nodes.node_canonical_file_shape_check_compute.runtime_canonical_file_shape_check --rules file-shape --head HEAD
           fi
 
+      # OMN-28642: logic lives only in the handlers of a node, declarations only in its contract. omnimarket's facts
+      # node reads the change against its merge base and its check node refuses new or grown logic anywhere else, naming
+      # the canonical place. No list and no exception. SYNC with pre-commit hook
+      # 'canonical-architecture-check', which pins the same omnimarket commit.
+      - name: Canonical architecture ratchet (OMN-28642)
+        env:
+          # A pull request is compared with its base branch as fetched here, so the merge base is the very commit the run is
+          # joined to. The event's base.sha can be older and would charge the change with other people's merged work.
+          BASE: ${{ github.base_ref && format('origin/{0}', github.base_ref) || github.event.merge_group.base_sha || 'origin/dev' }}
+          OPENED_AT: ${{ github.event.pull_request.created_at }}
+          QUEUE_REF: ${{ github.event.merge_group.head_ref }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # A queue run carries no opening time; its ref names the pull request (gh-readonly-queue/dev/pr-<number>-<sha>).
+          if [ -n "$QUEUE_REF" ]; then
+            number="${QUEUE_REF##*/pr-}"
+            OPENED_AT="$(gh api "repos/$GITHUB_REPOSITORY/pulls/${number%%-*}" --jq .created_at)"
+          fi
+          # The pin has one home, the hook's entry in .pre-commit-config.yaml.
+          pin="$(uv run --no-project --with pyyaml python -c '
+          import yaml
+          config = yaml.safe_load(open(".pre-commit-config.yaml"))
+          (entry,) = [h["entry"] for r in config["repos"] for h in r["hooks"] if h["id"] == "canonical-architecture-check"]
+          print(sorted({w.rsplit("@", 1)[1].rstrip(chr(34)) for w in entry.split() if "omnimarket@" in w})[0])
+          ')"
+          market="omnimarket @ git+${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY_OWNER}/omnimarket.git@${pin}"
+          node() { uv run --no-project --with "$market" python -m omnibase_core.cli.cli_commands node "$@"; }
+          mkdir -p .onex_state/canonical_architecture
+          printf '{"base": "%s", "head": "HEAD", "opened_at": "%s"}\n' "$BASE" "$OPENED_AT" > .onex_state/canonical_architecture/request.json
+          node node_canonical_architecture_facts_effect --input .onex_state/canonical_architecture/request.json
+          node node_canonical_architecture_check_compute --input .onex_state/canonical_architecture/facts.json
+
   # OMN-26335: the boot wiring report's failed, duplicate and quarantined counts
   # and its subscriptions with no producer may only fall. The node
   # node_wiring_report_ratchet_compute reads them statically from the installed
@@ -6496,6 +6529,10 @@ jobs:
           # OMN-19998: three broker proofs that ran only in the nightly suite and
           # stayed red there unread. OMN-23907: where a group starts, on every way
           # it is given a partition.
+          # OMN-17057: the candidate workflow's compose, refusal and push steps on
+          # real images; no push is sent.
+          # OMN-20867: the sender across a broker stop and start, on a private broker
+          # the test starts itself.
           uv run pytest \
             tests/integration/event_bus/test_consumer_group_version_bump_redpanda_omn19998.py \
             tests/integration/event_bus/test_join_position_rebalance_redpanda_omn23907.py \
@@ -6515,6 +6552,8 @@ jobs:
             tests/integration/registration/e2e/test_topic_catalog_e2e.py \
             tests/integration/registration/e2e/test_full_orchestrator_flow.py \
             tests/integration/registration/e2e/test_two_way_registration_e2e.py \
+            tests/integration/ci/test_candidate_image_pin_refusal_omn17057.py \
+            tests/integration/event_bus/test_publish_across_broker_loss_omn20867.py \
             -v -rs --tb=short \
             --timeout=300 \
             --timeout-method=signal \

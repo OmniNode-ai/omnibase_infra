@@ -544,23 +544,6 @@ class RuntimeScheduler(MixinAsyncCircuitBreaker):
             modification patterns), then scheduler state is read under the state lock.
             The returned Pydantic model is immutable and safe to use after locks are
             released. Note: This is coroutine-safe, not thread-safe.
-
-        Example:
-            >>> scheduler = RuntimeScheduler(config=config, event_bus=event_bus)
-            >>> await scheduler.start()
-            >>> # After some ticks have been emitted...
-            >>> metrics = await scheduler.get_metrics()
-            >>> print(f"Scheduler: {metrics.scheduler_id}")
-            >>> print(f"Status: {metrics.status}")
-            >>> print(f"Ticks emitted: {metrics.ticks_emitted}")
-            >>> print(f"Ticks failed: {metrics.ticks_failed}")
-            >>> print(f"Success rate: {metrics.tick_success_rate()}")
-            >>> print(f"Average tick duration: {metrics.average_tick_duration_ms}ms")
-            >>> print(f"Circuit breaker open: {metrics.circuit_breaker_open}")
-            >>> print(f"Consecutive failures: {metrics.consecutive_failures}")
-            >>> print(f"Uptime: {metrics.total_uptime_seconds}s")
-            >>> if metrics.is_healthy():
-            ...     print("Scheduler is healthy")
         """
         # First, capture circuit breaker state under its own lock
         # This ensures consistency with how _circuit_breaker_open is modified
@@ -597,6 +580,23 @@ class RuntimeScheduler(MixinAsyncCircuitBreaker):
                 started_at=self._started_at,
                 total_uptime_seconds=uptime_seconds,
             )
+
+    async def has_stale_tick(self) -> bool:
+        """Return True when no tick was published for too many intervals.
+
+        OMN-20867: the limit is ``stale_tick_intervals`` tick intervals since
+        the last published tick, or since start when none was published. A
+        scheduler that is stopping or stopped is not stale.
+        """
+        metrics = await self.get_metrics()
+        since = metrics.last_tick_at or metrics.started_at
+        if since is None or metrics.status in (
+            EnumSchedulerStatus.STOPPING,
+            EnumSchedulerStatus.STOPPED,
+        ):
+            return False
+        limit_ms = self._config.tick_interval_ms * self._config.stale_tick_intervals
+        return (datetime.now(UTC) - since).total_seconds() * 1000 > limit_ms
 
     # =========================================================================
     # Internal Methods

@@ -1,0 +1,44 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: 1.0.0
+ticket_id: OMN-28617
+title: "Test files of omnibase_infra stop using the old work record file"
+summary: >-
+  The eight test-side files the work ledger file census counts in omnibase_infra no longer use the retired record file or its path variable, and a test refuses a new use. Tests that assert a script or a stack never uses the retired file take its names from one helper module. The census ratchet drops the eight test rows. omnibase_core and omniclaude are not changed here.
+delivers: [AC1]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+context:
+  ac_binding_provenance:
+    dod-omn28617-no-record-file:
+      - label: "AC1"
+        criterion_hash: "009f52af933c7b1be2265b942519d7c65bf03386ed36a9dcb62c44b76af90156"
+        proposed_by: "lane=q-recfile28617-1102"
+        accepted_by: "q-rd7059-1307"
+        accepted_at: "2026-12-27T13:46:01Z"
+requirements:
+  - id: req-omn28617-infra-tests
+    statement: No test file of omnibase_infra uses the retired record file.
+    acceptance:
+      - id: AC1
+        statement: "AC1: isolated: no test file of omnibase_infra uses the old work record file, its path or its path variable; each moved test stays green on the in-memory bus fixture -- falsifier: uv run pytest tests/ci/test_no_work_record_file_in_tests_omn24239.py -q fails at the merge base and passes on the change"
+evidence_requirements:
+  - kind: tests
+    description: The refusal test passes at the pushed head.
+    command: uv run --frozen pytest tests/ci/test_no_work_record_file_in_tests_omn24239.py -q -n 0 --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn28617-no-record-file
+    description: >-
+      The refusal test scans every test tree and the census ratchet's per-file table. At the merge base it names ten lines and eight booked test files.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_no_work_record_file_in_tests_omn24239.py -q -n 0 --no-cov
+        cwd: .

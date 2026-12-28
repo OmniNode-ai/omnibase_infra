@@ -30,12 +30,13 @@ from tests.ci._compose_render_omn21099 import (
     load_compose,
     render_stack,
 )
+from tests.helpers.retired_work_record import PATH_VARIABLE
 
 pytestmark = [pytest.mark.unit]
 
 RETIRED_FILE_PATHS: tuple[str, ...] = (
     "ONEX_SESSION_TRANSCRIPT_ROOT",
-    "ONEX_LEDGER_PATH",
+    PATH_VARIABLE,
 )
 RETIRED_MOUNT_TARGETS: tuple[str, ...] = (
     "/etc/onex/session-transcripts",

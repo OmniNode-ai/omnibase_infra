@@ -120,6 +120,7 @@ class ModelRuntimeSchedulerConfig(BaseModel):
 
     Attributes:
         tick_interval_ms: Interval between ticks in milliseconds (10-60000)
+        stale_tick_intervals: Intervals without a tick before health degrades
         scheduler_id: Unique identifier for this scheduler instance
         tick_topic: Kafka topic for publishing tick events
         persist_sequence_number: Whether to persist sequence numbers for restart safety
@@ -139,13 +140,6 @@ class ModelRuntimeSchedulerConfig(BaseModel):
         ```python
         # Using defaults with environment overrides
         config = ModelRuntimeSchedulerConfig.default()
-
-        # Manual construction with custom values
-        config = ModelRuntimeSchedulerConfig(
-            tick_interval_ms=5000,  # 5 seconds
-            scheduler_id="prod-scheduler-1",
-            tick_topic="prod.runtime.tick.v1",
-        )
         ```
     """
 
@@ -162,6 +156,7 @@ class ModelRuntimeSchedulerConfig(BaseModel):
         ge=10,
         le=60000,
     )
+    stale_tick_intervals: int = Field(default=60, ge=1)
     scheduler_id: str = Field(
         default="runtime-scheduler-default",
         description="Unique identifier for this scheduler instance",
@@ -478,6 +473,7 @@ class ModelRuntimeSchedulerConfig(BaseModel):
 
         Environment variables are mapped as follows:
             - ONEX_RUNTIME_SCHEDULER_TICK_INTERVAL_MS -> tick_interval_ms
+            - ONEX_RUNTIME_SCHEDULER_STALE_TICK_INTERVALS -> stale_tick_intervals
             - ONEX_RUNTIME_SCHEDULER_ID -> scheduler_id
             - ONEX_RUNTIME_SCHEDULER_TICK_TOPIC -> tick_topic
             - ONEX_RUNTIME_SCHEDULER_PERSIST_SEQUENCE -> persist_sequence_number
@@ -495,6 +491,7 @@ class ModelRuntimeSchedulerConfig(BaseModel):
 
         env_mappings: dict[str, str] = {
             "ONEX_RUNTIME_SCHEDULER_TICK_INTERVAL_MS": "tick_interval_ms",
+            "ONEX_RUNTIME_SCHEDULER_STALE_TICK_INTERVALS": "stale_tick_intervals",
             "ONEX_RUNTIME_SCHEDULER_ID": "scheduler_id",
             "ONEX_RUNTIME_SCHEDULER_TICK_TOPIC": "tick_topic",
             "ONEX_RUNTIME_SCHEDULER_PERSIST_SEQUENCE": "persist_sequence_number",
@@ -515,6 +512,7 @@ class ModelRuntimeSchedulerConfig(BaseModel):
         # Integer fields for type conversion
         int_fields = {
             "tick_interval_ms",
+            "stale_tick_intervals",
             "max_tick_jitter_ms",
             "circuit_breaker_threshold",
             "valkey_port",
