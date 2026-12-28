@@ -8,6 +8,12 @@ interface_change: false
 interfaces_touched: []
 context:
   ac_binding_provenance:
+    dod-omn17057-boot-gate-onex-api:
+      - label: "AC3"
+        criterion_hash: "e1cf3b4a1f82795b907def77bad5965c95aeb14ac33f4e1b1853e93bb4a29be5"
+        proposed_by: "lane=q-smoke404-1620"
+        accepted_by: "lane=q-rd7062d-2350"
+        accepted_at: "2026-12-28T00:19:18Z"
     dod-omn17057-refuse-wrong-commit:
       - label: "AC2"
         criterion_hash: "27b36280b816325a7b673609524740c1949ded8a68ba7d9e22bcaba88250f4b2"
