@@ -121,26 +121,8 @@ def _route() -> ModelRuntimeLocalIngressRoute:
     )
 
 
-@pytest.mark.asyncio
-async def test_actual_port_invokes_final_sink_after_raw_terminal_arrival(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    correlation_id = UUID("22222222-2222-2222-2222-222222222222")
-    evidence_dir, plan = _evidence_inputs(tmp_path, correlation_id)
-    route = _route()
-    raw_envelope = json.dumps(
-        {
-            "event_type": route.terminal_events[0],
-            "correlation_id": str(correlation_id),
-            "tenant_id": "tenant-k1-k6",
-            "payload": {"payload": {"content": "actual terminal"}},
-        },
-        separators=(",", ":"),
-    ).encode()
-
-    class FakeRuntimeBus:
-        environment = "test"
-        bootstrap_servers = "localhost:9092"
+def _terminal_broker(route: ModelRuntimeLocalIngressRoute, raw_envelope: bytes) -> type:
+    """A broker stand-in that answers one dispatch with a completed terminal."""
 
     class FakeBroker:
         def __init__(self, *_args: object, **_kwargs: object) -> None:
@@ -168,9 +150,33 @@ async def test_actual_port_invokes_final_sink_after_raw_terminal_arrival(
                 completed_at=datetime.now(UTC),
             )
 
+    return FakeBroker
+
+
+@pytest.mark.asyncio
+async def test_actual_port_invokes_final_sink_after_raw_terminal_arrival(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    correlation_id = UUID("22222222-2222-2222-2222-222222222222")
+    evidence_dir, plan = _evidence_inputs(tmp_path, correlation_id)
+    route = _route()
+    raw_envelope = json.dumps(
+        {
+            "event_type": route.terminal_events[0],
+            "correlation_id": str(correlation_id),
+            "tenant_id": "tenant-k1-k6",
+            "payload": {"payload": {"content": "actual terminal"}},
+        },
+        separators=(",", ":"),
+    ).encode()
+
+    class FakeRuntimeBus:
+        environment = "test"
+        bootstrap_servers = "localhost:9092"
+
     monkeypatch.setattr(
         "omnibase_infra.handlers.handler_delegation_dispatch_port.RuntimePatternBBroker",
-        FakeBroker,
+        _terminal_broker(route, raw_envelope),
     )
     monkeypatch.setattr(
         "omnibase_infra.handlers.handler_delegation_dispatch_port.resolve_bounded_delegation_route",
@@ -330,6 +336,59 @@ async def test_final_composition_entrypoint_binds_port_and_same_dispatch_artifac
     )
     assert proof["correlation_id"] == str(correlation_id)
     assert proof["tenant_id"] == "tenant-k1-k6"
+
+
+@pytest.mark.asyncio
+async def test_final_composition_default_port_factory_builds_a_dispatching_port(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``main`` passes no ``port_factory``, so the default one must build the port."""
+    from run_k1_k6_delegation_evidence import run
+
+    correlation_id = UUID("abababab-abab-abab-abab-abababababab")
+    evidence_dir = tmp_path / "final-evidence"
+    plan = _final_run_plan(tmp_path, correlation_id, evidence_dir)
+    route = _route()
+    raw_envelope = json.dumps(
+        {"correlation_id": str(correlation_id), "tenant_id": "tenant-k1-k6"},
+        separators=(",", ":"),
+    ).encode()
+
+    class FakeBus:
+        environment = "prepr"
+        bootstrap_servers = "kafka.prepr.example:9092"
+
+        async def start(self) -> None:
+            pass
+
+        async def publish(self, *_args: object) -> None:
+            pass
+
+        async def close(self) -> None:
+            pass
+
+    port_module = "omnibase_infra.handlers.handler_delegation_dispatch_port"
+    monkeypatch.setattr(
+        f"{port_module}.local_ingress_contract_fingerprint", lambda _names: ()
+    )
+    monkeypatch.setattr(
+        f"{port_module}.discover_runtime_local_ingress_routes",
+        lambda _names: {"delegation.orchestrate": route},
+    )
+    monkeypatch.setattr(
+        f"{port_module}.RuntimePatternBBroker",
+        _terminal_broker(route, raw_envelope),
+    )
+    monkeypatch.setattr(
+        f"{port_module}.resolve_bounded_delegation_route", lambda **_kwargs: None
+    )
+
+    response = await run(plan, event_bus_factory=lambda **kwargs: FakeBus())
+
+    assert response["status"] == "completed"
+    assert (
+        evidence_dir / "actual-dispatch-terminal" / "terminal-envelope.json"
+    ).read_bytes() == raw_envelope
 
 
 @pytest.mark.parametrize(
