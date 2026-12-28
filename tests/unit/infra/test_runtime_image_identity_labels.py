@@ -28,6 +28,7 @@ These tests pin the fix so it cannot regress:
 from __future__ import annotations
 
 import re
+import subprocess
 import tomllib
 from pathlib import Path
 
@@ -155,3 +156,32 @@ def test_dockerfile_workspace_identity_guard_present() -> None:
         "Dockerfile.runtime must guard workspace builds against blank VCS_REF and "
         "placeholder RUNTIME_VERSION=0.1.0 (OMN-12965)."
     )
+
+
+def _identity_guard_script() -> str:
+    """Return the shipped identity guard ``RUN`` script, as docker hands it to sh."""
+    text = _DOCKERFILE.read_text(encoding="utf-8")
+    after = text[text.index("# OMN-12965: workspace-mode builds") :]
+    start = after.index("\nRUN ") + len("\nRUN ")
+    end = after.index("\n\n", start)
+    return after[start:end].replace("\\\n", "")
+
+
+def test_identity_guard_names_its_reason_when_no_revision_is_passed() -> None:
+    """A workspace build with no VCS_REF is refused by the guard's own message.
+
+    ``ARG VCS_REF`` has no default, so a build that passes none leaves it out of
+    the RUN environment. The Docker build tests run only after a merge; this
+    runs the same script with no daemon.
+    """
+    result = subprocess.run(
+        ["/bin/sh", "-c", _identity_guard_script()],
+        env={"BUILD_SOURCE": "workspace", "RUNTIME_VERSION": "0.1.0"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 64, result.stderr
+    assert "non-empty VCS_REF" in result.stderr
+    assert "OMN-12965" in result.stderr

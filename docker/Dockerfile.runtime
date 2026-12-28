@@ -865,10 +865,11 @@ ARG VCS_REF
 # SHA + image digest are required citations in accepted evidence. Fail the build
 # here rather than ship a blank-identity image. Release-mode builds may rely on
 # the placeholder default (operator-driven release tooling pins them explicitly),
-# so the guard is scoped to workspace mode.
+# so the guard is scoped to workspace mode. VCS_REF has no default, so it is read
+# with ${VCS_REF:-}: under set -u a plain read exits before the message below.
 RUN set -eu; \
     if [ "${BUILD_SOURCE}" = "workspace" ]; then \
-      if [ -z "${VCS_REF}" ] || [ "${VCS_REF}" = "unknown" ]; then \
+      if [ -z "${VCS_REF:-}" ] || [ "${VCS_REF}" = "unknown" ]; then \
         echo "workspace build requires a non-empty VCS_REF for org.opencontainers.image.revision (OMN-12965)" >&2; \
         exit 64; \
       fi; \
