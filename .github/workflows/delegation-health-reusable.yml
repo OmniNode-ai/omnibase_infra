@@ -4,8 +4,8 @@
 # delegation-health-reusable.yml -- OMN-19451 (epic OMN-19432, wave 2)
 #
 # The ONE authored surface of the delegation-health check on runtime PRs. A
-# runtime-affecting PR is reported red while the delegation regression nightly
-# (omnimarket) or an M4 verdict workflow (omninode_infra) is red. Auto-merge, the
+# runtime-affecting PR is reported red while the lab regression run
+# or an M4 verdict workflow is red. Auto-merge, the
 # landing lane and humans already obey a check, so no skill needs to change.
 #
 # On omnibase_infra this is a signal (OMN-25514): the caller runs on a schedule
@@ -13,9 +13,11 @@
 # required list names the check. omnimarket's caller still runs on pull requests.
 # config/delegation_health_check.yaml names the sources and why each belongs.
 #
-# OMN-28632: the regression source is now the daily golden-task run in the CI
-# overlay repository, named by the org Actions variable OMNI_CI_OVERLAY_REPO.
-# The read step fills that name into a copy of the source list.
+# OMN-28632: the regression source is the daily lab regression run. Its
+# repository arrives as the secret LAB_REGRESSION_REPO, which the caller fills
+# from an Actions variable so the job log shows it masked. Its workflow file is
+# the Actions variable OMNI_LAB_REGRESSION_WORKFLOW. The read step fills both
+# into a copy of the source list and fails when either is unset or malformed.
 #
 # THE READER IS THE EXISTING ONE. Each source is read through
 # `lab_pass_receipt.py`'s workflow-verdict reader (OMN-18866), the same state-keyed,
@@ -42,6 +44,9 @@ on:
       ONEXBOT_OCC_APP_ID:
         required: true
       ONEXBOT_OCC_PRIVATE_KEY:
+        required: true
+      LAB_REGRESSION_REPO:
+        description: "Bare name of the repository that runs the lab regression run."
         required: true
 
 permissions:
@@ -81,7 +86,7 @@ jobs:
           owner: OmniNode-ai
           repositories: |
             omninode_infra
-            ${{ vars.OMNI_CI_OVERLAY_REPO }}
+            ${{ secrets.LAB_REGRESSION_REPO }}
           permission-actions: read
 
       # The tree under test, blobless: `git diff --name-only` needs commits and
@@ -165,14 +170,20 @@ jobs:
           PR_CHANGED_FILES: ${{ steps.event.outputs.files }}
           PR_LABELS: ${{ steps.event.outputs.labels }}
           REPO_KEY: ${{ inputs.repo_key }}
-          CI_OVERLAY_REPO: ${{ vars.OMNI_CI_OVERLAY_REPO }}
+          LAB_REGRESSION_REPO: ${{ secrets.LAB_REGRESSION_REPO }}
+          LAB_REGRESSION_WORKFLOW: ${{ vars.OMNI_LAB_REGRESSION_WORKFLOW }}
         run: |
           set -euo pipefail
-          if [[ ! "${CI_OVERLAY_REPO}" =~ ^[A-Za-z0-9._-]+$ ]]; then
-            echo "::error::OMNI_CI_OVERLAY_REPO must be a bare repository name"
+          if [[ ! "${LAB_REGRESSION_REPO}" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "::error::the lab regression run repository is unset or is not a bare name"
             exit 1
           fi
-          sed "s/{ci_overlay_repo}/${CI_OVERLAY_REPO}/g" \
+          if [[ ! "${LAB_REGRESSION_WORKFLOW}" =~ ^[A-Za-z0-9._-]+\.ya?ml$ ]]; then
+            echo "::error::OMNI_LAB_REGRESSION_WORKFLOW is unset or is not a workflow file name"
+            exit 1
+          fi
+          sed -e "s/{lab_regression_repo}/${LAB_REGRESSION_REPO}/g" \
+            -e "s/{lab_regression_workflow}/${LAB_REGRESSION_WORKFLOW}/g" \
             config/delegation_health_check.yaml > "$RUNNER_TEMP/delegation-health-sources.yaml"
           uv run --no-project --with pydantic --with pyyaml \
             python3 scripts/ci/delegation_health_check.py \

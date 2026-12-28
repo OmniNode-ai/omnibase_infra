@@ -20,7 +20,7 @@ pytestmark = pytest.mark.integration
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 REUSABLE = REPO_ROOT / ".github/workflows" / "delegation-health-reusable.yml"
-LIVE = "delegation-regression-lab.yml"
+LIVE = "lab-run-under-test.yml"
 OVERLAY = "overlay-under-test"
 FIXTURES = REPO_ROOT / "tests" / "fixtures" / "omn28632" / "lab-regression-runs.json"
 
@@ -103,7 +103,7 @@ def test_read_step_end_to_end(tmp_path: Path, conclusion: str) -> None:
         "    f.write(path + '\\n')\n"
         "if '{' in path:\n"
         "    sys.exit(1)\n"
-        f"if 'delegation-regression-lab.yml' in path:\n"
+        f"if {LIVE!r} in path:\n"
         f"    print({rows_json!r})\n"
         "    sys.exit(0)\n"
         "import json as _j\n"
@@ -123,7 +123,8 @@ def test_read_step_end_to_end(tmp_path: Path, conclusion: str) -> None:
     summary.touch()
     env = {
         "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
-        "CI_OVERLAY_REPO": OVERLAY,
+        "LAB_REGRESSION_REPO": OVERLAY,
+        "LAB_REGRESSION_WORKFLOW": LIVE,
         "REPO_KEY": "omnimarket",
         "PR_CHANGED_FILES": "src/x.py",
         "PR_LABELS": "runtime_change",
@@ -152,7 +153,7 @@ def test_read_step_end_to_end(tmp_path: Path, conclusion: str) -> None:
         assert done.returncode != 0, done.stdout + done.stderr
         assert record["red_runs"] == [
             {
-                "source": "delegation-regression-lab",
+                "source": "lab-regression-run",
                 "run_id": str(_shifted_rows(conclusion)[0]["id"]),
             }
         ]

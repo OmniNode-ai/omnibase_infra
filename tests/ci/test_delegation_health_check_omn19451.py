@@ -30,6 +30,10 @@ CONFIG = Path("config/delegation_health_check.yaml")
 CONTEXT = "delegation-health-check / Delegation Health Check"
 
 
+# The unrendered placeholder the shipped source list holds (OMN-28632).
+LAB_WORKFLOW = "{lab_regression_workflow}"
+
+
 def _run(run_id: int, *, conclusion: str, repo: str) -> dict[str, Any]:
     stamp = (NOW - timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
     return {
@@ -49,7 +53,7 @@ def _run(run_id: int, *, conclusion: str, repo: str) -> dict[str, Any]:
 
 def _on_read_branch(row: dict[str, Any], path: str) -> dict[str, Any]:
     """The lab run is read on ``main``, every other source on ``dev``."""
-    if "/workflows/delegation-regression-lab.yml/" in path:
+    if f"/workflows/{LAB_WORKFLOW}/" in path:
         return {**row, "head_branch": "main"}
     return row
 
@@ -95,11 +99,11 @@ class TestAC1RedVerdictFailsRuntimePRs:
     def test_a_red_nightly_fails_a_runtime_pr_and_names_the_run(
         self, monkeypatch: Any
     ) -> None:
-        _replay(monkeypatch, {"delegation-regression-lab.yml": 35832924275})
+        _replay(monkeypatch, {LAB_WORKFLOW: 35832924275})
         code, output, _ = _check()
         assert code == 1
         assert "35832924275" in output
-        assert "delegation-regression-lab" in output
+        assert "lab-regression-run" in output
 
     def test_a_red_m4_verdict_fails_and_names_the_run(self, monkeypatch: Any) -> None:
         _replay(monkeypatch, {"m4-c17-customer-surface-verdict.yml": 777001})
@@ -111,7 +115,7 @@ class TestAC1RedVerdictFailsRuntimePRs:
         _replay(
             monkeypatch,
             {
-                "delegation-regression-lab.yml": 111,
+                LAB_WORKFLOW: 111,
                 "m4-c17-customer-surface-verdict.yml": 222,
             },
         )
@@ -126,7 +130,7 @@ class TestAC1RedVerdictFailsRuntimePRs:
         assert code == 0
 
     def test_a_non_runtime_pr_is_not_read_at_all(self, monkeypatch: Any) -> None:
-        _replay(monkeypatch, {"delegation-regression-lab.yml": 5})
+        _replay(monkeypatch, {LAB_WORKFLOW: 5})
         code, output, _ = _check(runtime=False)
         assert code == 0
         assert "not runtime-affecting" in output
@@ -144,7 +148,7 @@ class TestAC1RedVerdictFailsRuntimePRs:
         self,
     ) -> None:
         assert {s.workflow for s in _sources()} == {
-            "delegation-regression-lab.yml",
+            LAB_WORKFLOW,
             "m4-c17-customer-surface-verdict.yml",
         }
 
@@ -161,17 +165,17 @@ class TestAC1RedVerdictFailsRuntimePRs:
 
 class TestAC2FixForwardLabel:
     def test_a_typed_label_admits_the_pr_and_records_it(self, monkeypatch: Any) -> None:
-        _replay(monkeypatch, {"delegation-regression-lab.yml": 35832924275})
+        _replay(monkeypatch, {LAB_WORKFLOW: 35832924275})
         code, output, record = _check(labels=("delegation-fix-forward:OMN-19432",))
         assert code == 0
         assert record["admitted_by"] == ["OMN-19432"]
         assert record["red_runs"] == [
-            {"source": "delegation-regression-lab", "run_id": "35832924275"}
+            {"source": "lab-regression-run", "run_id": "35832924275"}
         ]
         assert "OMN-19432" in output
 
     def test_a_label_with_no_ticket_is_refused(self, monkeypatch: Any) -> None:
-        _replay(monkeypatch, {"delegation-regression-lab.yml": 35832924275})
+        _replay(monkeypatch, {LAB_WORKFLOW: 35832924275})
         code, output, record = _check(labels=("delegation-fix-forward",))
         assert code == 1
         assert "ticket" in output
@@ -187,7 +191,7 @@ class TestAC2FixForwardLabel:
         ],
     )
     def test_a_malformed_ticket_is_refused(self, monkeypatch: Any, label: str) -> None:
-        _replay(monkeypatch, {"delegation-regression-lab.yml": 5})
+        _replay(monkeypatch, {LAB_WORKFLOW: 5})
         code, _, _ = _check(labels=(label,))
         assert code == 1
 
@@ -221,7 +225,7 @@ class TestAC2FixForwardLabel:
         assert record["red_runs"] == []
         assert record["admitted_by"] == []
 
-    @pytest.mark.parametrize("red", [{}, {"delegation-regression-lab.yml": 5}])
+    @pytest.mark.parametrize("red", [{}, {LAB_WORKFLOW: 5}])
     def test_a_valid_ticket_does_not_hide_an_invalid_label(
         self, monkeypatch: Any, red: dict[str, int]
     ) -> None:

@@ -48,7 +48,7 @@ def _drive(monkeypatch: Any, fixture: Path) -> tuple[int, str]:
     nightly = next(
         s
         for s in dh.load_config(Path("config/delegation_health_check.yaml")).sources
-        if s.name == "delegation-regression-lab"
+        if s.name == "lab-regression-run"
     ).model_copy(update={"branch": "dev"})
     monkeypatch.setattr(
         "scripts.ci.lab_pass_receipt._gh_api",

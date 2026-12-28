@@ -1,7 +1,7 @@
 schema_version: "1.0.0"
 ticket_id: "OMN-28632"
 title: "The delegation health check reads a delegation run that still happens"
-summary: "The check's regression source named a scheduled run that stopped. The golden-task corpus now runs daily from the CI overlay repository, and the check reads that run with the same age bound."
+summary: "The check's regression source named a scheduled run that stopped. The check now reads the daily lab regression run with the same age bound."
 delivers: ["AC1"]
 is_seam_ticket: false
 interface_change: false

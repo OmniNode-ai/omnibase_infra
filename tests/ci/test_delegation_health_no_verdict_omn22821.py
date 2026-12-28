@@ -71,7 +71,7 @@ def _replay(monkeypatch: Any, m4_runs: list[dict[str, Any]]) -> None:
         if f"/workflows/{M4}/" in path:
             return json.dumps({"workflow_runs": m4_runs}).encode()
         row = _run(1, conclusion="success", hours_ago=2.0)
-        if "/workflows/delegation-regression-lab.yml/" in path:
+        if "/workflows/{lab_regression_workflow}/" in path:
             row = {**row, "head_branch": "main"}
         return json.dumps({"workflow_runs": [row]}).encode()
 

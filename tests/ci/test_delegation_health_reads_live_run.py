@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: MIT
 """OMN-28632 -- the delegation-health check reads the delegation run that runs.
 
-The golden-task corpus runs daily from ``delegation-regression-lab.yml`` in the
-CI overlay repository. The reusable's own read step fills that repository's name
-into the source list; the check turns red when the newest reading is bad or
-older than its declared age.
+The reusable's own read step fills the lab regression run's repository and
+workflow into the source list; the check turns red when the newest reading is
+bad or older than its declared age. The repository name arrives as a secret, so
+the public job log masks it.
 """
 
 from __future__ import annotations
@@ -29,10 +29,12 @@ pytestmark = pytest.mark.unit
 
 NOW = datetime(2026, 12, 27, 17, 0, 0, tzinfo=UTC)
 REUSABLE = Path(".github/workflows/delegation-health-reusable.yml")
-LIVE = "delegation-regression-lab.yml"
+LIVE = "lab-run-under-test.yml"
 RETIRED = "delegation-regression-nightly.yml"
+CALLER = Path(".github/workflows/delegation-health-check.yml")
+CONFIG = Path("config/delegation_health_check.yaml")
 OVERLAY = "overlay-under-test"
-VARIABLE = "${{ vars.OMNI_CI_OVERLAY_REPO }}"
+SECRET = "${{ secrets.LAB_REGRESSION_REPO }}"
 
 
 def _steps() -> list[dict[str, Any]]:
@@ -47,7 +49,11 @@ def _reader() -> dict[str, Any]:
 
 
 def _run_read_step(
-    tmp_path: Path, overlay: str, *, stub_body: str = "exit 0\n"
+    tmp_path: Path,
+    overlay: str,
+    *,
+    workflow: str = LIVE,
+    stub_body: str = "exit 0\n",
 ) -> tuple[int, Path]:
     """Run the step's own script with a stub ``uv``; by default it does nothing."""
     stub = tmp_path / "bin" / "uv"
@@ -58,7 +64,8 @@ def _run_read_step(
         ["bash", "-c", _reader()["run"]],
         env={
             "PATH": f"{stub.parent}{os.pathsep}{os.environ['PATH']}",
-            "CI_OVERLAY_REPO": overlay,
+            "LAB_REGRESSION_REPO": overlay,
+            "LAB_REGRESSION_WORKFLOW": workflow,
             "REPO_KEY": "omnimarket",
             "PR_CHANGED_FILES": "",
             "PR_LABELS": "runtime_change",
@@ -144,7 +151,7 @@ def test_a_bad_or_old_live_run_is_red(
         monkeypatch, _rendered(tmp_path), [_row(200, *live, "main")]
     )
     assert code == 1, output
-    assert "delegation-regression-lab: red, run 200" in output
+    assert "lab-regression-run: red, run 200" in output
 
 
 @pytest.mark.live_contact("tests/fixtures/omn28632/lab-regression-runs.json")
@@ -179,7 +186,7 @@ def test_the_recorded_lab_listing_reads_green_on_its_newest_run(
         timeout=60,
     )
     assert done.returncode == 0, done.stdout + done.stderr
-    assert "delegation-regression-lab: green, run 52075670843" in done.stdout
+    assert "lab-regression-run: green, run 52075670843" in done.stdout
 
 
 @pytest.mark.parametrize("overlay", ["", "owner/name", "a b"])
@@ -191,11 +198,34 @@ def test_an_unnamed_overlay_repository_fails_the_step(
     assert not config.exists()
 
 
-def test_the_reusable_hands_the_overlay_repository_to_token_and_reader() -> None:
+@pytest.mark.parametrize("workflow", ["", "dir/run.yml", "run", "a b.yml"])
+def test_an_unnamed_workflow_fails_the_step(tmp_path: Path, workflow: str) -> None:
+    code, config = _run_read_step(tmp_path, OVERLAY, workflow=workflow)
+    assert code != 0
+    assert not config.exists()
+
+
+def test_the_repository_name_reaches_token_and_reader_only_as_a_secret() -> None:
+    """A secret is masked in the job log; a variable expanded in a step is not."""
     (token,) = [s for s in _steps() if s.get("id") == "token"]
-    assert VARIABLE in token["with"]["repositories"].split("\n")
+    assert SECRET in token["with"]["repositories"].split("\n")
     assert token["with"]["permission-actions"] == "read"
-    assert _reader()["env"]["CI_OVERLAY_REPO"] == VARIABLE
+    assert _reader()["env"]["LAB_REGRESSION_REPO"] == SECRET
+    assert _reader()["env"]["LAB_REGRESSION_WORKFLOW"] == (
+        "${{ vars.OMNI_LAB_REGRESSION_WORKFLOW }}"
+    )
+    assert "OMNI_CI_OVERLAY_REPO" not in REUSABLE.read_text(encoding="utf-8")
+    caller = yaml.safe_load(CALLER.read_text(encoding="utf-8"))
+    secrets = caller["jobs"]["delegation-health-check"]["secrets"]
+    assert secrets["LAB_REGRESSION_REPO"] == "${{ vars.OMNI_CI_OVERLAY_REPO }}"
+
+
+def test_the_shipped_source_list_names_neither_repository_nor_workflow() -> None:
+    (source,) = [
+        s for s in dh.load_config(CONFIG).sources if s.name == "lab-regression-run"
+    ]
+    assert source.repo == "OmniNode-ai/{lab_regression_repo}"
+    assert source.workflow == "{lab_regression_workflow}"
 
 
 def test_the_read_step_passes_rendered_config_to_the_script(tmp_path: Path) -> None:

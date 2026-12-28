@@ -27,13 +27,13 @@
 # fails the check, and a source whose every admitted run is cancelled or skipped
 # is refused as an absent measurement, never read as a pass.
 sources:
-  # OMN-28632: the golden-task corpus runs daily from the CI overlay repository.
-  # The reusable workflow fills `{ci_overlay_repo}` from the org Actions variable
-  # OMNI_CI_OVERLAY_REPO and fails when it is unset or malformed. It is the same
-  # run staging delivery reads for D11, with the same bounds.
-  - name: delegation-regression-lab
-    repo: OmniNode-ai/{ci_overlay_repo}
-    workflow: delegation-regression-lab.yml
+  # OMN-28632: the daily lab regression run. The reusable workflow fills
+  # `{lab_regression_repo}` and `{lab_regression_workflow}` from Actions
+  # variables and fails when either is unset or malformed. It is the same run
+  # staging delivery reads for D11, with the same bounds.
+  - name: lab-regression-run
+    repo: OmniNode-ai/{lab_regression_repo}
+    workflow: "{lab_regression_workflow}"
     branch: main
     max_age_hours: 26
     events: [schedule, workflow_dispatch]

@@ -41,3 +41,5 @@ jobs:
     secrets:
       ONEXBOT_OCC_APP_ID: ${{ secrets.ONEXBOT_OCC_APP_ID }}
       ONEXBOT_OCC_PRIVATE_KEY: ${{ secrets.ONEXBOT_OCC_PRIVATE_KEY }}
+      # OMN-28632: handed over as a secret so the job log masks the name.
+      LAB_REGRESSION_REPO: ${{ vars.OMNI_CI_OVERLAY_REPO }}
