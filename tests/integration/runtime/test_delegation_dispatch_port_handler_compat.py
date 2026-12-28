@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import inspect
 import json
+import sys
+import types
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -29,14 +31,17 @@ from omnibase_core.models.dispatch.model_dispatch_bus_terminal_result import (
 from omnibase_core.models.events.model_event_envelope import ModelEventEnvelope
 from omnibase_infra.event_bus.event_bus_inmemory import EventBusInmemory
 from omnibase_infra.event_bus.models.model_event_message import ModelEventMessage
+from omnibase_infra.handlers.handler_delegation_dispatch_port import (
+    RuntimeDelegationDispatchPort,
+)
+from omnibase_infra.handlers.handler_delegation_dispatch_terminal import (
+    HandlerDelegationDispatchTerminal,
+)
 from omnibase_infra.runtime.contract_terminal_events import apply_failure_terminal_guard
 from omnibase_infra.runtime.protocols.protocol_delegation_dispatch_port import (
     ProtocolDelegationDispatchPort,
 )
 from omnibase_infra.runtime.runtime_local_ingress import ModelRuntimeLocalIngressRoute
-from omnibase_infra.runtime.service_delegation_dispatch_port import (
-    RuntimeDelegationDispatchPort,
-)
 
 pytestmark = pytest.mark.integration
 
@@ -114,12 +119,13 @@ async def _dispatch_with_captured_command(
             )
 
     monkeypatch.setattr(
-        "omnibase_infra.runtime.service_delegation_dispatch_port.RuntimePatternBBroker",
+        "omnibase_infra.handlers.handler_delegation_dispatch_port.RuntimePatternBBroker",
         FakePatternBBroker,
     )
     port = RuntimeDelegationDispatchPort(
         event_bus=object(),  # type: ignore[arg-type]
         routes={"delegation.orchestrate": route},
+        terminal=HandlerDelegationDispatchTerminal(),
     )
     result = await port.dispatch(
         prompt="workflow probe",
@@ -227,12 +233,13 @@ async def test_metered_terminal_cost_crosses_the_runtime_consumer_boundary(
             )
 
     monkeypatch.setattr(
-        "omnibase_infra.runtime.service_delegation_dispatch_port.RuntimePatternBBroker",
+        "omnibase_infra.handlers.handler_delegation_dispatch_port.RuntimePatternBBroker",
         FakePatternBBroker,
     )
     port = RuntimeDelegationDispatchPort(
         event_bus=object(),  # type: ignore[arg-type]
         routes={"delegation.orchestrate": route},
+        terminal=HandlerDelegationDispatchTerminal(),
     )
 
     result = await port.dispatch(
@@ -284,12 +291,13 @@ async def test_provenance_reaches_the_published_dispatch_payload(
             )
 
     monkeypatch.setattr(
-        "omnibase_infra.runtime.service_delegation_dispatch_port.RuntimePatternBBroker",
+        "omnibase_infra.handlers.handler_delegation_dispatch_port.RuntimePatternBBroker",
         FakePatternBBroker,
     )
     port = RuntimeDelegationDispatchPort(
         event_bus=object(),  # type: ignore[arg-type]
         routes={"delegation.orchestrate": route},
+        terminal=HandlerDelegationDispatchTerminal(),
     )
 
     provenance = ModelDelegationProvenance(
@@ -355,12 +363,13 @@ async def test_absent_provenance_leaves_no_key_on_the_dispatch_payload(
             )
 
     monkeypatch.setattr(
-        "omnibase_infra.runtime.service_delegation_dispatch_port.RuntimePatternBBroker",
+        "omnibase_infra.handlers.handler_delegation_dispatch_port.RuntimePatternBBroker",
         FakePatternBBroker,
     )
     port = RuntimeDelegationDispatchPort(
         event_bus=object(),  # type: ignore[arg-type]
         routes={"delegation.orchestrate": route},
+        terminal=HandlerDelegationDispatchTerminal(),
     )
 
     await port.dispatch(
@@ -463,6 +472,7 @@ async def _dispatch_through_real_broker(
     port = RuntimeDelegationDispatchPort(
         event_bus=bus,
         routes={"delegation.orchestrate": route},
+        terminal=HandlerDelegationDispatchTerminal(),
     )
     try:
         result = await port.dispatch(
@@ -591,12 +601,30 @@ async def test_no_contract_request_stays_accepted_through_real_broker() -> None:
     assert consumer_request.response_contract is None
 
 
+_REFUSAL_MODULE = (
+    "omnimarket.nodes.node_delegate_skill_orchestrator.ports."
+    "port_runtime_delegation_dispatch"
+)
+
+
+class _StubRefusedError(ValueError):
+    refusal_code = "dispatch_option_unsupported"
+
+
+def _install_refusal_class(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stand in for the consumer's refusal class; it is not installed here."""
+    module = types.ModuleType(_REFUSAL_MODULE)
+    module.__dict__["DispatchOptionRefusedError"] = _StubRefusedError
+    monkeypatch.setitem(sys.modules, _REFUSAL_MODULE, module)
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("model", ["requested-model", ""], ids=["named", "empty"])
 async def test_model_override_is_refused_before_runtime_bus_publication(
-    model: str,
+    model: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """OMN-17292: an explicit model must not disappear into a default dispatch."""
+    _install_refusal_class(monkeypatch)
     route = _delegation_route()
     bus = EventBusInmemory(environment="test", group="model-override-refusal")
     await bus.start()
@@ -611,9 +639,10 @@ async def test_model_override_is_refused_before_runtime_bus_publication(
     port = RuntimeDelegationDispatchPort(
         event_bus=bus,
         routes={"delegation.orchestrate": route},
+        terminal=HandlerDelegationDispatchTerminal(),
     )
     try:
-        with pytest.raises(NotImplementedError, match="model is not supported"):
+        with pytest.raises(_StubRefusedError, match="model is not supported"):
             await port.dispatch(
                 prompt="Classify the changelog entry.",
                 task_type="summarization",
@@ -633,10 +662,11 @@ async def test_model_override_is_refused_before_runtime_bus_publication(
 
 
 @pytest.mark.asyncio
-async def test_probe_ladder_is_accepted_by_signature_and_refused_before_publication() -> (
-    None
-):
+async def test_probe_ladder_is_accepted_by_signature_and_refused_before_publication(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """OMN-23162: a probe ladder never runs as an ordinary delegation here."""
+    _install_refusal_class(monkeypatch)
     route = _delegation_route()
     bus = EventBusInmemory(environment="test", group="probe-ladder-refusal")
     await bus.start()
@@ -651,9 +681,10 @@ async def test_probe_ladder_is_accepted_by_signature_and_refused_before_publicat
     port = RuntimeDelegationDispatchPort(
         event_bus=bus,
         routes={"delegation.orchestrate": route},
+        terminal=HandlerDelegationDispatchTerminal(),
     )
     try:
-        with pytest.raises(NotImplementedError, match="probe_ladder is not supported"):
+        with pytest.raises(_StubRefusedError, match="probe_ladder is not supported"):
             await port.dispatch(
                 prompt="Classify the changelog entry.",
                 task_type="summarization",

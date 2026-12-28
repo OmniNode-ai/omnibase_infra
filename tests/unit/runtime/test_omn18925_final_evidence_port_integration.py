@@ -19,13 +19,13 @@ from omnibase_core.models.dispatch.model_dispatch_bus_command import (
 from omnibase_core.models.dispatch.model_dispatch_bus_terminal_result import (
     ModelDispatchBusTerminalResult,
 )
+from omnibase_infra.handlers.handler_delegation_dispatch_port import (
+    RuntimeDelegationDispatchPort,
+)
 from omnibase_infra.runtime.models.model_delegation_terminal_evidence import (
     ModelDelegationTerminalEvidence,
 )
 from omnibase_infra.runtime.runtime_local_ingress import ModelRuntimeLocalIngressRoute
-from omnibase_infra.runtime.service_delegation_dispatch_port import (
-    RuntimeDelegationDispatchPort,
-)
 from omnibase_infra.runtime.service_pattern_b_broker import TerminalPayload
 from tests.helpers.cli_registry_stand_in import (
     install_stand_in_registry,
@@ -47,6 +47,10 @@ if str(_SCRIPTS_DIR) not in sys.path:
 
 from finalize_delegation_projection_evidence import (
     build_final_k1_k6_terminal_evidence_sink,
+)
+
+from omnibase_infra.handlers.handler_delegation_dispatch_terminal import (
+    HandlerDelegationDispatchTerminal,
 )
 
 
@@ -165,11 +169,11 @@ async def test_actual_port_invokes_final_sink_after_raw_terminal_arrival(
             )
 
     monkeypatch.setattr(
-        "omnibase_infra.runtime.service_delegation_dispatch_port.RuntimePatternBBroker",
+        "omnibase_infra.handlers.handler_delegation_dispatch_port.RuntimePatternBBroker",
         FakeBroker,
     )
     monkeypatch.setattr(
-        "omnibase_infra.runtime.service_delegation_dispatch_port.resolve_bounded_delegation_route",
+        "omnibase_infra.handlers.handler_delegation_dispatch_port.resolve_bounded_delegation_route",
         lambda **_kwargs: None,
     )
     sink = build_final_k1_k6_terminal_evidence_sink(evidence_dir, plan)
@@ -177,6 +181,7 @@ async def test_actual_port_invokes_final_sink_after_raw_terminal_arrival(
         FakeRuntimeBus(),  # type: ignore[arg-type]
         routes={"delegation.orchestrate": route},
         terminal_evidence_sink=sink,
+        terminal=HandlerDelegationDispatchTerminal(),
     )
 
     result = await port.dispatch(

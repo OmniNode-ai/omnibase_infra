@@ -15,10 +15,13 @@ from omnibase_core.models.events.model_event_envelope import ModelEventEnvelope
 from omnibase_infra.event_bus.event_bus_inmemory import EventBusInmemory
 from omnibase_infra.event_bus.models.model_event_message import ModelEventMessage
 from omnibase_infra.event_bus.topic_constants import derive_event_type_alias_for_topic
-from omnibase_infra.runtime.runtime_local_ingress import ModelRuntimeLocalIngressRoute
-from omnibase_infra.runtime.service_delegation_dispatch_port import (
+from omnibase_infra.handlers.handler_delegation_dispatch_port import (
     RuntimeDelegationDispatchPort,
 )
+from omnibase_infra.handlers.handler_delegation_dispatch_terminal import (
+    HandlerDelegationDispatchTerminal,
+)
+from omnibase_infra.runtime.runtime_local_ingress import ModelRuntimeLocalIngressRoute
 
 pytestmark = pytest.mark.integration
 
@@ -61,7 +64,11 @@ async def test_missing_terminal_is_a_typed_timeout_without_redispatch() -> None:
     await bus.subscribe(
         route.command_topic, group_id="hold-terminal", on_message=hold_terminal
     )
-    port = RuntimeDelegationDispatchPort(bus, routes={"delegation.orchestrate": route})
+    port = RuntimeDelegationDispatchPort(
+        bus,
+        routes={"delegation.orchestrate": route},
+        terminal=HandlerDelegationDispatchTerminal(),
+    )
     try:
         result = await asyncio.wait_for(
             port.dispatch(
@@ -113,7 +120,11 @@ async def test_late_terminal_after_timeout_does_not_redispatch_or_complete_next_
     await bus.subscribe(
         route.command_topic, group_id="hold-terminal", on_message=hold_terminal
     )
-    port = RuntimeDelegationDispatchPort(bus, routes={"delegation.orchestrate": route})
+    port = RuntimeDelegationDispatchPort(
+        bus,
+        routes={"delegation.orchestrate": route},
+        terminal=HandlerDelegationDispatchTerminal(),
+    )
 
     async def dispatch(correlation_id: UUID) -> dict[str, object]:
         return await port.dispatch(

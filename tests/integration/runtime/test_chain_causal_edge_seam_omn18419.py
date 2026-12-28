@@ -23,7 +23,7 @@ Seam 1 — the pattern-B worker command
 ``RuntimePatternBBroker._publish_worker_command`` builds a fresh envelope for
 the route's command topic. It publishes TWO hops of this chain: the head, from
 the HTTP ingress, and ``onex.cmd.omnibase-infra.delegation-request.v1``, from
-``service_delegation_dispatch_port`` — which runs INSIDE the delegate-skill
+``handler_delegation_dispatch_port`` — which runs INSIDE the delegate-skill
 handler's dispatch. Both were published as heads. The second is not one, and
 that missing edge is why every hop downstream of it pointed at an envelope no
 correlation-scoped read could resolve.
@@ -142,7 +142,7 @@ def _command(correlation_id: UUID) -> ModelDispatchBusCommand:
 async def test_worker_command_records_the_envelope_whose_dispatch_produced_it() -> None:
     """Seam 1, the defect. A nested worker command is not a chain head.
 
-    This is the production shape of ``service_delegation_dispatch_port``: the
+    This is the production shape of ``handler_delegation_dispatch_port``: the
     delegate-skill handler is mid-dispatch on the ``delegate-skill`` command
     when it asks the broker for a delegation, so the engine has that envelope
     bound. Pre-fix the header and body parent assertions both fail while the

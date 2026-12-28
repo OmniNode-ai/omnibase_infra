@@ -25,7 +25,11 @@ from omnibase_core.models.dispatch.model_dispatch_bus_command import (
 from omnibase_core.models.dispatch.model_dispatch_bus_terminal_result import (
     ModelDispatchBusTerminalResult,
 )
+from omnibase_infra.handlers.handler_delegation_dispatch_port import (
+    RuntimeDelegationDispatchPort,
+)
 from omnibase_infra.handlers.handler_delegation_dispatch_terminal import (
+    HandlerDelegationDispatchTerminal,
     _run_step_topic,
 )
 from omnibase_infra.models.delegation.model_delegation_run_step_event import (
@@ -37,9 +41,6 @@ from omnibase_infra.protocols.protocol_pattern_b_broker_transport import (
 from omnibase_infra.runtime.runtime_local_ingress import (
     ModelRuntimeLocalIngressRoute,
     discover_runtime_local_ingress_routes,
-)
-from omnibase_infra.runtime.service_delegation_dispatch_port import (
-    RuntimeDelegationDispatchPort,
 )
 from tests.helpers.cli_registry_stand_in import (
     install_stand_in_registry,
@@ -154,11 +155,11 @@ async def _dispatch(
             )
 
     monkeypatch.setattr(
-        "omnibase_infra.runtime.service_delegation_dispatch_port.RuntimePatternBBroker",
+        "omnibase_infra.handlers.handler_delegation_dispatch_port.RuntimePatternBBroker",
         FakeBroker,
     )
     monkeypatch.setattr(
-        "omnibase_infra.runtime.service_delegation_dispatch_port.resolve_bounded_delegation_route",
+        "omnibase_infra.handlers.handler_delegation_dispatch_port.resolve_bounded_delegation_route",
         lambda **_kwargs: None,
     )
     bus = bus or _RecordingBus()
@@ -170,6 +171,7 @@ async def _dispatch(
                 _skill_contract(tmp_path, run_step_event)
             ),
         },
+        terminal=HandlerDelegationDispatchTerminal(),
     )
     correlation_id = uuid4()
     result = await port.dispatch(

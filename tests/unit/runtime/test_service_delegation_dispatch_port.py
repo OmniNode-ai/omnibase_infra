@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sys
+import types
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import uuid4
@@ -22,14 +24,15 @@ from omnibase_core.models.dispatch.model_dispatch_bus_terminal_result import (
 from omnibase_infra.errors import InfraUnavailableError
 from omnibase_infra.event_bus.event_bus_inmemory import EventBusInmemory
 from omnibase_infra.event_bus.models.model_event_message import ModelEventMessage
-from omnibase_infra.handlers.handler_delegation_dispatch_terminal import (
-    _normalize_result_payload,
-)
-from omnibase_infra.runtime.runtime_local_ingress import ModelRuntimeLocalIngressRoute
-from omnibase_infra.runtime.service_delegation_dispatch_port import (
+from omnibase_infra.handlers.handler_delegation_dispatch_port import (
     RuntimeDelegationDispatchPort,
     _select_delegation_route,
 )
+from omnibase_infra.handlers.handler_delegation_dispatch_terminal import (
+    HandlerDelegationDispatchTerminal,
+    _normalize_result_payload,
+)
+from omnibase_infra.runtime.runtime_local_ingress import ModelRuntimeLocalIngressRoute
 from omnibase_infra.runtime.service_pattern_b_broker import TerminalPayload
 from tests.helpers.cli_registry_stand_in import (
     install_stand_in_registry,
@@ -289,14 +292,14 @@ async def _dispatch_with_fake_broker(
             )
 
     monkeypatch.setattr(
-        "omnibase_infra.runtime.service_delegation_dispatch_port.RuntimePatternBBroker",
+        "omnibase_infra.handlers.handler_delegation_dispatch_port.RuntimePatternBBroker",
         FakeBroker,
     )
     # Route admission is exercised by the bounded-route suite. These generic
     # payload tests use an intentionally non-bounded lane so they can assert
     # dispatch serialization without depending on a neighboring Market checkout.
     monkeypatch.setattr(
-        "omnibase_infra.runtime.service_delegation_dispatch_port.resolve_bounded_delegation_route",
+        "omnibase_infra.handlers.handler_delegation_dispatch_port.resolve_bounded_delegation_route",
         lambda **_kwargs: None,
     )
     port = RuntimeDelegationDispatchPort(
@@ -304,6 +307,7 @@ async def _dispatch_with_fake_broker(
         routes={
             "omnimarket.node_delegation_orchestrator.delegation.orchestrate": route
         },
+        terminal=HandlerDelegationDispatchTerminal(),
     )
 
     dispatch_args = {
@@ -506,6 +510,23 @@ async def test_runtime_delegation_dispatch_port_publishes_zero_temperature(
     assert payloads[0]["temperature"] == 0.0
 
 
+_REFUSAL_MODULE = (
+    "omnimarket.nodes.node_delegate_skill_orchestrator.ports."
+    "port_runtime_delegation_dispatch"
+)
+
+
+class _StubRefusedError(ValueError):
+    refusal_code = "dispatch_option_unsupported"
+
+
+def _install_refusal_class(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stand in for the consumer's refusal class; it is not installed here."""
+    module = types.ModuleType(_REFUSAL_MODULE)
+    module.__dict__["DispatchOptionRefusedError"] = _StubRefusedError
+    monkeypatch.setitem(sys.modules, _REFUSAL_MODULE, module)
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("dispatch_kwargs", "unsupported_feature"),
@@ -520,7 +541,8 @@ async def test_runtime_delegation_dispatch_port_rejects_unsupported_bus_features
     unsupported_feature: str,
 ) -> None:
     """The two features the bus wire cannot carry still fail closed."""
-    with pytest.raises(NotImplementedError, match=unsupported_feature):
+    _install_refusal_class(monkeypatch)
+    with pytest.raises(_StubRefusedError, match=unsupported_feature):
         await _dispatch_with_fake_broker(monkeypatch, **dispatch_kwargs)
 
 
@@ -534,7 +556,8 @@ async def test_runtime_delegation_dispatch_port_refusal_names_only_unwired_featu
     unwired ``model`` is refused for ``model`` alone, and the refusal no longer
     promises the field is coming.
     """
-    with pytest.raises(NotImplementedError) as refusal:
+    _install_refusal_class(monkeypatch)
+    with pytest.raises(_StubRefusedError) as refusal:
         await _dispatch_with_fake_broker(
             monkeypatch,
             system_prompt="Answer tersely.",
@@ -782,7 +805,7 @@ def test_no_hardcoded_deployment_class_default_in_the_normalizer() -> None:
     import ast
     from pathlib import Path
 
-    import omnibase_infra.runtime.service_delegation_dispatch_port as module
+    import omnibase_infra.handlers.handler_delegation_dispatch_port as module
 
     tree = ast.parse(Path(module.__file__).read_text(encoding="utf-8"))
     fabricated = {"local", "cloud", "remote", "unknown"}
@@ -862,17 +885,18 @@ async def test_final_evidence_sink_receives_the_actual_raw_terminal_envelope(
         observed.append(evidence)
 
     monkeypatch.setattr(
-        "omnibase_infra.runtime.service_delegation_dispatch_port.RuntimePatternBBroker",
+        "omnibase_infra.handlers.handler_delegation_dispatch_port.RuntimePatternBBroker",
         FakeBroker,
     )
     monkeypatch.setattr(
-        "omnibase_infra.runtime.service_delegation_dispatch_port.resolve_bounded_delegation_route",
+        "omnibase_infra.handlers.handler_delegation_dispatch_port.resolve_bounded_delegation_route",
         lambda **_kwargs: None,
     )
     port = RuntimeDelegationDispatchPort(
         FakeRuntimeBus(),  # type: ignore[arg-type]
         routes={"delegation.orchestrate": route},
         terminal_evidence_sink=sink,
+        terminal=HandlerDelegationDispatchTerminal(),
     )
 
     result = await port.dispatch(
@@ -906,6 +930,7 @@ async def test_final_evidence_sink_requires_the_actual_dispatch_tenant() -> None
     port = RuntimeDelegationDispatchPort(
         object(),  # type: ignore[arg-type]
         terminal_evidence_sink=sink,
+        terminal=HandlerDelegationDispatchTerminal(),
     )
 
     with pytest.raises(ValueError, match="requires the actual dispatch tenant_id"):

@@ -36,7 +36,7 @@ _DELEGATE_PATH = (
     "cli/model_delegate_terminal.py",
     "models/delegation/model_dispatch_budget.py",
     "runtime/protocols/protocol_delegation_dispatch_port.py",
-    "runtime/service_delegation_dispatch_port.py",
+    "handlers/handler_delegation_dispatch_port.py",
     "runtime/dogfood_delegation_fault_routes.py",
 )
 

@@ -8939,12 +8939,16 @@ def _materialize_known_handler_dependencies(
         # subscription and emits the terminal event the broker awaits — there is
         # no in-process bridge.
         if event_bus is not None:
-            from omnibase_infra.runtime.service_delegation_dispatch_port import (
+            from omnibase_infra.handlers.handler_delegation_dispatch_port import (
                 RuntimeDelegationDispatchPort,
+            )
+            from omnibase_infra.handlers.handler_delegation_dispatch_terminal import (
+                HandlerDelegationDispatchTerminal,
             )
 
             available["dispatch_port"] = RuntimeDelegationDispatchPort(
-                cast("ProtocolPatternBBrokerTransport", event_bus)
+                cast("ProtocolPatternBBrokerTransport", event_bus),
+                terminal=HandlerDelegationDispatchTerminal(),
             )
     if not required_params <= set(available):
         return materialized_explicit_dependencies
@@ -8953,14 +8957,13 @@ def _materialize_known_handler_dependencies(
 
     merged = dict(materialized_explicit_dependencies or {})
     handler_dependencies = dict(merged.get(handler_name, {}))
-    for name in required_params:
+    wanted = {"dispatch_port", "event_publisher", "event_consumer"}
+    for name in required_params | (wanted & constructor_params & set(available)):
         handler_dependencies.setdefault(name, available[name])
     if "start_lag_clients" in available:
         handler_dependencies.setdefault(
             "start_lag_clients", available["start_lag_clients"]
         )
-    if "dispatch_port" in constructor_params and "dispatch_port" in available:
-        handler_dependencies.setdefault("dispatch_port", available["dispatch_port"])
     if "db_dsn" in constructor_params:
         db_dsn = next(
             (
@@ -8972,10 +8975,6 @@ def _materialize_known_handler_dependencies(
         )
         if db_dsn:
             handler_dependencies.setdefault("db_dsn", db_dsn)
-    if requires_event_publisher and "event_publisher" in available:
-        handler_dependencies.setdefault("event_publisher", available["event_publisher"])
-    if requires_event_consumer and "event_consumer" in available:
-        handler_dependencies.setdefault("event_consumer", available["event_consumer"])
     merged[handler_name] = handler_dependencies
     return merged
 

@@ -852,7 +852,7 @@ class RuntimePatternBBroker:
           and nothing is recorded -- an absent `parent_message_id` is the
           checkable statement "head", and inventing one here would make that
           statement unfalsifiable.
-        * From `service_delegation_dispatch_port`, this runs INSIDE the
+        * From `handler_delegation_dispatch_port`, this runs INSIDE the
           delegate-skill handler's dispatch, which the dispatch engine bound to
           the `onex.cmd.omnimarket.delegate-skill.v1` envelope it consumed.
           That envelope is the cause of this command, and dropping it is why

@@ -17,15 +17,15 @@ from omnibase_core.services.service_local_handler_ownership_query import (
     ServiceLocalHandlerOwnershipQuery,
 )
 from omnibase_infra.errors import InfraUnavailableError
+from omnibase_infra.handlers.handler_delegation_dispatch_port import (
+    RuntimeDelegationDispatchPort,
+)
 from omnibase_infra.runtime.auto_wiring.handler_wiring import _prepare_handler_wiring
 from omnibase_infra.runtime.auto_wiring.models import ModelDiscoveredContract
 from omnibase_infra.runtime.bounded_delegation_routes import (
     resolve_bounded_delegation_route,
 )
 from omnibase_infra.runtime.runtime_local_ingress import ModelRuntimeLocalIngressRoute
-from omnibase_infra.runtime.service_delegation_dispatch_port import (
-    RuntimeDelegationDispatchPort,
-)
 
 pytestmark = pytest.mark.unit
 
@@ -151,20 +151,20 @@ async def test_handler_wiring_preserves_bus_identity_into_route_guard(
     )
     with (
         patch(
-            "omnibase_infra.runtime.service_delegation_dispatch_port.discover_runtime_local_ingress_routes",
+            "omnibase_infra.handlers.handler_delegation_dispatch_port.discover_runtime_local_ingress_routes",
             return_value={
                 "omnimarket.node_delegation_orchestrator.delegation.orchestrate": route
             },
         ),
         patch(
-            "omnibase_infra.runtime.service_delegation_dispatch_port.resolve_bounded_delegation_route",
+            "omnibase_infra.handlers.handler_delegation_dispatch_port.resolve_bounded_delegation_route",
             side_effect=lambda **kwargs: resolve_bounded_delegation_route(
                 **kwargs,
                 overlay_path_for_test=overlay,
             ),
         ),
         patch(
-            "omnibase_infra.runtime.service_delegation_dispatch_port.RuntimePatternBBroker",
+            "omnibase_infra.handlers.handler_delegation_dispatch_port.RuntimePatternBBroker",
             side_effect=AssertionError(
                 "route guard must run before broker construction"
             ),

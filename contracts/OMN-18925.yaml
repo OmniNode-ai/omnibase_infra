@@ -47,6 +47,14 @@ evidence_requirements:
     description: Signals a run and reads the signal and process facts in its receipt.
     command: >-
       uv run --frozen pytest tests/unit/cli/test_delegate_incomplete_receipt_omn17427.py -q -p no:cacheprovider
+  - kind: tests
+    description: The deployed dispatch port refuses an option it does not carry before publishing.
+    command: >-
+      uv run --frozen pytest tests/integration/delegation/test_omn18925_deployed_port_refuses_uncarried_option.py -q -p no:cacheprovider
+  - kind: tests
+    description: Runtime start-up wiring injects the node-bound dispatch port with its terminal handler.
+    command: >-
+      uv run --frozen pytest tests/integration/delegation/test_omn18925_dispatch_port_runtime_startup.py -q -p no:cacheprovider
 emergency_bypass:
   enabled: false
   justification: ""
@@ -111,4 +119,35 @@ dod_evidence:
       - check_type: command
         check_value: >-
           bash -o pipefail -c 'kubectl -n "${RUNTIME_NAMESPACE:?}" exec deploy/omninode-runtime -- python -c "from omnibase_infra.handlers.store_delegate_stale_receipt import close_stale_receipts"'
+        cwd: .
+  - id: dod-omn18925-port-option-refusal
+    description: >-
+      The deployed dispatch port raises the typed option refusal and publishes nothing. Red at the merge base (the port raises an untyped error), green on this head. Binds no criterion: AC32 also asks for one port implementation, which this change does not deliver.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: []
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/delegation/test_omn18925_deployed_port_refuses_uncarried_option.py -q -p no:cacheprovider
+        cwd: .
+  - id: dod-omn18925-port-runtime-startup
+    description: >-
+      The real wire_from_manifest injects the node-bound dispatch port with its terminal handler and reports no failed contract. Binds no criterion.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: []
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/delegation/test_omn18925_dispatch_port_runtime_startup.py -q -p no:cacheprovider
+        cwd: .
+  - id: dod-omn18925-port-option-refusal-deployed
+    description: >-
+      The lab dev runtime's installed port builds the refusal with code dispatch_option_unsupported. It fails on every image built without this change.
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: >-
+          bash -o pipefail -c 'kubectl -n "${RUNTIME_NAMESPACE:?}" exec deploy/omninode-runtime -- python -c "from omnibase_infra.handlers.handler_delegation_dispatch_port import _option_refusal as f; assert f(str()).refusal_code == str().join([\"dispatch_option_\", \"unsupported\"])"'
         cwd: .

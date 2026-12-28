@@ -15,13 +15,16 @@ from omnibase_core.models.delegation.wire import ModelDelegationRequest
 from omnibase_core.models.events.model_event_envelope import ModelEventEnvelope
 from omnibase_infra.event_bus.event_bus_inmemory import EventBusInmemory
 from omnibase_infra.event_bus.models.model_event_message import ModelEventMessage
+from omnibase_infra.handlers.handler_delegation_dispatch_port import (
+    RuntimeDelegationDispatchPort,
+)
+from omnibase_infra.handlers.handler_delegation_dispatch_terminal import (
+    HandlerDelegationDispatchTerminal,
+)
 from omnibase_infra.runtime.protocols.protocol_delegation_dispatch_port import (
     ProtocolDelegationDispatchPort,
 )
 from omnibase_infra.runtime.runtime_local_ingress import ModelRuntimeLocalIngressRoute
-from omnibase_infra.runtime.service_delegation_dispatch_port import (
-    RuntimeDelegationDispatchPort,
-)
 
 pytestmark = pytest.mark.integration
 
@@ -83,7 +86,9 @@ async def test_dispatch_telemetry_round_trip(telemetry: str) -> None:
         route.command_topic, group_id="dispatch-telemetry-consumer", on_message=consumer
     )
     port: ProtocolDelegationDispatchPort = RuntimeDelegationDispatchPort(
-        event_bus=bus, routes={"delegation.orchestrate": route}
+        event_bus=bus,
+        routes={"delegation.orchestrate": route},
+        terminal=HandlerDelegationDispatchTerminal(),
     )
     try:
         result = await port.dispatch(

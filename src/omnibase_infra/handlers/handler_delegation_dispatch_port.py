@@ -3,6 +3,7 @@
 """Runtime-owned dispatch port for consumer-facing delegation handlers."""
 
 import asyncio
+import importlib
 import logging
 import threading
 import time
@@ -19,8 +20,11 @@ from omnibase_core.models.dispatch.model_dispatch_bus_command import (
 )
 from omnibase_core.models.events.model_event_envelope import ModelEventEnvelope
 from omnibase_infra.errors import InfraUnavailableError
-from omnibase_infra.handlers.handler_delegation_dispatch_terminal import (
-    HandlerDelegationDispatchTerminal,
+from omnibase_infra.models.delegation.model_delegation_dispatch_port_request import (
+    ModelDelegationDispatchPortRequest,
+)
+from omnibase_infra.models.delegation.model_delegation_dispatch_port_result import (
+    ModelDelegationDispatchPortResult,
 )
 from omnibase_infra.models.delegation.model_delegation_dispatch_terminal_request import (
     ModelDelegationDispatchTerminalRequest,
@@ -29,6 +33,9 @@ from omnibase_infra.models.delegation.model_delegation_run_step_event import (
     ModelDelegationRunStepEvent,
 )
 from omnibase_infra.models.delegation.model_dispatch_budget import ModelDispatchBudget
+from omnibase_infra.protocols.protocol_delegation_dispatch_terminal import (
+    ProtocolDelegationDispatchTerminal,
+)
 from omnibase_infra.protocols.protocol_pattern_b_broker_transport import (
     ProtocolPatternBBrokerTransport,
 )
@@ -66,6 +73,14 @@ _PREFERRED_DELEGATION_PACKAGE = "omnimarket"
 _REQUESTER = "delegate_skill"
 _RUN_STEP_EVENT_TYPE = "delegation.run_step"
 _RUN_STEP_SOURCE_TOOL = "omnibase_infra.runtime_delegation_dispatch_port"
+_REFUSAL_MODULE = (
+    "omnimarket.nodes.node_delegate_skill_orchestrator.ports."
+    "port_runtime_delegation_dispatch"
+)
+
+
+def _option_refusal(message: str) -> Exception:
+    return importlib.import_module(_REFUSAL_MODULE).DispatchOptionRefusedError(message)
 
 
 @dataclass(
@@ -141,6 +156,7 @@ class RuntimeDelegationDispatchPort:
         self,
         event_bus: ProtocolPatternBBrokerTransport,
         *,
+        terminal: ProtocolDelegationDispatchTerminal,
         package_names: Sequence[str] | None = None,
         routes: Mapping[str, ModelRuntimeLocalIngressRoute] | None = None,
         command_topic: str | None = None,
@@ -156,7 +172,7 @@ class RuntimeDelegationDispatchPort:
         self._command_topic = command_topic
         self._response_topic = response_topic
         self._terminal_evidence_sink = terminal_evidence_sink
-        self._terminal = HandlerDelegationDispatchTerminal()
+        self._terminal = terminal
         # OMN-21271: discovery parses every installed node contract. Run per
         # dispatch on the event loop it read 1014 contracts in 4.2-7.7 s and
         # stalled the loop for up to 7.7 s on the dev effects container. The
@@ -255,6 +271,14 @@ class RuntimeDelegationDispatchPort:
                 self._route_cache = (package_names, fingerprint, dict(routes))
             return routes
 
+    async def handle(
+        self, request: ModelDelegationDispatchPortRequest
+    ) -> ModelDelegationDispatchPortResult:
+        """Run one dispatch from its typed request (node contract entrypoint)."""
+        return ModelDelegationDispatchPortResult(
+            result=await self.dispatch(**dict(request))
+        )
+
     async def dispatch(
         self,
         *,
@@ -314,21 +338,14 @@ class RuntimeDelegationDispatchPort:
         # anything is published.
         named_tests_wire = named_tests and _named_tests_wire(named_tests)
 
-        # OmniMarket's consumer-facing handler always supplies these optional
-        # arguments. system_prompt, temperature and response_format are fields of
-        # the canonical delegation request wire and ride the command below
-        # (OMN-15482); the two features the wire does not carry fail closed
-        # instead of being silently dropped at this boundary.
+        # system_prompt, temperature and response_format ride the command
+        # (OMN-15482); model and probe_ladder do not (OMN-18925).
         for feature_name, feature_value in (
-            # OMN-20844: the customer's model choice runs only on omnimarket's
-            # in-process BYOK route; the bus wire does not carry it.
             ("model", model),
-            # OMN-23162: a synthetic probe's ladder is never run as an ordinary
-            # delegation; the bus wire does not carry it.
             ("probe_ladder", probe_ladder),
         ):
             if feature_value is not None:
-                raise NotImplementedError(
+                raise _option_refusal(
                     f"{feature_name} is not supported on the deployed bus "
                     "dispatch path (RuntimeDelegationDispatchPort); the "
                     "canonical delegation request wire does not carry it"
@@ -537,12 +554,12 @@ def _named_tests_wire(named_tests: BaseModel) -> dict[str, object]:
     """
     spec = named_tests.model_dump(mode="json")
     if spec.get("workspace_root") is not None:
-        raise ValueError(
+        raise _option_refusal(
             "the deployed lane cannot read the caller's workspace; carry the "
             "tests inline with --test-file"
         )
     if not spec.get("test_files"):
-        raise ValueError(
+        raise _option_refusal(
             "named tests reach the deployed lane only as inline sources; "
             "name them with --test-file"
         )

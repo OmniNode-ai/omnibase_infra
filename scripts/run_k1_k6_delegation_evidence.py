@@ -20,6 +20,7 @@ import hashlib
 import json
 import sys
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -29,8 +30,11 @@ from finalize_delegation_projection_evidence import (
 )
 
 from omnibase_infra.backends.auto_configure import select_event_bus
-from omnibase_infra.runtime.service_delegation_dispatch_port import (
+from omnibase_infra.handlers.handler_delegation_dispatch_port import (
     RuntimeDelegationDispatchPort,
+)
+from omnibase_infra.handlers.handler_delegation_dispatch_terminal import (
+    HandlerDelegationDispatchTerminal,
 )
 
 _ROUTE_ALIAS = "delegation.orchestrate"
@@ -226,9 +230,9 @@ async def run(
     plan_path: Path,
     *,
     event_bus_factory: Callable[..., object] = select_event_bus,
-    port_factory: Callable[
-        ..., RuntimeDelegationDispatchPort
-    ] = RuntimeDelegationDispatchPort,
+    port_factory: Callable[..., RuntimeDelegationDispatchPort] = partial(
+        RuntimeDelegationDispatchPort, terminal=HandlerDelegationDispatchTerminal()
+    ),
 ) -> dict[str, object]:
     """Run the strict final composition; injection exists only for unit tests."""
     plan = _strict_plan(plan_path)
@@ -249,7 +253,6 @@ async def run(
     sink = build_final_k1_k6_terminal_evidence_sink(
         evidence_dir, Path(plan["finalization_execution_plan"])
     )
-    constructed = True
     try:
         start = getattr(event_bus, "start", None)
         if not callable(start):
@@ -276,22 +279,17 @@ async def run(
         await sink.finalize_after_dispatch()
         return response
     except Exception:
-        if (
-            evidence_dir.exists()
-            and not (evidence_dir / "composition-failure.json").exists()
-        ):
-            with (evidence_dir / "composition-failure.json").open(
-                "x", encoding="utf-8"
-            ) as handle:
+        failure = evidence_dir / "composition-failure.json"
+        if evidence_dir.exists() and not failure.exists():
+            with failure.open("x", encoding="utf-8") as handle:
                 json.dump({"schema_version": "1.0.0", "status": "failed"}, handle)
                 handle.write("\n")
-            (evidence_dir / "composition-failure.json").chmod(0o600)
+            failure.chmod(0o600)
         raise
     finally:
-        if constructed:
-            close = getattr(event_bus, "close", None)
-            if callable(close):
-                await close()
+        close = getattr(event_bus, "close", None)
+        if callable(close):
+            await close()
 
 
 def main(argv: list[str] | None = None) -> int:

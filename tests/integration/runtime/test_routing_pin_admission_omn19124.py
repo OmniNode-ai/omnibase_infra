@@ -26,7 +26,10 @@ from omnibase_infra.event_bus.event_bus_kafka import EventBusKafka
 from omnibase_infra.event_bus.models.config.model_kafka_event_bus_config import (
     ModelKafkaEventBusConfig,
 )
-from omnibase_infra.runtime import service_delegation_dispatch_port as port_module
+from omnibase_infra.handlers import handler_delegation_dispatch_port as port_module
+from omnibase_infra.handlers.handler_delegation_dispatch_terminal import (
+    HandlerDelegationDispatchTerminal,
+)
 from omnibase_infra.runtime.runtime_local_ingress import ModelRuntimeLocalIngressRoute
 from tests.helpers.cli_registry_stand_in import (
     install_stand_in_registry,
@@ -150,6 +153,7 @@ def _port(event_bus: EventBusKafka) -> port_module.RuntimeDelegationDispatchPort
         routes={
             "omnimarket.node_delegation_orchestrator.delegation.orchestrate": (_route())
         },
+        terminal=HandlerDelegationDispatchTerminal(),
     )
 
 

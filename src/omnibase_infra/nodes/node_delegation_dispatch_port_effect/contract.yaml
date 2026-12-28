@@ -1,0 +1,117 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 OmniNode Team
+#
+# ONEX Node Contract
+# Node: NodeDelegationDispatchPortEffect
+#
+# The deployed delegation dispatch port: publish one delegation command and
+# return the terminal's result, refusing an option the command wire does not
+# carry before publishing. Called in process by the delegate-skill handler's
+# injected port.
+#
+# Related Tickets:
+#   - OMN-18925: the deployed delegation dispatch port
+name: "node_delegation_dispatch_port_effect"
+contract_name: "node_delegation_dispatch_port_effect"
+node_name: "node_delegation_dispatch_port_effect"
+contract_version:
+  major: 1
+  minor: 0
+  patch: 0
+node_version:
+  major: 1
+  minor: 0
+  patch: 0
+node_type: "EFFECT_GENERIC"
+description: >
+  The deployed delegation dispatch port; publishes one delegation command and returns the terminal's result; refuses an option the command wire does not carry before publishing.
+
+input_model:
+  name: "ModelDelegationDispatchPortRequest"
+  module: "omnibase_infra.models.delegation.model_delegation_dispatch_port_request"
+  description: "One delegation dispatch, with the dispatch port's arguments in dispatch order."
+output_model:
+  name: "ModelDelegationDispatchPortResult"
+  module: "omnibase_infra.models.delegation.model_delegation_dispatch_port_result"
+  description: "The terminal's result, as the dispatch port returns it."
+handler_routing:
+  routing_strategy: "operation_match"
+  handlers:
+    - operation: "delegation.dispatch_port"
+      handler:
+        name: "RuntimeDelegationDispatchPort"
+        module: "omnibase_infra.handlers.handler_delegation_dispatch_port"
+      description: >
+        Refuse an option the command wire does not carry before publishing; publish one delegation command and return the terminal's result.
+
+      supported_operations:
+        - "delegation.dispatch_port"
+      input_model:
+        name: "ModelDelegationDispatchPortRequest"
+        module: "omnibase_infra.models.delegation.model_delegation_dispatch_port_request"
+        description: "Typed request for one delegation dispatch."
+      output_fields:
+        - result
+io_operations:
+  - operation: "delegation.dispatch_port"
+    description: "Publish one delegation command and return the terminal's result."
+    input_fields:
+      - prompt
+      - task_type
+      - correlation_id
+      - max_tokens
+      - source_file_path
+      - source_session_id
+      - wait
+      - execution_timeout_seconds
+      - terminal_delivery_margin_seconds
+      - output_schema_key
+      - quality_contract_mode
+      - acceptance_criteria
+      - tenant_id
+      - provenance
+      - backend_id
+      - no_escalation
+      - response_contract
+      - system_prompt
+      - temperature
+      - response_format
+      - attribution
+      - model
+      - named_tests
+      - trace_id
+      - queue_wait_ms
+      - probe_ladder
+    output_fields:
+      - result
+capabilities:
+  - name: "delegation.dispatch_port"
+    description: "Publish one delegation command and return the terminal's result."
+descriptor:
+  node_archetype: effect
+  purity: side_effect
+  idempotent: false
+  timeout_ms: 30000
+error_handling:
+  retry_policy:
+    max_retries: 0
+    initial_delay_ms: 0
+    max_delay_ms: 0
+    exponential_base: 1
+    retry_on: []
+  error_types: []
+metadata:
+  description: >
+    Called in process by the delegate-skill handler's injected port. Declares no runtime profile and no topics, so no deployed runtime attaches it as a subscriber.
+
+  author: "OmniNode Team"
+  license: "MIT"
+  created: "2026-12-28"
+  updated: "2026-12-28"
+  tags:
+    - effect
+    - delegation
+    - dispatch-port
+  related_tickets:
+    - "OMN-18925"
