@@ -119,6 +119,7 @@ class HandlerLazyStartIngress:
                     ModelTopicReadinessConfig(),
                     topology=StoreLazyStartDormant.topology(),
                     handler_dependencies=StoreLazyStartHandlerDependencies.dependencies(),
+                    startup_inputs=StoreLazyStartDormant.startup_inputs(),
                 ),
                 contracts,
                 policy,

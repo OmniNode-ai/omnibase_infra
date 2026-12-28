@@ -22,6 +22,7 @@ import os
 from collections.abc import Awaitable, Callable, Mapping
 from typing import TYPE_CHECKING
 
+from omnibase_infra.handlers.contract_result_appliers import StartupWiringInputs
 from omnibase_infra.models.lazy_start import ModelLazyStartPolicy
 from omnibase_infra.models.model_contract_hotload_lane_overlay import (
     ModelContractHotloadLaneOverlay,
@@ -38,7 +39,11 @@ if TYPE_CHECKING:
     from omnibase_core.models.core.model_deployment_topology import (
         ModelDeploymentTopology,
     )
+    from omnibase_infra.handlers.contract_result_appliers import (
+        ResultApplierDerivation,
+    )
     from omnibase_infra.handlers.lazy_start_front_door import LazyStartFrontDoor
+    from omnibase_infra.protocols import ProtocolDispatchResultApplier
 
 __all__: list[str] = [
     "StoreLazyStartDormant",
@@ -62,6 +67,7 @@ class StoreLazyStartDormant:
     _wired: dict[str, ModelDiscoveredContract] = {}
     _provisioner: object | None = None
     _topology: ModelDeploymentTopology | None = None
+    _startup_inputs: StartupWiringInputs | None = None
 
     @classmethod
     def record(
@@ -72,6 +78,7 @@ class StoreLazyStartDormant:
         wired: tuple[ModelDiscoveredContract, ...] = (),
     ) -> None:
         cls._topology = None
+        cls._startup_inputs = None
         StoreLazyStartHandlerDependencies.record(None)
         cls._policy = policy
         cls._contracts = {contract.name: contract for contract in dormant}
@@ -82,6 +89,15 @@ class StoreLazyStartDormant:
     def record_topology(cls, topology: ModelDeploymentTopology | None) -> None:
         """Keep the boot's database topology beside the dormant contracts (OMN-26594)."""
         cls._topology = topology
+
+    @classmethod
+    def record_startup_inputs(cls, inputs: StartupWiringInputs) -> None:
+        """Keep what start-up derives result appliers from (OMN-21592)."""
+        cls._startup_inputs = inputs
+
+    @classmethod
+    def startup_inputs(cls) -> StartupWiringInputs | None:
+        return cls._startup_inputs
 
     @classmethod
     def provisioner(cls) -> object | None:
@@ -123,6 +139,7 @@ class StoreLazyStartDormant:
         cls._wired = {}
         cls._provisioner = None
         cls._topology = None
+        cls._startup_inputs = None
         StoreLazyStartHandlerDependencies.record(None)
         StoreLazyStartWaker.record(None)
 
@@ -218,6 +235,26 @@ def boot_handler_dependencies(
     """Keep the runtime handler dependencies the kernel wires the boot set with, and return them (OMN-26594)."""
     StoreLazyStartHandlerDependencies.record(dependencies)
     return dependencies
+
+
+def boot_wiring_inputs(
+    *,
+    result_appliers: dict[str, ProtocolDispatchResultApplier],
+    explicit_dependencies: dict[str, dict[str, object]] | None,
+    derivation: ResultApplierDerivation | None,
+    placeholders: frozenset[str],
+    effect_contracts: tuple[ModelDiscoveredContract, ...],
+) -> StartupWiringInputs:
+    """Build the start-up wiring inputs, keep them for the dormant contracts, return them."""
+    inputs = StartupWiringInputs(
+        result_appliers=result_appliers,
+        explicit_dependencies=explicit_dependencies,
+        derivation=derivation,
+        placeholders=placeholders,
+        effect_contracts=effect_contracts,
+    )
+    StoreLazyStartDormant.record_startup_inputs(inputs)
+    return inputs
 
 
 def boot_manifest(

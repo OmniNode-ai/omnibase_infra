@@ -3889,7 +3889,7 @@ async def bootstrap() -> int:
                     demand_source_factory=dsrc.HandlerKafkaTopicDemandSource,
                 )
 
-                sent_wiring_inputs = StartupWiringInputs(
+                sent_wiring_inputs = lazy.boot_wiring_inputs(
                     result_appliers=auto_wiring_result_appliers,
                     explicit_dependencies=runtime_handler_dependencies,
                     derivation=applier_derivation,
