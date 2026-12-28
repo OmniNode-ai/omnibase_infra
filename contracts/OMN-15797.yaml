@@ -28,8 +28,14 @@ emergency_bypass:
 dod_evidence:
   - id: dod-omn15797-state-store-two-customers
     description: >-
-      The store's load and update, and the callback that calls them, run for two customers on one row key against a real Postgres.
+      The store's load and update, and the callback that calls them, run for two customers on one row key against a real Postgres. AC15797002 binding accepted by a second lane: the check passes at the head and fails on the merge-base source.
     source: manual
+    ac_bindings:
+      - label: AC15797002
+        criterion_hash: sha256:1015a30e20271450290e30e27f4e4cb7d5459adbff3ef96cfc75825407001ea2
+        proposed_by: lane=q-stmtcheck15797-0720
+        accepted_by: lane=q-rd7081-1420
+        accepted_at: '2026-12-28T14:33:53Z'
     checks:
       - check_type: test_passes
         check_value: uv run pytest tests/integration/db/test_state_store_names_the_customer_omn15797.py -q --no-cov
