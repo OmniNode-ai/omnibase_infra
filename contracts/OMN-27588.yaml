@@ -1,0 +1,34 @@
+schema_version: 1.0.0
+ticket_id: OMN-27588
+title: The staging boot gate renders its generated Secrets in a copy of the commit, never in the manifests checkout
+summary: >-
+  The manifests' renderer fills tracked files in place and, with AC10 of this ticket, refuses a git checkout. The boot gate of the staging delivery ran it inside its checkout. It now unpacks the commit's k8s folder into the runner's temporary folder and renders there. The refusal itself lands in the manifests repository after this change.
+delivers: [AC10]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27588-boot-gate-copy
+    statement: No generated credential is written into a git checkout by the staging boot gate.
+    acceptance:
+      - id: AC10
+        statement: >-
+          AC10 (boot gate half): the render step fills and pins a git archive copy, and the checkout stays as committed -- falsifier: tests/ci/test_boot_gate_renders_outside_the_checkout_omn27588.py fails.
+evidence_requirements:
+  - kind: tests
+    description: Runs the step's own script against a small repository whose stand-in renderer refuses a checkout.
+    command: uv run --frozen pytest tests/ci/test_boot_gate_renders_outside_the_checkout_omn27588.py -q -p no:cacheprovider
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn27588-boot-gate-copy
+    description: Red at the merge base (the renderer refuses the checkout), green on this head.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC10]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_boot_gate_renders_outside_the_checkout_omn27588.py -q -p no:cacheprovider
+        cwd: .

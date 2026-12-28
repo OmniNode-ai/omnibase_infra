@@ -38,6 +38,7 @@ from omnibase_infra.models.model_contract_hotload_config import (
 from omnibase_infra.runtime.models.model_runtime_config import ModelRuntimeConfig
 from omnibase_infra.runtime.runtime_host_process import RuntimeHostProcess
 from omnibase_infra.topics import SUFFIX_NODE_REGISTRATION
+from tests.helpers.runtime_helpers import injected_host_parts
 
 pytestmark = pytest.mark.unit
 
@@ -115,6 +116,7 @@ class _CountingHost(RuntimeHostProcess):
 
 def _host(config: dict[str, object], bus: _RecordingBus | None = None) -> _CountingHost:
     host = _CountingHost(
+        **injected_host_parts(),
         event_bus=bus or _RecordingBus(),
         config={"service_name": "hotload_gate", "node_name": "gate", **config},
     )
@@ -580,10 +582,9 @@ class TestControlGateOnMaterializes:
     """The same fixtures do materialize with the gate on: the falsifier.
 
     The two handler-shell payloads (the generation consumer's registration and
-    a boot announcement) each materialize through their own path. The ordinary
-    node contract fails the strict handler-shell parse (the plan's 1.1), so it
-    materializes in neither state; the gate-off test still publishes it so that
-    a future relaxed parse cannot slip it past the gate.
+    a boot announcement) each materialize through their own path. So does the
+    ordinary node contract, which is read by the parser start-up uses
+    (OMN-28534); the gate-off test publishes it too.
     """
 
     @pytest.mark.asyncio
@@ -628,5 +629,9 @@ class TestControlGateOnMaterializes:
             ),
         )
 
-        assert host.materialized == ["node_hotload_gate_shell"] * 2
+        assert host.materialized == [
+            "node_hotload_gate_shell",
+            "node_hotload_gate_shell",
+            "node_contract_registry_reducer",
+        ]
         await bus.close()

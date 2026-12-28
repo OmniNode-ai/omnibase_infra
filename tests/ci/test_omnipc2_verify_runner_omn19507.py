@@ -82,7 +82,27 @@ def test_omnipc2_verify_runner_reads_the_lane_and_nothing_more() -> None:
     # Capped like omninode-verify-runner-1: this host serves the model and two
     # lanes.
     assert runner.get("cpus") == "1.0"
-    assert runner.get("mem_limit") == "2g"
+    # OMN-28167: 2g for the job's processes, as before, plus the 4g memory
+    # folder, which is charged to this container. The swap allowance stays 2g.
+    assert runner.get("mem_limit") == "6g"
+    assert runner.get("memswap_limit") == "8g"
+
+
+def test_omnipc2_verify_runner_temp_files_are_in_memory_with_a_4g_limit() -> None:
+    """OMN-28167: the temp folder is a tmpfs of 4 GB, not the container's layer on
+    the system disk. ``exec`` is required: Docker mounts a tmpfs noexec by
+    default, and build environments under TMPDIR run files from it."""
+    runner = _runner()
+    env = runner.get("environment") or {}
+    tmpdir = "${RUNNER_USER_HOME:-/home/runner}/tmp"
+    assert env.get("TMPDIR") == tmpdir
+    assert runner.get("tmpfs") == [f"{tmpdir}:size=4g,mode=1777,exec"]
+    # One job at a time: the pre-job hook removes what an earlier job left.
+    assert env.get("RUNNER_TMP_REAP_MINUTES") == "5"
+    # The hook leaves pytest-of-* to pytest, so pytest is told to keep less.
+    assert env.get("PYTEST_ADDOPTS") == (
+        "-o tmp_path_retention_policy=failed -o tmp_path_retention_count=1"
+    )
 
 
 def test_the_dev_202_route_labels_have_a_runner_to_land_on() -> None:

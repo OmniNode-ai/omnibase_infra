@@ -1,0 +1,19 @@
+{
+  "_provenance": {
+    "source": "The render step's script, old and new, run on 2026-12-26 against the manifests repository at 4098dadfe3b6eb39f5c759876f3579f08a3e3c75 with its own renderer, this repository's boot_gate.py and kubectl. The checkout path in the message is replaced by {checkout}; no generated value is recorded.",
+    "captured_utc": "2026-12-26T07:43:14Z"
+  },
+  "renderer_arguments": [
+    "--forbid-github-secrets"
+  ],
+  "in_a_checkout": {
+    "exit_code": 1,
+    "stderr": "error: refusing to write generated credentials into the git checkout at {checkout}. Render in a copy: git archive HEAD k8s | tar -x -C <empty folder outside the checkout>, then run the copy's own render_ci_secrets.py\n"
+  },
+  "in_a_copy_of_the_commit": {
+    "exit_code": 0,
+    "secret_objects": 10,
+    "documents": 62,
+    "changed_files_in_the_checkout": 0
+  }
+}

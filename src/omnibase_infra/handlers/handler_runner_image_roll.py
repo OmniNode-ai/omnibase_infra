@@ -23,6 +23,9 @@ from omnibase_infra.models.model_runner_config_drift_policy import (
     ModelRunnerConfigDriftPolicy,
 )
 from omnibase_infra.models.model_runner_drain_policy import ModelRunnerDrainPolicy
+from omnibase_infra.models.model_runner_error_line_policy import (
+    ModelRunnerErrorLinePolicy,
+)
 from omnibase_infra.models.model_runner_image_build_policy import (
     ModelRunnerImageBuildPolicy,
 )
@@ -313,7 +316,7 @@ class HandlerRunnerImageRoll:
             stderr=asyncio.subprocess.PIPE,
         )
         try:
-            stdout, _ = await asyncio.wait_for(
+            stdout, stderr = await asyncio.wait_for(
                 process.communicate(stdin), timeout=timeout
             )
         except (TimeoutError, asyncio.CancelledError):
@@ -321,7 +324,10 @@ class HandlerRunnerImageRoll:
                 process.kill()
             await process.wait()
             raise
-        return cast("int", process.returncode), stdout.decode(errors="replace").strip()
+        code = cast("int", process.returncode)
+        # OMN-26105: a failed gh call hands back why; its stdout is no result.
+        output = stderr if code and argv[0] == "gh" else stdout
+        return code, output.decode(errors="replace").strip()
 
     async def _remote(
         self,
@@ -380,7 +386,8 @@ class HandlerRunnerImageRoll:
             )
             if rc:
                 raise RunnerRollError(
-                    f"Could not read the organization runner registry (gh exit {rc})."
+                    "Could not read the organization runner registry "
+                    f"(gh exit {rc}): {ModelRunnerErrorLinePolicy().first_line(response)}"
                 )
         try:
             rows = [

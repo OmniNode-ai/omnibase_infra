@@ -126,6 +126,9 @@ from omnibase_infra.handlers.boot_topic_provisioning import (
     provision_unattached_publish_topics,
 )
 from omnibase_infra.handlers.contract_dispatch_cost import attach_contract_dispatcher
+from omnibase_infra.handlers.contract_sent_wiring import (
+    subscribe_contract_topic,
+)
 from omnibase_infra.handlers.dispatch_run_line import bind_handling_module
 from omnibase_infra.handlers.entry_method_offload import invoke_entry_method, yield_each
 from omnibase_infra.handlers.handler_consume_bound import HandlerConsumeBound
@@ -4411,13 +4414,7 @@ async def _route_projection_error_to_dlq(
         ModelPublishReceipt,
     )
     from omnibase_infra.event_bus.topic_constants import build_dlq_topic
-    from omnibase_infra.runtime.observability import (
-        record_active_dlq,
-        record_active_error,
-    )
-
-    # Counted first (OMN-16777), so a failed publish cannot erase the failure.
-    record_active_error()
+    from omnibase_infra.runtime.observability import record_active_dlq
 
     used_quarantine_fallback = not dlq_topics
     if used_quarantine_fallback:
@@ -4887,6 +4884,8 @@ def _make_projection_dispatch_callback(
     taking anything would otherwise vanish from the dimension that exists to
     notice exactly that.
     """
+    from omnibase_infra.runtime.observability import record_active_error
+
     sinks = sinks or ProjectionDispatchSinks()
     secret_resolver = sinks.secret_resolver
     event_bus = sinks.event_bus
@@ -5213,6 +5212,7 @@ def _make_projection_dispatch_callback(
                         result,
                     )
         except TypeError as exc:
+            record_active_error()
             logger.error(
                 "Projection handler TypeError (likely missing _db or _event_type): "
                 "handler=%s topic=%s error_type=%s",
@@ -5226,6 +5226,9 @@ def _make_projection_dispatch_callback(
             # DLQ'd-and-acked; the offset is withheld below.
             write_path_failure = exc
         except Exception as exc:  # noqa: BLE001
+            # Counted before the arms part (OMN-28425): a refused write raises and
+            # is never quarantined, so counting in the quarantine router missed it.
+            record_active_error(refused=not _is_projection_content_failure(exc))
             logger.error(
                 "Projection handler error: handler=%s topic=%s error_type=%s error=%s",
                 handler_name,
@@ -9798,6 +9801,7 @@ async def wire_from_manifest(
     materialized_explicit_dependencies: dict[str, dict[str, object]] | None = None,
     topology: ModelDeploymentTopology | None = None,
     catalog_binding_policy: ProjectionCatalogBindingPolicy | None = None,
+    dynamic_materialization_authorized: bool = False,
 ) -> ModelAutoWiringReport:
     """Wire all discovered contracts into the dispatch engine and event bus.
 
@@ -9998,7 +10002,11 @@ async def wire_from_manifest(
     # _detect_duplicate_topics warning below is diagnosis, not a gate.
     _assert_single_owner_command_topics(manifest)
 
-    _preflight_prepared_registration_ids(prepared_contracts, dispatch_engine)
+    _preflight_prepared_registration_ids(
+        prepared_contracts,
+        dispatch_engine,
+        dynamic_materialization_authorized=dynamic_materialization_authorized,
+    )
 
     # Phase 2: All contracts validated — commit registrations and subscriptions.
     # Failed contracts are included in results so total_failed is accurate.
@@ -10011,6 +10019,7 @@ async def wire_from_manifest(
             event_bus,
             subscribe_immediately=subscribe_immediately,
             result_applier=(result_appliers_by_contract or {}).get(pcw.contract.name),
+            dynamic_materialization_authorized=dynamic_materialization_authorized,
         )
         results.append(result)
 
@@ -11431,28 +11440,15 @@ async def _subscribe_contract_topics(
         # Strictly before ``subscribe``, which starts the consume loop (reads
         # the bound once) and joins the group (reads its offsets once).
         await preflight.handle(ModelContractSubscribePreflightRequest(topic=topic))
-        if auto_offset_reset is None:
-            await typed_bus.subscribe(
-                topic=topic,
-                node_identity=node_identity,
-                on_message=cb,
-            )
-        else:
-            from omnibase_infra.event_bus.event_bus_kafka import EventBusKafka
-            from omnibase_infra.event_bus.models import ModelEventMessage
-
-            if not isinstance(event_bus, EventBusKafka):
-                raise TypeError(
-                    f"contract '{contract.name}' needs auto_offset_reset="
-                    f"{auto_offset_reset!r} for a demand start, which only the "
-                    f"Kafka bus supports, not {type(event_bus).__name__} (OMN-18087)"
-                )
-            await event_bus.subscribe(
-                topic=topic,
-                node_identity=node_identity,
-                on_message=cast("Callable[[ModelEventMessage], Awaitable[None]]", cb),
-                auto_offset_reset=auto_offset_reset,
-            )
+        await subscribe_contract_topic(
+            typed_bus,
+            event_bus=event_bus,
+            topic=topic,
+            node_identity=node_identity,
+            on_message=cb,
+            auto_offset_reset=auto_offset_reset,
+            contract_name=contract.name,
+        )
         logger.info(
             "Auto-wired subscription: topic=%s consumer_group=%s node=%s",
             topic,
@@ -11620,45 +11616,27 @@ async def _wire_single_contract(
     container: object | None = None,
     topology: ModelDeploymentTopology | None = None,
     catalog_binding_policy: ProjectionCatalogBindingPolicy | None = None,
+    result_appliers_by_contract: Mapping[str, ProtocolDispatchResultApplier]
+    | None = None,
+    materialized_explicit_dependencies: dict[str, dict[str, object]] | None = None,
     dynamic_materialization_authorized: bool = False,
 ) -> ModelContractWiringResult:
-    """Wire a single discovered contract into the dispatch engine.
+    """Wire one contract as start-up wires a manifest that holds only it."""
+    from omnibase_infra.runtime.auto_wiring.models import ModelAutoWiringManifest
 
-    Thin wrapper around _prepare_contract_wiring + _commit_contract_wiring.
-    Kept for backwards compatibility. New code should use wire_from_manifest
-    which validates all contracts before committing any side effects.
-
-    Constructs a single-contract ownership query locally so the resolver's
-    ownership-skip step resolves affirmatively for the caller's contract.
-    """
-    resolver = ServiceHandlerResolver()
-    ownership_query: object = ServiceLocalHandlerOwnershipQuery(
-        local_node_names=frozenset({contract.name})
-    )
-    _assert_is_ownership_query(ownership_query)
-
-    prepared = _prepare_contract_wiring(
-        contract=contract,
-        dispatch_engine=dispatch_engine,
-        resolver=resolver,
-        ownership_query=ownership_query,
-        event_bus=event_bus,
-        environment=environment,
-        container=container,
-        topology=topology,
-        catalog_binding_policy=catalog_binding_policy,
-    )
-    _preflight_prepared_registration_ids(
-        (prepared,),
-        dispatch_engine,
-        dynamic_materialization_authorized=dynamic_materialization_authorized,
-    )
-    return await _commit_contract_wiring(
-        prepared,
+    report = await wire_from_manifest(
+        ModelAutoWiringManifest(contracts=(contract,)),
         dispatch_engine,
         event_bus,
+        environment,
+        container,
+        result_appliers_by_contract=result_appliers_by_contract,
+        materialized_explicit_dependencies=materialized_explicit_dependencies,
+        topology=topology,
+        catalog_binding_policy=catalog_binding_policy,
         dynamic_materialization_authorized=dynamic_materialization_authorized,
     )
+    return report.results[0]
 
 
 def _delegation_fault_pre_dispatch_guard(

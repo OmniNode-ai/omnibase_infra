@@ -46,6 +46,15 @@
   prefix: ""
   opts: {}
   tables: [ticket_hand_edit_written, ticket_hand_edit_cursor, ticket_hand_edit_open_findings]
+# OMN-27099: infra vendors claude_review_budget_authority (node_claude_review_budget_admission_effect
+# 0000-0001) ahead of omnimarket#9100; 0001 grants omninode_runtime SELECT, INSERT, UPDATE and no
+# DELETE. The node opens its own connection, so its contract declares no db_io binding.
+- ticket: OMN-27099 # omnimarket#9100
+  node: node_claude_review_budget_admission_effect
+  create: 0000_create_claude_review_budget_authority.sql
+  prefix: ""
+  opts: {}
+  tables: [claude_review_budget_authority]
 # OMN-26677: infra vendors the agent message page's view agent_message_board (node_projection_agent_message
 # 0000, created beside agent_messages); a read-only declaration for the same node until the omnimarket pin carries it.
 - ticket: OMN-26677 # omnimarket#7815
@@ -71,3 +80,22 @@
   prefix: ""
   opts: {access: write, role: criterion_reading}
   tables: [criterion_readings]
+# OMN-28369: infra vendors required_contexts (node_projection_required_contexts 0001)
+# ahead of the omnimarket db_io block (omnimarket#9192); 0002 grants omninode_runtime
+# SELECT, INSERT, UPDATE and no DELETE. Retired when the omnimarket pin declares the table.
+- ticket: OMN-28369 # omnimarket#9192
+  node: node_projection_required_contexts
+  create: 0001_required_contexts.sql
+  prefix: ""
+  opts: {access: read_write, role: required_contexts}
+  tables: [required_contexts]
+# OMN-28279: infra vendors delegation_capability_code_jobs (node_projection_delegation_capability_map
+# 0003-0004) ahead of omnimarket#9331; 0003 grants tenant_projection_writer SELECT, INSERT. The
+# writer declares access read_write, so the runtime also requires UPDATE in the topology. Retired
+# when the omnimarket pin declares the table.
+- ticket: OMN-28279 # omnimarket#9331
+  node: node_projection_delegation_capability_map
+  create: 0003_create_delegation_capability_code_jobs.sql
+  prefix: ""
+  opts: {schema: public, access: read_write, role: delegation_capability_code_jobs}
+  tables: [delegation_capability_code_jobs]

@@ -1,0 +1,33 @@
+schema_version: 1.0.0
+ticket_id: OMN-28439
+title: The database domain check refuses the event_ledger key migration wrongly
+summary: >-
+  The changed-SQL gate refused migration 119, which adds a key to the service-database event ledger. That one exact path is now treated as existing service authority.
+is_seam_ticket: false
+delivers: [AC1]
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn28439-event-ledger-sql-gate
+    statement: The changed-SQL gate must treat the migration that adds a key to the service-database event ledger as existing service authority.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: the changed-SQL gate accepts migration 119 at its exact path and refuses the same statement at another path -- falsifier: uv run --frozen pytest tests/ci/test_application_database_sql_event_ledger_omn19998.py -q -n 0 --no-cov'
+evidence_requirements:
+  - kind: tests
+    description: The changed-SQL gate run over a temporary git repository, for the exact path and a sibling path.
+    command: uv run --frozen pytest tests/ci/test_application_database_sql_event_ledger_omn19998.py -q -n 0 --no-cov -p no:cacheprovider
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn28439-event-ledger-sql-gate
+    description: The changed-SQL gate accepts a migration indexing event_ledger at the exact path of 119 and refuses the same statement at another path. Fails at the merge base.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_application_database_sql_event_ledger_omn19998.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .

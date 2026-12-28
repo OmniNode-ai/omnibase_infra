@@ -1,0 +1,54 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: 1.0.0
+ticket_id: OMN-28279
+title: "The forward-migration runner carries the code job count table"
+summary: >-
+  omnibase_infra vendors migrations 0003 and 0004 of omnimarket's node_projection_delegation_capability_map byte for byte from omnimarket#9331, and lists delegation_capability_code_jobs for tenant_projection_writer in the topology. Two infra-owned migrations (node_savings_estimation_compute 0004 and 0005) grant role_omnidash SELECT and tenant_projection_writer SELECT, INSERT and UPDATE on the table. This change counts no job; of the ticket's criteria it delivers AC6 only. No lane database was changed.
+delivers: [AC6]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn28279-code-job-counts-table
+    statement: The table the code job count is written to is vendored, fenced and granted.
+    acceptance:
+      - id: AC6
+        statement: "AC6: isolated: omnibase_infra carries, byte for byte, the delegation_capability_code_jobs migrations 0003 and 0004 that omnimarket#9331 adds, with their ledger rows, classes and FORCE RLS fence, and lists the table for tenant_projection_writer -- falsifier: uv run pytest tests/ci/test_omn28279_code_jobs_vendor.py -q in omnibase_infra, failing at the merge base"
+evidence_requirements:
+  - kind: tests
+    description: The vendor test passes at the pushed head.
+    command: uv run --frozen pytest tests/ci/test_omn28279_code_jobs_vendor.py -q -n 0 --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn28279-code-jobs-vendored
+    description: >-
+      Both files are the omnimarket source by git blob id, have one ledger row each and the class forward-only, only the FORCE step is fenced, and every topology instance lists the table for the writer. The cases fail at the merge base. It proves the table and the grant, not the counting of AC3.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC6]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_omn28279_code_jobs_vendor.py -q -n 0 --no-cov
+        cwd: .
+  - id: dod-omn28279-code-jobs-deploy
+    description: >-
+      The create migration that a deploy applies, read from GitHub at the head, grants the writer SELECT and INSERT on the new table. It binds no criterion.
+    source: manual
+    execution_scope: hosted_and_local
+    checks:
+      - check_type: command
+        check_value: 'gh api "repos/OmniNode-ai/omnibase_infra/contents/docker/migrations/forward/nodes/node_projection_delegation_capability_map/0003_create_delegation_capability_code_jobs.sql?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | grep -q "GRANT SELECT, INSERT ON public.delegation_capability_code_jobs TO tenant_projection_writer"'
+        cwd: .
+  - id: dod-omn28279-code-jobs-integration-proof
+    description: >-
+      The vendor test and the node migration safety tests accept the files on a lab worker at the pushed revision. It binds no criterion.
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: 'env PYTHONDONTWRITEBYTECODE=1 onex lab-work run --bus-lane dev --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-integration-proof-28279 --kind test -- env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/ci/test_omn28279_code_jobs_vendor.py tests/ci/test_node_migration_shape_reconciliation.py -q --no-cov -n 0 -p no:randomly'
+        cwd: .

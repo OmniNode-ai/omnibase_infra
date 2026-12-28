@@ -129,6 +129,7 @@ migrations:
   forward/118_create_work_state_panel_state.sql: forward-only # CREATE OR REPLACE; DROP; TRIGGER on an existing table
   forward/119_key_ledger_idempotency_on_record.sql: forward-only # UNIQUE INDEX on two existing tables
   forward/120_drop_ledger_position_key.sql: contract # OMN-28449: the destructive half of 119; drops the position-only unique keys
+  forward/121_create_rsd_workflow_state_tables.sql: forward-only # CREATE OR REPLACE; DROP; TRIGGER on an existing table
   forward/nodes/node_canary_score_reducer/0001_create_capability_scores.sql: forward-only # EXECUTE; ALTER TABLE ADD CONSTRAINT CAPABILITY_SCORES_PKEY; ALTER TABLE ADD CONSTRAINT CAPABILITY_SCORES_MODEL
   forward/nodes/node_canary_score_reducer/0002_capability_scores_tenant_id_and_rls.sql: forward-only # EXECUTE; ALTER TABLE ADD CONSTRAINT CAPABILITY_SCORES_PKEY; ALTER TABLE ADD CONSTRAINT CAPABILITY_SCORES_MODEL
   forward/nodes/node_canary_score_reducer/0003_capability_scores_tenant_id_to_uuid.sql: forward-only # DROP; ALTER TABLE ALTER COLUMN
@@ -136,6 +137,8 @@ migrations:
   forward/nodes/node_canary_score_reducer/0005_capability_scores_policy_type_aware_restatement.sql: forward-only # DROP POLICY; CREATE POLICY
   forward/nodes/node_canary_score_reducer/0006_capability_scores_policy_type_aware_forward.sql: forward-only # DROP POLICY; CREATE POLICY
   forward/nodes/node_canary_score_reducer/0004_grant_tenant_projection_writer_capability_scores_sequence.sql: expand-only
+  forward/nodes/node_claude_review_budget_admission_effect/0000_create_claude_review_budget_authority.sql: expand-only # CREATE TABLE claude_review_budget_authority, ADD COLUMN IF NOT EXISTS per column and one inserted row
+  forward/nodes/node_claude_review_budget_admission_effect/0001_grant_omninode_runtime_claude_review_budget_authority.sql: expand-only # GRANT SELECT, INSERT, UPDATE to omninode_runtime on claude_review_budget_authority
   forward/nodes/node_contract_registry/0000_create_contract_registry.sql: forward-only # EXECUTE; ALTER TABLE ADD CONSTRAINT CONTRACT_REGISTRY_PKEY; ALTER TABLE ADD CONSTRAINT CONTRACT_REGISTRY_NODE_
   forward/nodes/node_contract_registry/0001_grant_omninode_runtime_contract_registry.sql: expand-only
   forward/nodes/node_contract_registry/0002_grant_omninode_runtime_contract_registry_sequence.sql: expand-only
@@ -318,6 +321,8 @@ migrations:
   forward/nodes/node_projection_delegation_capability_map/0000_create_delegation_capability_cells.sql: forward-only
   forward/nodes/node_projection_delegation_capability_map/0001_grant_tenant_projection_writer_delegation_capability_cells.sql: expand-only
   forward/nodes/node_projection_delegation_capability_map/0002_force_rls_delegation_capability_cells.sql: forward-only
+  forward/nodes/node_projection_delegation_capability_map/0003_create_delegation_capability_code_jobs.sql: forward-only
+  forward/nodes/node_projection_delegation_capability_map/0004_force_rls_delegation_capability_code_jobs.sql: forward-only
   forward/nodes/node_projection_delegation_disposition/0000_create_delegation_dispositions.sql: forward-only # ALTER COLUMN; ADD CONSTRAINT; ROW LEVEL SECURITY; DROP
   forward/nodes/node_projection_delegation_disposition/0001_grant_tenant_projection_writer_delegation_dispositions.sql: expand-only
   forward/nodes/node_projection_delegation_disposition/0002_force_rls_delegation_dispositions.sql: forward-only # ENABLE/FORCE ROW LEVEL SECURITY; DROP
@@ -416,6 +421,8 @@ migrations:
   forward/nodes/node_projection_registration/0007_node_service_registry_drop_tenant_posture.sql: forward-only # DROP; ALTER TABLE DISABLE ROW LEVEL; ALTER TABLE DROP COLUMN
   forward/nodes/node_projection_registration/0008_grant_role_omnidash_projection_watermarks.sql: expand-only
   forward/nodes/node_projection_registration/0009_grant_dashboard_reader_projection_watermarks_omn27246.sql: forward-only # DO block with EXECUTE: the grantee is resolved, never named
+  forward/nodes/node_projection_required_contexts/0001_required_contexts.sql: forward-only # UNIQUE INDEX on an existing table
+  forward/nodes/node_projection_required_contexts/0002_grant_omninode_runtime_required_contexts.sql: expand-only # GRANT SELECT, INSERT, UPDATE and sequence USAGE to omninode_runtime on required_contexts
   forward/nodes/node_projection_routing_decision/0021_create_agent_routing_decisions.sql: forward-only # EXECUTE; ALTER TABLE ADD CONSTRAINT AGENT_ROUTING_DECISIONS_PKEY
   forward/nodes/node_projection_routing_decision/0022_agent_routing_decisions_tenant_id_and_rls.sql: forward-only # ALTER TABLE ENABLE ROW LEVEL; ALTER TABLE FORCE ROW LEVEL; DROP
   forward/nodes/node_projection_routing_decision/0023_grant_tenant_projection_writer_agent_routing_decisions.sql: expand-only
@@ -454,6 +461,7 @@ migrations:
   forward/nodes/node_projection_runtime_error_fingerprints/0000_create_runtime_error_fingerprints.sql: forward-only # UNIQUE INDEX on an existing table
   forward/nodes/node_projection_runtime_error_fingerprints/0001_grant_omninode_runtime_runtime_error_fingerprints.sql: expand-only
   forward/nodes/node_projection_runtime_error_fingerprints/0002_add_last_applied_event_id.sql: expand-only
+  forward/nodes/node_projection_runtime_error_fingerprints/0003_add_applied_places.sql: forward-only # ALTER TABLE ADD COLUMN on a table 0000 created, NOT NULL with an empty object as default (additive; declared forward-only per the checker's rule)
   forward/nodes/node_projection_sandbox_decisions/0001_create_sandbox_decisions.sql: forward-only # EXECUTE; ALTER TABLE ADD CONSTRAINT SANDBOX_DECISIONS_PKEY; ALTER TABLE ADD CONSTRAINT SANDBOX_DECISIONS_STATU
   forward/nodes/node_projection_sandbox_decisions/0002_grant_omninode_runtime_sandbox_decisions.sql: expand-only
   forward/nodes/node_projection_savings/074_create_savings_estimates.sql: forward-only # EXECUTE; ALTER TABLE ADD CONSTRAINT SAVINGS_ESTIMATES_PKEY; ALTER TABLE ADD CONSTRAINT SAVINGS_ESTIMATES_LOCAL
@@ -567,6 +575,8 @@ migrations:
   forward/nodes/node_savings_estimation_compute/0001_create_savings_signal_tables.sql: forward-only # EXECUTE; ALTER TABLE ADD CONSTRAINT SAVINGS_INJECTION_SIGNALS_PKEY; ALTER TABLE ADD CONSTRAINT SAVINGS_INJECTI
   forward/nodes/node_savings_estimation_compute/0002_create_savings_correlation_finalizations.sql: forward-only # ALTER TABLE ADD CONSTRAINT SAVINGS_CORRELATION_FINALIZATIONS_PKEY
   forward/nodes/node_savings_estimation_compute/0003_grant_role_omnidash_force_rls_select_omn27960.sql: forward-only # DO block with static GRANTs: the grantee is resolved, never named
+  forward/nodes/node_savings_estimation_compute/0004_grant_role_omnidash_force_rls_select_omn28279.sql: forward-only # DO block with static GRANTs: the grantee is resolved, never named
+  forward/nodes/node_savings_estimation_compute/0005_grant_tenant_projection_writer_code_jobs_omn28279.sql: forward-only # GRANT only
   intelligence/000_extensions.sql: expand-only
   intelligence/001_create_fsm_state_table.sql: forward-only # CREATE OR REPLACE; DROP; TRIGGER on an existing table
   intelligence/002_create_fsm_state_history.sql: forward-only # CREATE OR REPLACE; DROP; TRIGGER on an existing table; DELETE

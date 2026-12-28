@@ -56,6 +56,12 @@
 # address the operator's settings carry (OMN-28088, parent OMN-24239).
 # Never hardcode LAN IPs in source; the operator exports ONEX_BUS_PUBLISH_URL.
 #
+# EVERY PUBLISH STEP IS TIME-LIMITED (OMN-26097). A publish still running after
+# PUBLISH_TIME_LIMIT_S is stopped, logged and treated as a failed publish. rpk has
+# no limit of its own, so it runs only under `timeout` (or `gtimeout`); a host with
+# neither cannot publish through rpk, and logs the failed publish. curl also carries
+# --max-time. The broker login is passed by reference by onex-disk-gc.service.
+#
 # Usage:
 #   ./scripts/disk-watermark-check.sh                                       # check /data (.201)
 #   ./scripts/disk-watermark-check.sh --mount /System/Volumes/Data          # Mac Data volume
@@ -91,6 +97,9 @@ TOPIC="onex.evt.infra.disk-watermark.v1"
 THRESHOLDS_FILE="${SCRIPT_DIR}/disk-watermark-thresholds.json"
 LOG_FILE="${HOME}/.local/log/onex/disk-watermark.log"
 HOSTNAME_TAG="$(hostname -s 2>/dev/null || echo unknown)"
+# Declared limit for one publish attempt: TERM at the limit, KILL 5s later.
+PUBLISH_TIME_LIMIT_S=30
+TIMEOUT_BIN="$(command -v timeout || command -v gtimeout || true)"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -137,8 +146,7 @@ if ! df -Pk "$target" >/dev/null 2>&1; then
   fi
   target="/"
 fi
-USED_PCT="$(df -Pk "$target" | awk 'NR==2 {gsub(/%/,"",$5); print $5}')"
-AVAIL_KB="$(df -Pk "$target" | awk 'NR==2 {print $4}')"
+read -r USED_PCT AVAIL_KB <<<"$(df -Pk "$target" | awk 'NR==2 {gsub(/%/,"",$5); print $5, $4}')"
 
 if ! [[ "$USED_PCT" =~ ^[0-9]+$ ]] || ! [[ "$AVAIL_KB" =~ ^[0-9]+$ ]]; then
   log "ERROR: could not parse df usage for $target"
@@ -150,7 +158,6 @@ AVAIL_GB=$(( AVAIL_KB / 1024 / 1024 ))
 # Inode use (OMN-17427). The header names the column (GNU: IUse%, BSD: %iused),
 # so the parse does not depend on column order. Fail-soft: unreadable is logged
 # and the byte checks still decide; it is never read as zero.
-INODE_USED_PCT=""
 # BSD df can reject the POSIX/inode flag combination. Its native -i output
 # includes byte columns too, so select the inode header explicitly.
 for inode_flag in -Pi -i; do
@@ -216,36 +223,36 @@ fi
 # (Rule 8, OMN-10741). We never hardcode broker addresses or LAN IPs in source.
 _published=false
 if command -v rpk >/dev/null 2>&1 && [[ -n "${KAFKA_BOOTSTRAP_SERVERS:-}" ]]; then
-  BOOTSTRAP="$KAFKA_BOOTSTRAP_SERVERS"
-  if echo "$EVENT_JSON" | rpk topic produce "$TOPIC" --brokers "$BOOTSTRAP" >>"$LOG_FILE" 2>&1; then
-    log "published $SEVERITY event to $TOPIC via rpk (broker=$BOOTSTRAP)"
+  _rc=0
+  echo "$EVENT_JSON" | "${TIMEOUT_BIN:-timeout}" -k 5 "$PUBLISH_TIME_LIMIT_S" \
+    rpk topic produce "$TOPIC" --brokers "$KAFKA_BOOTSTRAP_SERVERS" >>"$LOG_FILE" 2>&1 || _rc=$?
+  if (( _rc == 0 )); then
+    log "published $SEVERITY event to $TOPIC via rpk (broker=$KAFKA_BOOTSTRAP_SERVERS)"
     _published=true
   else
-    log "FAILED to publish via rpk (broker=$BOOTSTRAP) — falling through to HTTP publish"
+    log "FAILED to publish via rpk (broker=$KAFKA_BOOTSTRAP_SERVERS exit=$_rc; 124/137 = ${PUBLISH_TIME_LIMIT_S}s limit exceeded) — falling through to HTTP publish"
   fi
 fi
 
 if [[ "$_published" == false ]] && [[ -n "${ONEX_BUS_PUBLISH_URL:-}" ]]; then
   # HTTP thin-publish path (Mac / hosts without rpk).
   # ONEX_BUS_PUBLISH_URL must be the complete endpoint URL from the contract.
+  # `||` catches a failing curl: under `set -e` it would end the script unlogged.
+  _rc=0
   _http_status="$(
-    curl -sS -o /dev/null -w "%{http_code}" \
-      -X POST "${ONEX_BUS_PUBLISH_URL}" \
-      -H "Content-Type: application/json" \
-      -d "$EVENT_JSON" 2>>"$LOG_FILE"
-  )"
-  if [[ "$_http_status" =~ ^2 ]]; then
+    ${TIMEOUT_BIN:+"$TIMEOUT_BIN" -k 5 "$PUBLISH_TIME_LIMIT_S"} \
+      curl -sS -o /dev/null -w "%{http_code}" --max-time "$PUBLISH_TIME_LIMIT_S" "${ONEX_BUS_PUBLISH_URL}" \
+      -H "Content-Type: application/json" -d "$EVENT_JSON" 2>>"$LOG_FILE"
+  )" || _rc=$?
+  if (( _rc == 0 )) && [[ "$_http_status" =~ ^2 ]]; then
     log "published $SEVERITY event to $TOPIC via HTTP (url=${ONEX_BUS_PUBLISH_URL} status=${_http_status})"
-    _published=true
   else
-    log "FAILED to publish via HTTP (url=${ONEX_BUS_PUBLISH_URL} status=${_http_status}) — event logged above for manual replay"
+    log "FAILED to publish via HTTP (url=${ONEX_BUS_PUBLISH_URL} status=${_http_status:-none} exit=$_rc; 28/124/137 = ${PUBLISH_TIME_LIMIT_S}s limit exceeded) — event logged above for manual replay"
   fi
 fi
 
-if [[ "$_published" == false ]]; then
-  if [[ -z "${KAFKA_BOOTSTRAP_SERVERS:-}" ]] && [[ -z "${ONEX_BUS_PUBLISH_URL:-}" ]]; then
-    log "KAFKA_BOOTSTRAP_SERVERS and ONEX_BUS_PUBLISH_URL both unset — event logged above for manual replay."
-  fi
+if [[ -z "${KAFKA_BOOTSTRAP_SERVERS:-}${ONEX_BUS_PUBLISH_URL:-}" ]]; then
+  log "KAFKA_BOOTSTRAP_SERVERS and ONEX_BUS_PUBLISH_URL both unset — event logged above for manual replay."
 fi
 
 exit "$EXIT_CODE"

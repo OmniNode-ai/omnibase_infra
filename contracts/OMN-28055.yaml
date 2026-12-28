@@ -1,0 +1,37 @@
+# SPDX-FileCopyrightText: 2026 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: 1.0.0
+ticket_id: OMN-28055
+title: A test fails when one omnibase_core hook rev or the CI core ref differs from the locked tag
+summary: The pins on dev already name a release that carries the widened rule set. This adds the test AC1 names, which fails when one of them is stale. The baseline criteria stay open.
+delivers:
+  - AC1
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn28055-core-rev-parity
+    statement: Every omnibase_core hook rev and the CI core ref name the locked core tag.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: every core hook rev in .pre-commit-config.yaml and the CI core_ref name the omnibase_core release that carries the widened rule set, and the pin parity checks pass -- falsifier: uv run pytest tests/ci/test_core_validators_wired_omn21538.py -q fails when one hook rev still names the old tag'
+evidence_requirements: []
+dod_evidence:
+  - id: dod-omn28055-core-rev-parity
+    description: The parity test passes at the head. It does not exist at the merge base, so the same command fails there.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_core_validators_wired_omn21538.py::test_every_core_rev_and_ci_core_ref_name_the_locked_tag -n 0 -q -p no:cacheprovider
+        cwd: .
+context:
+  accepted_ac_bindings:
+    dod-omn28055-core-rev-parity:
+      - label: AC1
+        criterion_hash: 7a68130e4c0c8d733b2f5f4b3dd44277a36c76bc20b0bdc1cb9bd139d15e6215
+        proposed_by: lane=q-fwh428055-1803
+        accepted_by: lane=accept8-0040
+        accepted_at: '2026-12-27T02:01:31Z'

@@ -432,14 +432,19 @@ _LEGACY_DEFAULT_SCHEMA_SQL_EXACT_PATHS = frozenset(
             "docker/migrations/forward/nodes/node_pr_merged_projection/"
             "0002_grant_omninode_runtime_pr_merged_events.sql"
         ),
+        # OMN-19998: 119 adds a unique index to event_ledger, created by 044 in
+        # the omnibase_infra SERVICE database (declared schema: public), and
+        # one to validation_event_ledger. Like 110, 111 and 117 above, this is
+        # existing service authority, not a new application relation: no
+        # manifest declares public.event_ledger and no qualification form
+        # passes for it. Created-object ownership validation still runs.
+        Path("docker/migrations/forward/119_key_ledger_idempotency_on_record.sql"),
     }
 )
 
 
 def _is_non_deployable_sql_path(relative_path: Path) -> bool:
-    if relative_path in _NON_DEPLOYABLE_SQL_EXACT_PATHS:
-        return True
-    return any(
+    return relative_path in _NON_DEPLOYABLE_SQL_EXACT_PATHS or any(
         relative_path == prefix or relative_path.is_relative_to(prefix)
         for prefix in _NON_DEPLOYABLE_SQL_PREFIXES
     )

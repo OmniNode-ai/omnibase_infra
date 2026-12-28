@@ -189,7 +189,7 @@ from omnibase_infra.event_bus.models.config.model_kafka_connect_retry_policy imp
 )
 from omnibase_infra.event_bus.topic_constants import is_dlq_topic
 from omnibase_infra.event_bus.topic_violation_alerter import TopicViolationAlerter
-from omnibase_infra.handlers.consumer_join_positions import settle_join_positions
+from omnibase_infra.handlers.consumer_join_positions import start_joined
 from omnibase_infra.handlers.handler_consumer_coordinator_rejoin.handler import (
     HandlerConsumerCoordinatorRejoin,
 )
@@ -209,6 +209,9 @@ from omnibase_infra.handlers.projection_failure_fingerprint import (
 from omnibase_infra.mixins import MixinAsyncCircuitBreaker
 from omnibase_infra.models import ModelNodeIdentity
 from omnibase_infra.models.event_bus import ModelReadCommittedTopics
+from omnibase_infra.models.event_bus.model_consumer_parked_bound import (
+    ModelConsumerParkedBound,
+)
 from omnibase_infra.models.event_bus.model_deferred_rewinds import (
     ModelDeferredRewinds,
 )
@@ -595,13 +598,10 @@ class EventBusKafka(
         self._shutdown = False
         self._closing = False
 
-        # Background consumer tasks
         self._consumer_tasks: dict[str, asyncio.Task[None]] = {}
         self._group_consumer_tasks: dict[tuple[str, str], asyncio.Task[None]] = {}
-        # OMN-17427: one bus-level task that restarts a consume task which has
-        # ended or stopped polling while its subscription is registered.
-        # Started with the first consumer, stopped by close().
         self._consume_watchdog_task: asyncio.Task[None] | None = None
+        self._parked_bound = ModelConsumerParkedBound()
         # Monotonic clock for the watchdog and the rejoin supervisors;
         # replaced by a fake in tests so a parked bound need not be waited out.
         self._clock: Callable[[], float] = time.monotonic
@@ -612,6 +612,7 @@ class EventBusKafka(
 
         # Producer lock for independent producer access (avoids deadlock with main lock)
         self._producer_lock = asyncio.Lock()
+        self._discarded_producer_stops: set[asyncio.Task[None]] = set()
         self._transactional_producers: list[KafkaTransactionalProducer] = []
         # OMN-18925: how many connect attempts the last successful start()
         # needed. A broker that answers first time and one that answers on
@@ -881,6 +882,7 @@ class EventBusKafka(
 
         # OMN-27109: the settings store's drain bound, before any record is taken.
         self._config = await self._shutdown_drain.load(self._config)
+        await self._parked_bound.load()
 
         async with self._lock:
             if self._started:
@@ -953,14 +955,7 @@ class EventBusKafka(
                 # Clean up producer on failure to prevent resource leak (thread-safe)
                 async with self._producer_lock:
                     if self._producer is not None:
-                        try:
-                            await self._producer.stop()
-                        except Exception as cleanup_err:  # noqa: BLE001 — boundary: logs warning and degrades
-                            logger.warning(
-                                "Cleanup failed for Kafka producer stop: %s",
-                                cleanup_err,
-                                exc_info=True,
-                            )
+                        await self._stop_producer(self._producer, "start")
                     self._producer = None
                 # Record failure (circuit breaker lock required)
                 async with self._circuit_breaker_lock:
@@ -995,14 +990,7 @@ class EventBusKafka(
                 # Clean up producer on failure to prevent resource leak (thread-safe)
                 async with self._producer_lock:
                     if self._producer is not None:
-                        try:
-                            await self._producer.stop()
-                        except Exception as cleanup_err:  # noqa: BLE001 — boundary: logs warning and degrades
-                            logger.warning(
-                                "Cleanup failed for Kafka producer stop: %s",
-                                cleanup_err,
-                                exc_info=True,
-                            )
+                        await self._stop_producer(self._producer, "start")
                     self._producer = None
                 # Record failure (circuit breaker lock required)
                 async with self._circuit_breaker_lock:
@@ -1157,6 +1145,14 @@ class EventBusKafka(
                 except Exception as e:  # noqa: BLE001 — boundary: logs warning and degrades
                     logger.warning(f"Error stopping producer: {e}")
                 self._producer = None
+
+        if self._discarded_producer_stops:
+            _, unfinished = await asyncio.wait(
+                set(self._discarded_producer_stops), timeout=self._timeout_seconds
+            )
+            for stop in unfinished:
+                stop.cancel()
+            await asyncio.gather(*unfinished, return_exceptions=True)
 
         # Clear subscribers
         async with self._lock:
@@ -1342,14 +1338,7 @@ class EventBusKafka(
         except TimeoutError as e:
             # Clean up the failed producer
             if self._producer is not None:
-                try:
-                    await self._producer.stop()
-                except Exception as cleanup_err:  # noqa: BLE001 — boundary: logs warning and degrades
-                    logger.warning(
-                        "Cleanup failed for Kafka producer stop during recreation: %s",
-                        cleanup_err,
-                        exc_info=True,
-                    )
+                await self._stop_producer(self._producer, "recreation")
             self._producer = None
 
             logger.warning(
@@ -1376,14 +1365,7 @@ class EventBusKafka(
         except Exception as e:
             # Clean up the failed producer
             if self._producer is not None:
-                try:
-                    await self._producer.stop()
-                except Exception as cleanup_err:  # noqa: BLE001 — boundary: logs warning and degrades
-                    logger.warning(
-                        "Cleanup failed for Kafka producer stop during recreation: %s",
-                        cleanup_err,
-                        exc_info=True,
-                    )
+                await self._stop_producer(self._producer, "recreation")
             self._producer = None
 
             logger.warning(
@@ -1404,6 +1386,35 @@ class EventBusKafka(
                     target_name=f"kafka.{self._environment}",
                 ),
             ) from e
+
+    async def _discard_producer(
+        self, failed: AIOKafkaProducer | None, stage: str
+    ) -> None:
+        """Drop the producer only while it is still the failing attempt's (OMN-20867).
+
+        No publish waits for the ``stop()``: it flushes first, and an idempotent
+        producer never expires a batch in flight, so it returns only when the
+        server does. ``close()`` collects the pending stops.
+        """
+        async with self._producer_lock:
+            if failed is None or self._producer is not failed:
+                return
+            self._producer = None
+        stop = asyncio.create_task(self._stop_producer(failed, stage))
+        self._discarded_producer_stops.add(stop)
+        stop.add_done_callback(self._discarded_producer_stops.discard)
+
+    async def _stop_producer(self, producer: AIOKafkaProducer, stage: str) -> None:
+        """Stop ``producer``; an error from ``stop()`` is logged, never raised."""
+        try:
+            await producer.stop()
+        except Exception as cleanup_err:  # noqa: BLE001 — boundary: logs warning and degrades
+            logger.warning(
+                "Cleanup failed for Kafka producer stop during %s: %s",
+                stage,
+                cleanup_err,
+                exc_info=True,
+            )
 
     async def _record_publish_circuit_failure(
         self, topic: str, correlation_id: UUID
@@ -1500,6 +1511,7 @@ class EventBusKafka(
                     topic=topic,
                 )
 
+            producer: AIOKafkaProducer | None = None
             try:
                 # Acquire lock only for producer check and reference capture,
                 # then release before network I/O to avoid serializing all publishes.
@@ -1554,22 +1566,20 @@ class EventBusKafka(
                         topic=topic,
                     )
 
-                future = await producer.send(
-                    # PHYSICAL name: the canonical suffix was validated and
-                    # logged above, and the namespace is applied here so a
-                    # namespaced runtime cannot publish onto the shared
-                    # unprefixed topic (OMN-18891).
-                    self.resolve_bus_binding(topic).physical_topic,
-                    value=value,
-                    key=key,
-                    headers=kafka_headers,
-                )
-
-                # Wait for completion outside lock to allow other operations
-                record_metadata = await asyncio.wait_for(
-                    future,
-                    timeout=self._timeout_seconds,
-                )
+                # OMN-20867: one bound over send() and the acknowledgement. A
+                # send() on a producer stopped while the server was away never
+                # resolves its metadata wait.
+                async with asyncio.timeout(self._timeout_seconds):
+                    future = await producer.send(
+                        # PHYSICAL name: the canonical suffix was validated
+                        # above; a namespaced runtime must not publish onto the
+                        # shared unprefixed topic (OMN-18891).
+                        self.resolve_bus_binding(topic).physical_topic,
+                        value=value,
+                        key=key,
+                        headers=kafka_headers,
+                    )
+                    record_metadata = await future
 
                 # Success - reset circuit breaker (thread-safe)
                 async with self._circuit_breaker_lock:
@@ -1601,18 +1611,7 @@ class EventBusKafka(
                 )
 
             except TimeoutError as e:
-                # Clean up producer on timeout to prevent resource leak (thread-safe)
-                async with self._producer_lock:
-                    if self._producer is not None:
-                        try:
-                            await self._producer.stop()
-                        except Exception as cleanup_err:  # noqa: BLE001 — boundary: logs warning and degrades
-                            logger.warning(
-                                "Cleanup failed for Kafka producer stop during publish: %s",
-                                cleanup_err,
-                                exc_info=True,
-                            )
-                    self._producer = None
+                await self._discard_producer(producer, "publish")
                 last_exception = e
                 await self._record_publish_circuit_failure(
                     topic, headers.correlation_id
@@ -1729,18 +1728,9 @@ class EventBusKafka(
                 #    onex-dev it was the whole mechanism by which one poison
                 #    event opened the shared breaker 108 times in two hours.
                 last_exception = e
-                async with self._producer_lock:
-                    if self._producer is not None:
-                        try:
-                            await self._producer.stop()
-                        except Exception as cleanup_err:  # noqa: BLE001 — boundary: logs warning and degrades
-                            logger.warning(
-                                "Cleanup failed for Kafka producer stop during "
-                                "idempotent-producer state reset: %s",
-                                cleanup_err,
-                                exc_info=True,
-                            )
-                    self._producer = None
+                await self._discard_producer(
+                    producer, "idempotent-producer state reset"
+                )
                 logger.warning(
                     "Idempotent producer state rejected by broker on publish "
                     "(attempt %d/%d) — discarding the producer so the next "
@@ -2690,8 +2680,7 @@ class EventBusKafka(
                 # as subscribe() returns. Resolve every assigned position
                 # before exposing the consumer, within the startup budget.
                 async with asyncio.timeout_at(metadata_retry_deadline):
-                    await consumer.start()
-                    await settle_join_positions(consumer, topic, effective_group_id)
+                    await start_joined(self, consumer, topic, effective_group_id)
                 break  # success — exit retry loop
 
             except asyncio.CancelledError:
@@ -3781,7 +3770,8 @@ class EventBusKafka(
         # A consumer whose start failed is never published; close it so retries
         # every LOST_CONSUMER_RETRY_SECONDS do not leak clients (OMN-19513).
         try:
-            await asyncio.wait_for(consumer.start(), timeout=self._timeout_seconds)
+            async with asyncio.timeout(self._timeout_seconds):
+                await start_joined(self, consumer, topic, effective_group_id)
         except BaseException:
             try:
                 await consumer.stop()
@@ -3815,40 +3805,17 @@ class EventBusKafka(
         task = self._consume_watchdog_task
         if task is not None and not task.done():
             return
-        self._consume_watchdog_task = asyncio.create_task(self._consume_watchdog_loop())
-
-    async def _consume_watchdog_loop(self) -> None:
-        """Sweep the consume tasks every declared interval until shutdown.
-
-        Nothing else reads a consume task back while the bus runs: before
-        OMN-17427 ``_group_consumer_tasks`` was consulted only by shutdown,
-        unsubscribe and a readiness view that one live sibling group could
-        hide. A sweep that raises is logged and the next one runs; the
-        watchdog itself must not be the thing that silently stops.
-        """
-        interval = self._config.consume_task_watchdog_interval_seconds
-        while not self._shutdown:
-            await asyncio.sleep(interval)
-            try:
-                await self._check_consume_tasks()
-            except Exception:
-                logger.exception("consume_task_watchdog_sweep_failed (OMN-17427)")
+        self._consume_watchdog_task = asyncio.create_task(
+            self._parked_bound.watch(self)
+        )
 
     async def _check_consume_tasks(self) -> None:
         """Restart every consume task that has ended or stopped polling.
 
-        A task is restarted when its subscription is still registered and it
-        is either DEAD (``done()`` while the bus runs) or PARKED (alive, with
-        no poll started or finished for longer than
-        ``effective_consume_task_parked_after_seconds``, which may come after
-        aiokafka's own ``max_poll_interval_ms`` has made the member leave its
-        group). The consumer is rebuilt in the same group from committed
-        offsets and a new loop is started, so the group regains a member
-        whether or not the eviction already happened. Each restart is a typed
-        rejoin event, and the rejoin cooldown bounds how often one group is
-        restarted.
+        DEAD is ``done()`` while subscribed; PARKED is no poll for longer than
+        the bound ``_parked_bound`` gives this listener. The restart rejoins the
+        same group, is a typed rejoin event, and is bounded by the cooldown.
         """
-        parked_after = self._config.effective_consume_task_parked_after_seconds
         for consumer_key in list(self._group_consumer_tasks):
             if self._shutdown:
                 return
@@ -3863,6 +3830,7 @@ class EventBusKafka(
                 ):
                     continue
 
+                parked_after = self._parked_bound.seconds_for(self, consumer_key)
                 supervisor = self._rejoin_supervisor_for(topic, group_id)
                 await supervisor.supervise_consume_task(
                     task_done=task.done(),
@@ -3911,7 +3879,7 @@ class EventBusKafka(
                 topic,
                 group_id,
                 idle_seconds,
-                self._config.effective_consume_task_parked_after_seconds,
+                self._parked_bound.applied[consumer_key],
                 extra={"topic": topic, "group_id": group_id},
             )
             task.cancel()

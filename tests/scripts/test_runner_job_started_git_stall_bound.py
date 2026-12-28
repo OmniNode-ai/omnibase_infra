@@ -30,14 +30,19 @@ import pytest
 from omnibase_core.validators.no_unguarded_git_subprocess import (
     scrub_git_location_env,
 )
+from tests.scripts import test_runner_job_started_mirror_rewrite as mirror_tests
 from tests.scripts.test_runner_job_started_mirror_rewrite import (
     HOOK_SCRIPT,
     _functions_only_script,
     _github_env_pairs,
     _has_gnu_realpath_m,
+    _make_mirror_repo,
 )
 
 pytestmark = [pytest.mark.unit]
+
+# The real ``git daemon`` fixture, shared with the mirror rewrite tests.
+mirror_daemon = mirror_tests.mirror_daemon
 
 _DEFAULT_PAIRS = [("http.lowSpeedLimit", "1"), ("http.lowSpeedTime", "60")]
 
@@ -224,3 +229,87 @@ def test_full_script_success_path_flushes_stall_bound(tmp_path: Path) -> None:
     )
     assert result.returncode == 0, result.stderr
     assert _github_env_pairs(github_env) == (2, _DEFAULT_PAIRS)
+
+
+@pytest.mark.skipif(
+    not _has_gnu_realpath_m(),
+    reason="full-script run needs GNU `realpath -m` (Linux CI; absent on BSD/macOS)",
+)
+def test_full_script_writes_one_count_for_rewrites_and_stall_bound(
+    mirror_daemon: tuple[str, int, Path],
+    tmp_path: Path,
+) -> None:
+    """AC1: the stall bound goes to GITHUB_ENV beside the mirror rewrites, and
+    the combined set carries exactly one ``GIT_CONFIG_COUNT``. A second count
+    line would win or lose by write order and silently drop entries, which a
+    parser that keeps the last count cannot see."""
+    host, port, mirror_root = mirror_daemon
+    _make_mirror_repo(mirror_root, "omnimarket", branch="dev")
+    workflow = (
+        "jobs:\n"
+        "  test-job:\n"
+        "    steps:\n"
+        "      - uses: actions/checkout@pin\n"
+        "        with:\n"
+        "          repository: OmniNode-ai/omnimarket\n"
+        "          ref: dev\n"
+    )
+    sha = _make_mirror_repo(
+        mirror_root,
+        "omnibase_infra",
+        branch="dev",
+        files={".github/workflows/test.yml": workflow},
+    )
+    runner_home = tmp_path / "actions-runner"
+    workspace = runner_home / "_work" / "omnibase_infra" / "omnibase_infra"
+    workspace.mkdir(parents=True)
+    github_env = tmp_path / "github_env"
+    github_env.write_text("")
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("OMNI_GIT_LOW_SPEED_LIMIT", "OMNI_GIT_LOW_SPEED_TIME")
+    }
+    env.update(
+        {
+            "RUNNER_HOME": str(runner_home),
+            "GITHUB_WORKSPACE": str(workspace),
+            "GITHUB_ENV": str(github_env),
+            "GITHUB_REPOSITORY": "OmniNode-ai/omnibase_infra",
+            "GITHUB_SERVER_URL": "https://github.com",
+            "GITHUB_SHA": sha,
+            "GITHUB_JOB": "test-job",
+            "GITHUB_WORKFLOW_REF": (
+                "OmniNode-ai/omnibase_infra/.github/workflows/test.yml@refs/heads/dev"
+            ),
+            "OMNI_GIT_MIRROR_HOST": host,
+            "OMNI_GIT_MIRROR_PORT": str(port),
+            "OMNI_GIT_MIRROR_REWRITE_DISABLE": "1",
+        }
+    )
+    result = subprocess.run(
+        ["bash", str(HOOK_SCRIPT)],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
+    lines = github_env.read_text().splitlines()
+    count_lines = [line for line in lines if line.startswith("GIT_CONFIG_COUNT=")]
+    key_indices = [
+        int(line.partition("=")[0].removeprefix("GIT_CONFIG_KEY_"))
+        for line in lines
+        if line.startswith("GIT_CONFIG_KEY_")
+    ]
+    assert len(count_lines) == 1, count_lines
+    assert key_indices == list(range(len(key_indices)))
+    assert count_lines == [f"GIT_CONFIG_COUNT={len(key_indices)}"]
+
+    _, pairs = _github_env_pairs(github_env)
+    mirror_key = f"url.git://{host}:{port}/omnimarket.git.insteadOf"
+    assert (mirror_key, "https://github.com/OmniNode-ai/omnimarket") in pairs
+    for pair in _DEFAULT_PAIRS:
+        assert pair in pairs

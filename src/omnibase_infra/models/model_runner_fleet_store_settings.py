@@ -56,9 +56,10 @@ class ModelRunnerFleetStoreSettings(BaseModel):
         """The remote shell fragment that sets ``p`` to the host's store key prefix, from the host's declaration.
 
         ``bootstrap`` is the shell word naming the host's bootstrap file. The environment wins over that file, and both
-        win over the deployed fleet config's row for the primary host: the config is synced to every runner host, so that
-        row's name is taken only where ``hostname`` matches its ``runner_host``. A host with no name from any of the
-        three gets a prefix that says so, which the store holds no key under, so a read that needs one refuses.
+        win over the deployed fleet config: the config is synced to every runner host, so a row's name is taken only
+        where the row is this machine's own, being the ``runner_host`` row where ``hostname`` matches it, or else the row
+        declared by one of this machine's own addresses (``hostname -I``). A host with no name from any of these gets a
+        prefix that says so, which the store holds no key under, so a read that needs one refuses.
         """
         name = self.host_name_setting
         config = f'"$HOME"/{self.fleet_config_home_relative}'
@@ -66,7 +67,9 @@ class ModelRunnerFleetStoreSettings(BaseModel):
         return (
             f'h="${{{name}:-}}"; [ -n "$h" ] || h="$(sed -n "s/^export //; s/^{name}=//p" {bootstrap} | tr -d \\")" || h=; '
             f'if [ -z "$h" ] && [ -f {config} ]; then onex_p="$(sed -n "s/^runner_host: *//p" {config})"; '
-            f'if [ "${{onex_p%%.*}}" = "$(hostname | cut -d. -f1)" ]; then h="$(sed -n "{row}" {config})"; fi; fi; '
+            f'if [ "${{onex_p%%.*}}" != "$(hostname | cut -d. -f1)" ]; then onex_p=; for onex_a in $(hostname -I); do '
+            f'if grep -qxF "  - host: $onex_a" {config}; then onex_p="$onex_a"; fi; done; fi; '
+            f'if [ -n "$onex_p" ]; then h="$(sed -n "{row}" {config})"; fi; fi; '
             f'p="$(printf %s "$h" | tr a-z A-Z | tr -c A-Z0-9 _)"; p="${{p:-NO_{name}_DECLARED}}"; '
         )
 

@@ -13,6 +13,9 @@ from typing import cast
 
 from omnibase_infra.enums import EnumHandlerType, EnumHandlerTypeCategory
 from omnibase_infra.models.model_runner_drain_policy import ModelRunnerDrainPolicy
+from omnibase_infra.models.model_runner_error_line_policy import (
+    ModelRunnerErrorLinePolicy,
+)
 from omnibase_infra.models.model_runner_pool_retire_request import (
     ModelRunnerPoolRetireRequest,
 )
@@ -33,7 +36,9 @@ _BUSY = 42
 _UNREADABLE = 43
 # Only a CI pool is retired here. A deploy, verify or customer-plane pool shares hosts and name stems with CI pools
 # and serves other work; retiring one needs its own declared verb.
-_RETIRABLE_CLASSES = frozenset({"action", "action-multiarch", "merge-queue"})
+_RETIRABLE_CLASSES = frozenset(
+    {"action", "action-multiarch", "lab-kube", "merge-queue"}
+)
 _DOCKER_ENV = (
     'export PATH="/usr/local/bin:/opt/homebrew/bin:$PATH"; '
     'if test -f "$HOME/.omnibase/runners/docker-cli/config.json"; then '
@@ -134,7 +139,7 @@ class HandlerRunnerPoolRetire:
             stderr=asyncio.subprocess.PIPE,
         )
         try:
-            stdout, _ = await asyncio.wait_for(
+            stdout, stderr = await asyncio.wait_for(
                 process.communicate(stdin), timeout=timeout
             )
         except (TimeoutError, asyncio.CancelledError):
@@ -142,7 +147,10 @@ class HandlerRunnerPoolRetire:
                 process.kill()
             await process.wait()
             raise
-        return cast("int", process.returncode), stdout.decode(errors="replace").strip()
+        code = cast("int", process.returncode)
+        # OMN-26105: a failed gh call hands back why; its stdout is no result.
+        output = stderr if code and argv[0] == "gh" else stdout
+        return code, output.decode(errors="replace").strip()
 
     async def _remote(
         self,
@@ -244,7 +252,8 @@ class HandlerRunnerPoolRetire:
         )
         if rc:
             raise RunnerRetireError(
-                f"Could not read the organization runner registry (gh exit {rc})."
+                "Could not read the organization runner registry "
+                f"(gh exit {rc}): {ModelRunnerErrorLinePolicy().first_line(response)}"
             )
         try:
             rows = [

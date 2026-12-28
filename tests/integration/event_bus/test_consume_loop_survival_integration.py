@@ -132,9 +132,8 @@ class _FakeKafkaConsumer:
     def pause(self, *partitions: TopicPartition) -> None:
         return None
 
-    async def committed(self, partition: TopicPartition) -> int | None:
-        # A group that has committed nothing yet, so the join records its start.
-        return None
+    def subscribe(self, topics: Sequence[str], listener: object) -> None:
+        """The constructor already took the topic; no rebalance is played here."""
 
     async def commit(self, offsets: Mapping[TopicPartition, int]) -> None:
         return None
