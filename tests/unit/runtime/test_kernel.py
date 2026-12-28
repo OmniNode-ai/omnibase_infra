@@ -1322,7 +1322,11 @@ class TestBootstrap:
         assert "auto_wired_joins" in order
         assert order.index("plugin_consumers") < order.index("auto_wired_joins")
 
-    @pytest.mark.parametrize("selected", [False, True], ids=["main", "node-bound"])
+    @pytest.mark.parametrize(
+        ("selected", "group_id"),
+        [(False, "onex-runtime-main"), (True, ""), (True, "onex-runtime-member")],
+        ids=["main", "node-bound", "node-bound-declared"],
+    )
     async def test_bootstrap_hands_the_host_process_a_selection_scoped_service(
         self,
         mock_wire_infrastructure: MagicMock,
@@ -1332,6 +1336,7 @@ class TestBootstrap:
         mock_health_server: MagicMock,
         monkeypatch: pytest.MonkeyPatch,
         selected: bool,
+        group_id: str,
     ) -> None:
         """OMN-18087: a node-bound process joins no consumer group of the main runtime.
 
@@ -1352,6 +1357,10 @@ class TestBootstrap:
         monkeypatch.setenv("LLM_CODER_URL", "http://127.0.0.1:9/v1")
         monkeypatch.delenv("ONEX_RUNTIME_NODE_SELECTION", raising=False)
         monkeypatch.delenv("ONEX_RUNTIME_NODE_EXCLUSION", raising=False)
+        if group_id:
+            monkeypatch.setenv("ONEX_GROUP_ID", group_id)
+        else:
+            monkeypatch.delenv("ONEX_GROUP_ID", raising=False)
         if selected:
             monkeypatch.setenv("ONEX_RUNTIME_NODE_SELECTION", contract_name)
         manifest = ModelAutoWiringManifest(
@@ -1420,7 +1429,7 @@ class TestBootstrap:
         if selected:
             assert host_config["service_name"] != node_name
             assert host_config["service_name"].startswith(node_name)
-            assert host_config["service_name"].endswith(contract_name)
+            assert host_config["service_name"].endswith(group_id or contract_name)
         else:
             assert host_config["service_name"] == node_name
         assert plugin_services == [host_config["service_name"]]
