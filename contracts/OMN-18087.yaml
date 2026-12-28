@@ -284,9 +284,3 @@ dod_evidence:
       - check_type: test_passes
         check_value: "uv run pytest tests/integration/runtime/test_omn18087_member_group_id_per_host.py -q --no-cov"
         cwd: "${OMNI_HOME}/omnibase_infra"
-    ac_bindings:
-      - label: AC16
-        criterion_hash: sha256:bf2f25a2692e1e1a31c6fdfd7153c81dc496fb130a0ea9a6c283fc2d138db936
-        proposed_by: lane=runtime-demand-subs-1405
-        accepted_by: lane=q-rd7060-1025
-        accepted_at: "2026-12-28T10:33:12Z"
