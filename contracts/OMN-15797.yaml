@@ -30,6 +30,16 @@ dod_evidence:
     description: >-
       The store's load and update, and the callback that calls them, run for two customers on one row key against a real Postgres. AC15797002 binding accepted by a second lane: the check passes at the head and fails on the merge-base source.
     source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/integration/db/test_state_store_names_the_customer_omn15797.py -q --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac:
+      - AC15797002
+  - id: dod-omn15797-state-store-criterion-pin
+    description: >-
+      The live AC15797002 criterion is accepted here by hash. The criterion is bound by dod-omn15797-state-store-two-customers; this item carries the pin and no binding.
+    source: manual
     ac_bindings:
       - label: AC15797002
         criterion_hash: sha256:1015a30e20271450290e30e27f4e4cb7d5459adbff3ef96cfc75825407001ea2
@@ -40,8 +50,6 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run pytest tests/integration/db/test_state_store_names_the_customer_omn15797.py -q --no-cov
         cwd: ${OMNI_HOME}/omnibase_infra
-    binds_ac:
-      - AC15797002
   - id: dod-omn15797-state-store-integration-proof
     description: >-
       Lab readback after the runtime image is rolled: the store's load in the running runtime takes the customer.
