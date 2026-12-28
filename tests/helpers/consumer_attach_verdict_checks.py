@@ -1468,6 +1468,90 @@ class ConsumerAttachVerdictChecks:
             )
             assert_covered(verdict, listed=len(listed), groups=2, missing=missing)
 
+    async def check_edge_case_a_projection_with_one_unattached_topic_is_unattached(
+        self,
+    ) -> None:
+        """Old code split_unattached (OMN-16994): one topic with no consumer makes a projection unattached."""
+        alpha = expected_group("alpha", "topic-a")
+        verdict = await self.grade(
+            ModelAttachGradingRequest(
+                expected_groups=(alpha,),
+                live_groups=(alpha,),
+                broker_groups=(listing(alpha.effective_group_id),),
+                projections=(projection("half-one", "topic-a", "t-lost"),),
+            )
+        )
+        assert grade_of(verdict, "projection_attachment") is EnumAttachGrade.DEGRADED, (
+            detail_of(verdict, "projection_attachment")
+        )
+        assert detail_of(verdict, "projection_attachment") == (
+            "1/1 declared projection(s) have no attached consumer and persist nothing: half-one"
+        ), detail_of(verdict, "projection_attachment")
+
+    async def check_edge_case_one_attached_and_one_idle_topic_is_unattached(
+        self,
+    ) -> None:
+        """Old code projection attachment (OMN-21629): what it says today for one attached and one idle topic."""
+        alpha = expected_group("alpha", "topic-a")
+        verdict = await self.grade(
+            ModelAttachGradingRequest(
+                expected_groups=(alpha,),
+                live_groups=(alpha,),
+                broker_groups=(listing(alpha.effective_group_id),),
+                projections=(projection("half-idle", "topic-a", "t-idle"),),
+                idle_topics=("t-idle",),
+            )
+        )
+        actual = (
+            grade_of(verdict, "projection_attachment").value,
+            detail_of(verdict, "projection_attachment"),
+        )
+        assert actual == (
+            "DEGRADED",
+            "1/1 declared projection(s) have no attached consumer and persist nothing: "
+            "half-idle",
+        ), f"one attached and one idle topic graded {actual}"
+
+    async def check_edge_case_critical_outlasts_two_degraded_parts(self) -> None:
+        """OMN-28647 AC1: the worst grade wins; CRITICAL stands beside two DEGRADED parts."""
+        verdict = await self.grade(
+            ModelAttachGradingRequest(
+                sync_groups=(sync_group("group-bad", stalled_seconds=900.0),),
+                deadline_reading=EnumAttachReading.FAILED,
+                deadline_failure=failure("RuntimeError", "deadline read failed"),
+                broker_reading=EnumAttachReading.FAILED,
+                broker_failure=failure("RuntimeError", "broker read failed"),
+            )
+        )
+        assert grade_of(verdict, "consumer_sync") is EnumAttachGrade.CRITICAL, (
+            "two DEGRADED parts lowered CRITICAL"
+        )
+        assert grade_of(verdict, "dispatch_deadline") is EnumAttachGrade.DEGRADED, (
+            "two DEGRADED parts lowered CRITICAL"
+        )
+        assert grade_of(verdict, "consumer_coverage") is EnumAttachGrade.DEGRADED, (
+            "two DEGRADED parts lowered CRITICAL"
+        )
+        assert verdict.grade is EnumAttachGrade.CRITICAL, (
+            "two DEGRADED parts lowered CRITICAL"
+        )
+
+    async def check_edge_case_critical_outlasts_attachment_that_is_not_ready(
+        self,
+    ) -> None:
+        """OMN-28647 AC1: the worst grade wins; attachment that is not ready never lowers it."""
+        verdict = await self.grade(
+            ModelAttachGradingRequest(
+                contracts=(facts("a"),),
+                attempts=(attempt(("a", EnumContractAttachStatus.FAILED)),),
+                sync_groups=(sync_group("group-bad", stalled_seconds=900.0),),
+            )
+        )
+        assert verdict.gate.ready is False, "not-ready attachment lowered CRITICAL"
+        assert verdict.grade is EnumAttachGrade.CRITICAL, (
+            "not-ready attachment lowered CRITICAL"
+        )
+
 
 class ConsumerAttachVerdictDifferenceChecks:
     """Where the old code does what the ticket's words forbid.
@@ -1545,7 +1629,7 @@ class ConsumerAttachVerdictDifferenceChecks:
         assert_named(verdict, "group-lost")
 
     async def check_difference_a_failed_live_read_is_degraded(self) -> None:
-        """OMN-28647 AC1: a failed read is DEGRADED and never HEALTHY. Boundary: the expected groups are all covered."""
+        """OMN-28647 AC1: a failed read is DEGRADED and never HEALTHY. Boundary: the expected groups are all covered, with and without a pending attachment."""
         group = expected_group("alpha", "topic-a")
         verdict = await self.grade(
             ModelAttachGradingRequest(
@@ -1559,6 +1643,18 @@ class ConsumerAttachVerdictDifferenceChecks:
             f"failed live read graded {verdict.grade}"
         )
         assert_named(verdict, "TimeoutError")
+        verdict = await self.grade(
+            ModelAttachGradingRequest(
+                live_reading=EnumAttachReading.FAILED,
+                live_failure=failure("TimeoutError", "registry read timed out"),
+                expected_groups=(group,),
+                broker_groups=(listing(group.effective_group_id),),
+                contracts=(facts("a"),),
+            )
+        )
+        assert verdict.grade is EnumAttachGrade.DEGRADED, (
+            f"failed live read beside a pending attachment graded {verdict.grade}"
+        )
 
     async def check_difference_a_waiting_contract_is_never_counted_missing(
         self,

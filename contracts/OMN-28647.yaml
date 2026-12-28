@@ -9,8 +9,6 @@ interface_change: false
 interfaces_touched: []
 delivers:
   - AC1
-  - AC2
-  - AC4
 context:
   ac_binding_provenance:
     dod-omn28647-old-code:
@@ -107,4 +105,14 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/runtime/health/test_consumer_attach_verdict_checks.py -q -k "old_code and edge_case" -n 0 --no-cov -p no:cacheprovider
+        cwd: .
+  - id: dod-omn28647-list-whole
+    description: The shared checks pass on the current code for a projection with one unattached topic, a CRITICAL part beside two DEGRADED parts or an attachment that is not ready, and the signature list is held against the running code. The test names do not exist at the merge base, so the command selects nothing and fails there.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/health/test_consumer_attach_verdict_checks.py -q -k "old_code and (one_unattached_topic or two_degraded_parts or attachment_that_is_not_ready or signature_list_dimension or signature_list_deadline)" -n 0 --no-cov -p no:cacheprovider
         cwd: .

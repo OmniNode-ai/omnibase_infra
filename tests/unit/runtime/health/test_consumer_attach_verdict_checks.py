@@ -7,11 +7,13 @@ from __future__ import annotations
 import inspect
 import re
 from collections.abc import Callable
-from enum import StrEnum
+from enum import Enum, StrEnum
 from pathlib import Path
+from typing import get_args
 
 import pytest
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
+from pydantic.fields import FieldInfo
 
 from omnibase_infra.event_bus.enum_contract_attach_exclusion_reason import (
     EnumContractAttachExclusionReason,
@@ -19,8 +21,37 @@ from omnibase_infra.event_bus.enum_contract_attach_exclusion_reason import (
 from omnibase_infra.event_bus.enum_contract_attach_status import (
     EnumContractAttachStatus,
 )
+from omnibase_infra.event_bus.model_contract_attach_exclusion import (
+    ModelContractAttachExclusion,
+)
+from omnibase_infra.event_bus.model_contract_attach_result import (
+    ModelContractAttachResult,
+)
+from omnibase_infra.models.health.enum_consumer_stall_reason import (
+    EnumConsumerStallReason,
+)
+from omnibase_infra.models.health.model_consumer_sync_status import (
+    ModelConsumerSyncStatus,
+)
+from omnibase_infra.models.health.model_dispatch_deadline_status import (
+    ModelDispatchDeadlineStatus,
+)
+from omnibase_infra.models.health.model_projection_contract_ref import (
+    ModelProjectionContractRef,
+)
+from omnibase_infra.models.health.model_runtime_health_dimension import (
+    ModelRuntimeHealthDimension,
+)
 from omnibase_infra.runtime.enums.enum_contract_attach_gate_phase import (
     EnumContractAttachGatePhase,
+)
+from omnibase_infra.runtime.health.projection_liveness import MAX_NAMED_PROJECTIONS
+from omnibase_infra.runtime.models.model_contract_attach_gate_status import (
+    ModelContractAttachGateStatus,
+)
+from omnibase_infra.services.service_runtime_health_monitor import (
+    _MAX_NAMED_ORPHANS,
+    _MAX_NAMED_SYNC,
 )
 from tests.helpers import consumer_attach_verdict_records as records
 from tests.helpers.consumer_attach_verdict_checks import (
@@ -34,8 +65,11 @@ from tests.helpers.consumer_attach_verdict_checks import (
     broker_grade_of,
     covered,
     deadline,
+    detail_of,
     exclusion,
+    expected_group,
     facts,
+    failure,
     projection,
     sync_group,
 )
@@ -1010,8 +1044,92 @@ def compares_the_derived_id_over_the_live_one(grade: AttachGrading) -> AttachGra
     return faulty
 
 
+def reads_a_projection_with_any_attached_topic_as_attached(
+    grade: AttachGrading,
+) -> AttachGrading:
+    """Planted fault: one attached topic is enough for a projection."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        attached = {group.topic for group in request.live_groups}
+        return await grade(
+            request.model_copy(
+                update={
+                    "projections": tuple(
+                        p
+                        for p in request.projections
+                        if not attached.intersection(p.subscribe_topics)
+                    )
+                }
+            )
+        )
+
+    return faulty
+
+
+def caps_critical_beside_two_degraded_parts(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: two DEGRADED parts write DEGRADED over a CRITICAL whole."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        verdict = await grade(request)
+        if [d.status for d in verdict.dimensions].count("DEGRADED") >= 2:
+            return verdict.model_copy(update={"grade": EnumAttachGrade.DEGRADED})
+        return verdict
+
+    return faulty
+
+
+def answers_healthy_while_attachment_is_not_ready(
+    grade: AttachGrading,
+) -> AttachGrading:
+    """Planted fault: an attachment that is not ready writes HEALTHY on the whole."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        verdict = await grade(request)
+        if not verdict.gate.ready:
+            return verdict.model_copy(update={"grade": EnumAttachGrade.HEALTHY})
+        return verdict
+
+    return faulty
+
+
+def forgives_a_failed_live_read_while_pending(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: a failed live read is forgiven while attachment is pending."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        verdict = await grade(request)
+        if (
+            request.live_reading is EnumAttachReading.FAILED
+            and request.contracts
+            and not request.attempts
+        ):
+            return verdict.model_copy(update={"grade": EnumAttachGrade.HEALTHY})
+        return verdict
+
+    return faulty
+
+
 #: (check, planted fault, words of the assertion that turns it red)
 POINT_FAULTS = (
+    (
+        "check_edge_case_a_projection_with_one_unattached_topic_is_unattached",
+        reads_a_projection_with_any_attached_topic_as_attached,
+        "All 0 declared",
+    ),
+    (
+        "check_edge_case_one_attached_and_one_idle_topic_is_unattached",
+        excuses_a_projection_with_any_idle_topic,
+        "idle",
+    ),
+    (
+        "check_edge_case_critical_outlasts_two_degraded_parts",
+        caps_critical_beside_two_degraded_parts,
+        "two DEGRADED parts lowered CRITICAL",
+    ),
+    (
+        "check_edge_case_critical_outlasts_attachment_that_is_not_ready",
+        answers_healthy_while_attachment_is_not_ready,
+        "not-ready attachment lowered CRITICAL",
+    ),
     (
         "check_expected_groups_stand_when_the_live_registry_is_empty",
         puts_live_groups_in_place_of_expected,
@@ -1210,6 +1328,11 @@ POINT_FAULTS = (
 )
 
 DIFFERENCE_FAULTS = (
+    (
+        "check_difference_a_failed_live_read_is_degraded",
+        forgives_a_failed_live_read_while_pending,
+        "beside a pending attachment",
+    ),
     (
         "check_difference_a_malformed_entry_never_lowers_a_critical_grade",
         caps_the_whole_beside_a_bad_reading,
@@ -1455,6 +1578,100 @@ DETAIL_PARTS: dict[str, str] = {
 }
 
 
+#: The records of the running code that the request holds or the verdict is built of.
+IMPORTED_RECORDS: tuple[type[BaseModel], ...] = (
+    ModelConsumerSyncStatus,
+    ModelDispatchDeadlineStatus,
+    ModelProjectionContractRef,
+    ModelContractAttachResult,
+    ModelContractAttachExclusion,
+    ModelRuntimeHealthDimension,
+    ModelContractAttachGateStatus,
+)
+#: The two a grading builds itself.
+BUILT_RECORDS = (ModelRuntimeHealthDimension, ModelContractAttachGateStatus)
+IMPORTED_ENUMS: tuple[type[Enum], ...] = (
+    EnumConsumerStallReason,
+    EnumContractAttachStatus,
+    EnumContractAttachExclusionReason,
+    EnumContractAttachGatePhase,
+)
+DIMENSION_ORDER = (
+    "consumer_coverage",
+    "empty_consumer_groups",
+    "topic_coverage",
+    "projection_attachment",
+    "consumer_sync",
+    "dispatch_deadline",
+)
+MAX_NAMED_UNCOVERED = 5
+
+#: How the values of the detail strings are written. Each is held by a
+#: ``test_old_code_signature_list_*`` test against the running code.
+TEXT_FACTS: dict[str, str] = {
+    "dimension status": "a dimension's status is the text value of an EnumAttachGrade member",
+    "dimension order": "the tuple keeps this order, a dimension that is not given is "
+    "left out: " + ", ".join(DIMENSION_ORDER),
+    "seconds": "{deadline}, {stalled}, {window}, {advance} and {min_advance} are "
+    "written with the format spec .0f (whole seconds, a half goes to the even "
+    "number); each source field is required, so there is no missing form",
+    "dispatch_deadline fields": "{orphaned}=orphaned_dispatches, {limit}=orphan_limit, "
+    "{deadline}=deadline_seconds, {expired}=deadline_expiries_total, {names}=orphans",
+    "consumer_sync fields": "{backlog}=backlog_records, {stalled}=stalled_seconds, "
+    "{window}=unready_after_seconds, {advance}=seconds_since_last_record, "
+    "{reason}=reason.value, {rejoin_count}=rejoin_count, {rejoin} only when "
+    "last_rejoin_failed; {max_lag}=largest backlog_records, {min_advance}=smallest "
+    "seconds_since_last_record",
+    "failures": "{error_text}=the failure's error_text, {error_type}=its error_type",
+    "consumer_sync order": f"groups keep the order of sync_groups; the first "
+    f"{_MAX_NAMED_SYNC} are named; the held list takes the first {_MAX_NAMED_SYNC} "
+    "and has no '+{more} more'",
+    "dispatch_deadline order": f"orphans keep their order; the first "
+    f"{_MAX_NAMED_ORPHANS} are named",
+    "topic_coverage order": "live groups keep the order of live_groups; expected "
+    "groups are grouped by contract_name, contracts in order of first appearance, "
+    f"topics in their own order; the first {MAX_NAMED_UNCOVERED} are named",
+    "projection_attachment order": f"unattached names and dormant names are each "
+    f"sorted, and each is cut after the first {MAX_NAMED_PROJECTIONS}",
+    "attempts order": "attempts stand in time order: the boot's first, the newest last",
+    "broker address": "broker_reading NOT_AVAILABLE with broker_client_missing False "
+    "means no address was given; broker_client_missing True means the client library "
+    "is not installed",
+    "broker source": "EnumReadingSource has no member for the broker reading, so no "
+    "malformed entry can name it",
+    "text for a malformed entry or a failed live read": "no detail string is given "
+    "for them; the entry's identity, or the failure's error_type, must stand in a "
+    "dimension detail, and the words around it are free",
+}
+
+
+def _type_name(annotation: object) -> str:
+    kind = inspect.formatannotation(annotation)
+    return re.sub(r"\b(?:[a-z_0-9]+\.)+(?=[A-Z])", "", kind)
+
+
+def _default_text(info: FieldInfo) -> str:
+    if info.is_required():
+        return "required"
+    if info.default_factory is not None:
+        return f"default {info.default_factory.__name__}()"
+    if isinstance(info.default, Enum):
+        return f"default {type(info.default).__name__}.{info.default.name}"
+    return f"default {info.default!r}"
+
+
+def _record_lines(record: type[BaseModel]) -> list[str]:
+    lines = [
+        f"{field}: {_type_name(info.annotation)}  ({_default_text(info)})"
+        for field, info in record.model_fields.items()
+    ]
+    for name, value in vars(record).items():
+        if isinstance(value, property) and value.fget is not None:
+            returns = inspect.signature(value.fget).return_annotation
+            lines.append(f"{name} -> {returns}  (read-only property)")
+    return lines
+
+
 def _signature_list() -> str:
     """The public records and callable a replacement offers, read from the code."""
     lines = [
@@ -1485,24 +1702,39 @@ def _signature_list() -> str:
         if issubclass(record, StrEnum):
             lines += [f"{member.name} = {member.value!r}" for member in record]
         else:
-            for field, info in record.model_fields.items():
-                kind = inspect.formatannotation(info.annotation)
-                kind = re.sub(r"\b(?:[a-z_0-9]+\.)+(?=[A-Z])", "", kind)
-                lines.append(f"{field}: {kind}")
+            lines += _record_lines(record)
         lines.append("```")
     lines += [
         "",
         "`ModelAttachGradingVerdict.dimension(name: str) "
         "-> ModelRuntimeHealthDimension | None`",
         "",
-        "## Gate phase values",
-        "",
-        "```text",
-        *(f"{phase.name} = {phase.value!r}" for phase in EnumContractAttachGatePhase),
-        "```",
-        "",
-        "## Dimension names and detail strings",
+        "## Records of the running code",
     ]
+    for imported in IMPORTED_RECORDS:
+        lines += [
+            "",
+            f"### {imported.__name__}",
+            "",
+            f"Module `{imported.__module__}`.",
+        ]
+        if imported in BUILT_RECORDS:
+            words = ", ".join(f"{field}=..." for field in imported.model_fields)
+            lines.append(f"Built as `{imported.__name__}({words})`.")
+        lines += ["", "```text", *_record_lines(imported), "```"]
+    lines += ["", "## Enums of the running code"]
+    for enum in IMPORTED_ENUMS:
+        lines += [
+            "",
+            f"### {enum.__name__}",
+            "",
+            f"Module `{enum.__module__}`.",
+            "",
+            "```text",
+            *(f"{member.name} = {member.value!r}" for member in enum),
+            "```",
+        ]
+    lines += ["", "## Dimension names and detail strings"]
     for name, shapes in DETAIL_STRINGS.items():
         lines += ["", f"### {name}", "", "```text"]
         lines += [f"{key}: {shape!r}" for key, shape in shapes.items()]
@@ -1510,6 +1742,8 @@ def _signature_list() -> str:
     lines += ["", "## Parts of the detail strings", "", "```text"]
     lines += [f"{key}: {shape!r}" for key, shape in DETAIL_PARTS.items()]
     lines.append("```")
+    lines += ["", "## How the text is written", ""]
+    lines += [f"- {key}: {fact}" for key, fact in TEXT_FACTS.items()]
     return "\n".join(lines) + "\n"
 
 
@@ -1540,6 +1774,161 @@ async def test_old_code_every_detail_has_a_listed_shape() -> None:
             for shape in DETAIL_STRINGS[name].values()
         )
         assert any(re.fullmatch(p, detail) for p in patterns), f"{name}: {detail}"
+
+
+@pytest.mark.asyncio
+async def test_old_code_signature_list_dimension_status_and_order() -> None:
+    """A dimension's status is a grade's text value, and the tuple has one order."""
+    status = ModelRuntimeHealthDimension.model_fields["status"].annotation
+    assert set(get_args(status)) == {grade.value for grade in EnumAttachGrade}
+    expected, listed = covered(1, "STABLE")
+    verdict = await grade_with_old_code(
+        ModelAttachGradingRequest(
+            expected_groups=expected, live_groups=expected, broker_groups=listed
+        )
+    )
+    unaddressed = await grade_with_old_code(
+        ModelAttachGradingRequest(broker_reading=EnumAttachReading.NOT_AVAILABLE)
+    )
+    for seen in (verdict, unaddressed):
+        names = [d.name for d in seen.dimensions]
+        assert names == [n for n in DIMENSION_ORDER if n in names]
+
+
+@pytest.mark.asyncio
+async def test_old_code_signature_list_sync_text() -> None:
+    """The order, cut and rounding of the consumer_sync detail."""
+    faulted = tuple(
+        sync_group(f"g{i}", stalled_seconds=601.5) for i in range(6, -1, -1)
+    )
+    detail = detail_of(
+        await grade_with_old_code(ModelAttachGradingRequest(sync_groups=faulted)),
+        "consumer_sync",
+    )
+    assert re.findall(r"(g\d) lag", detail) == ["g6", "g5", "g4", "g3", "g2"]
+    assert detail.endswith("; +2 more")
+    assert "stalled=602s of 600s window last_advance=602s" in detail
+    held = tuple(sync_group(f"h{i}", stalled_seconds=10.5) for i in range(6, -1, -1))
+    detail = detail_of(
+        await grade_with_old_code(ModelAttachGradingRequest(sync_groups=held)),
+        "consumer_sync",
+    )
+    assert re.findall(r"(h\d) lag", detail) == ["h6", "h5", "h4", "h3", "h2"]
+    assert "more" not in detail
+    assert "stalled=10s" in detail
+
+
+@pytest.mark.asyncio
+async def test_old_code_signature_list_deadline_text() -> None:
+    """The fields that fill the dispatch_deadline detail, their order and rounding."""
+    status = ModelDispatchDeadlineStatus(
+        deadline_seconds=600.5,
+        orphan_limit=4,
+        orphaned_dispatches=5,
+        degrading_orphans=0,
+        deadline_expiries_total=9,
+        oldest_orphan_age_seconds=700.0,
+        orphans=("o5", "o4", "o3", "o2", "o1"),
+    )
+    verdict = await grade_with_old_code(
+        ModelAttachGradingRequest(
+            deadline_reading=EnumAttachReading.ANSWERED, deadline_status=status
+        )
+    )
+    assert detail_of(verdict, "dispatch_deadline") == (
+        "5 abandoned dispatch(es) still running (limit 4, deadline 600s, "
+        "9 expired since start): o5; o4; o3; +2 more"
+    )
+
+
+@pytest.mark.asyncio
+async def test_old_code_signature_list_coverage_order() -> None:
+    """Expected groups are named by contract, live groups as they stand."""
+    groups = tuple(
+        expected_group(name, topic)
+        for name, topic in (("z", "t1"), ("a", "t2"), ("z", "t3"))
+    )
+    for request, order in (
+        (ModelAttachGradingRequest(expected_groups=groups), ["t1", "t3", "t2"]),
+        (
+            ModelAttachGradingRequest(expected_groups=groups, live_groups=groups),
+            ["t1", "t2", "t3"],
+        ),
+    ):
+        detail = detail_of(await grade_with_old_code(request), "topic_coverage")
+        assert re.findall(r"(t\d) \(", detail) == order
+    six = covered(MAX_NAMED_UNCOVERED + 1, "STABLE")[0]
+    detail = detail_of(
+        await grade_with_old_code(ModelAttachGradingRequest(expected_groups=six)),
+        "topic_coverage",
+    )
+    assert detail.endswith(" … +1 more")
+
+
+@pytest.mark.asyncio
+async def test_old_code_signature_list_projection_order() -> None:
+    """Unattached and dormant names are each sorted and each cut."""
+    count = MAX_NAMED_PROJECTIONS + 2
+    lost = [f"lost{i:02d}" for i in range(count)]
+    dormant = [f"wait{i:02d}" for i in range(count)]
+    group = expected_group("alpha", "topic-a")
+    verdict = await grade_with_old_code(
+        ModelAttachGradingRequest(
+            expected_groups=(group,),
+            live_groups=(group,),
+            projections=tuple(
+                projection(name, "t-none") for name in reversed(lost + dormant)
+            ),
+            awaiting_first_request=tuple(dormant),
+        )
+    )
+    detail = detail_of(verdict, "projection_attachment")
+    for names in (lost, dormant):
+        cut = ", ".join(names[:MAX_NAMED_PROJECTIONS]) + ", +2 more"
+        assert cut in detail, detail
+
+
+@pytest.mark.asyncio
+async def test_old_code_signature_list_attempts_and_broker_address() -> None:
+    """The newest attempt stands last, and how no address differs from no client."""
+    verdict = await grade_with_old_code(
+        ModelAttachGradingRequest(
+            contracts=(facts("a"),),
+            attempts=(
+                attempt(("a", EnumContractAttachStatus.FAILED)),
+                attempt(("a", EnumContractAttachStatus.ATTACHED)),
+            ),
+        )
+    )
+    assert verdict.gate.attached_contracts == ("a",)
+    for missing, shape in ((False, "no_address"), (True, "no_client")):
+        verdict = await grade_with_old_code(
+            ModelAttachGradingRequest(
+                broker_reading=EnumAttachReading.NOT_AVAILABLE,
+                broker_client_missing=missing,
+            )
+        )
+        assert (
+            detail_of(verdict, "consumer_coverage")
+            == (DETAIL_STRINGS["consumer_coverage"][shape])
+        )
+
+
+def test_old_code_signature_list_names_no_check_and_no_fault() -> None:
+    """The list names no check, no planted fault and no other helper module."""
+    hidden = {
+        *CHECK_NAMES,
+        *DIFFERENCE_NAMES,
+        *(fault.__name__ for _, fault, _ in POINT_FAULTS),
+        *(fault.__name__ for _, fault, _ in DIFFERENCE_FAULTS),
+        *(fault.__name__ for fault, _ in PLANTED_FAULTS.values()),
+        "consumer_attach_verdict_checks",
+        "consumer_attach_verdict_old_code",
+        "consumer_attach_verdict_reference",
+        "grade_with_",
+    }
+    listed = SIGNATURES.read_text()
+    assert [word for word in sorted(hidden) if word in listed] == []
 
 
 @pytest.mark.asyncio
