@@ -60,9 +60,27 @@ lsn() { if command -v ss >/dev/null 2>&1; then ss -ltn; else lsof -nP -iTCP -sTC
 # gone, its build refused ("not a git repository" on omnibase_core). Removing only this
 # run's key, before the clone and with the work directory, leaves other runs' trees alone.
 drop_source_trees() {
-  local ctx
-  ctx="$(cd "$W" 2>/dev/null && pwd -P || printf '%s' "$W")/root/omnibase_infra"
+  local ctx w=${1:-$W}
+  ctx="$(cd "$w" 2>/dev/null && pwd -P || printf '%s' "$w")/root/omnibase_infra"
   rm -rf "${HOME}/.omnibase/state/deploy_source_trees/${ctx//[!A-Za-z0-9._-]/_}"
+}
+
+# OMN-27689: the teardown phase removes $W. A run whose teardown did not finish
+# leaves its directory, and no later run reuses another holder's key. Remove the
+# directories of this member that have had no top-level change for 6 hours, which
+# is longer than a run lasts. A linked directory was moved by someone: left alone.
+sweep_dead_work() {
+  local d
+  [ -n "${WORK_PREFIX:-}" ] && [ -n "${MEMBER:-}" ] || return 0
+  for d in "$HOME/$WORK_PREFIX"*"-$MEMBER"; do
+    [ -d "$d" ] && [ ! -L "$d" ] && [ "$d" != "$W" ] || continue
+    [ -z "$(find "$d" -maxdepth 1 -mmin -360 | head -1)" ] || continue
+    if drop_source_trees "$d" && rm -rf "$d"; then
+      echo "swept dead work directory ${d##*/}"
+    else
+      echo "dead work directory not removed: ${d##*/}"
+    fi
+  done
 }
 
 # OMN-19064 AC-1: every container of the declared lanes beside a pre-PR slot, by
@@ -446,6 +464,7 @@ snap-pre|snap-post)
   ;;
 clone)
   drop_source_trees
+  sweep_dead_work
   echo "clone start $(ts)"; mkdir -p "$R" "$T"; : "${CLONE_BASE_URL:?CLONE_BASE_URL is set by the driver from the repository layer map}"
   if [ -n "${INFRA_GROUP:-}" ]; then
     fetch_group "$R/omnibase_infra" omnibase_infra "$INFRA_GROUP" "${INFRA_GROUP_BASE:-}" "${INFRA_GROUP_TREE:-}" || { echo "clone failed: group did not build"; exit 1; }

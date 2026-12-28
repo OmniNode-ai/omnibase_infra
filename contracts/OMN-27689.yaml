@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: 2026 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: "1.0.0"
+ticket_id: OMN-27689
+title: A pool run removes the work directories that earlier runs left on its member
+summary: The clone phase removes a member's work directories that have had no top-level change for six hours. No acceptance criterion of the ticket is proved by this change, so none is bound.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+delivers: []
+evidence_requirements:
+  - kind: tests
+    description: The clone phase of the real script removes an old work directory of its member and keeps the others.
+    command: uv run --frozen pytest tests/unit/scripts/test_prepr_pool_dead_work_sweep_omn27689.py -q -n 0 --no-cov -p no:cacheprovider
+dod_evidence:
+  - id: dod-omn27689-dead-work-sweep
+    description: The clean-up of old work directories runs from the real script.
+    source: manual
+    execution_scope: hosted_and_local
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/scripts/test_prepr_pool_dead_work_sweep_omn27689.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .

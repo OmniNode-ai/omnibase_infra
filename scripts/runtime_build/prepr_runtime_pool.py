@@ -2088,7 +2088,7 @@ def run_proof(
 # Set by the driver from the pool config; a params file cannot override them.
 RESERVED_PARAMS = tuple(
     shlex.split(
-        "TAG W MODEL_ENDPOINT CLONE_BASE_URL PROBE_POLL_S DOCKER_CONFIG_MODE SLOT_KIND "
+        "TAG W WORK_PREFIX MEMBER MODEL_ENDPOINT CLONE_BASE_URL PROBE_POLL_S DOCKER_CONFIG_MODE SLOT_KIND "
         "PREPR_SLOT PROJECT MAIN_PORT EFFECTS_PORT SLOT_PORTS POSITIVE_CONTROL "
         "NEIGHBOUR_PROJECTS REASON OVERLAY_FILE POST_UP_COMMAND ONEX_PREPR_LEASE_TOKEN "
         "ONEX_PREPR_LEASE_DIR ONEX_PREPR_REAPER_HELD ONEX_LANE_LOCK_HELD "
@@ -2152,6 +2152,8 @@ def _run_stack(
     env_lines += [
         f"TAG={tag}",
         f"W={work}",
+        f"WORK_PREFIX={shlex.quote(cfg.work_root_prefix)}",
+        f"MEMBER={shlex.quote(host.name)}",
         f"MODEL_ENDPOINT={shlex.quote(cfg.model_endpoint)}",
         f"CLONE_BASE_URL={shlex.quote(settings().clone_base_url())}",
         f"PROBE_POLL_S={settings().probe_poll_s}",
