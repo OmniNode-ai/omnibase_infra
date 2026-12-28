@@ -61,7 +61,7 @@ DIFFERENCE_NAMES = tuple(
     )
 )
 SIGNATURES = (
-    Path(__file__).parents[3] / "helpers" / "consumer_attach_verdict_signatures.md"
+    Path(__file__).parents[1] / "fixtures" / "consumer_attach_verdict_signatures.md"
 )
 
 
