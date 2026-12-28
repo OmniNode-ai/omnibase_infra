@@ -423,6 +423,25 @@ jobs:
 
           kind load docker-image --name onex-lab-boot-gate "${BOOT_TAG}"
 
+      # OMN-17057. The runtime image is the candidate; onex-api is not, and its
+      # base manifest commits a digest that only the deploys replace. The
+      # manifests at dev ask onex-api for `GET /ready`, which that image answered
+      # 404 (run 52127706781). So build it from the tree being applied, deriving
+      # omnimarket from the candidate as the deploy build does.
+      - name: Build onex-api from the manifests' own tree and side-load it (OMN-17057)
+        env:
+          IMAGE_REF: ${{ needs.build-runtime-candidate.outputs.image-ref }}
+        run: |
+          set -euo pipefail
+          ONEX_API_BOOT_TAG="onex-api:boot-gate-${GITHUB_RUN_ID}"
+          CONTEXT="$(dirname ./*/docker/onex-api/Dockerfile)"
+          docker build \
+            --build-arg "RUNTIME_IMAGE=${IMAGE_REF}" \
+            --tag "${ONEX_API_BOOT_TAG}" \
+            "${CONTEXT}"
+          kind load docker-image --name "$(kind get clusters | head -1)" "${ONEX_API_BOOT_TAG}"
+          echo "ONEX_API_BOOT_TAG=${ONEX_API_BOOT_TAG}" >> "$GITHUB_ENV"
+
       - name: Create the in-cluster ECR pull secret from the runner's identity
         run: |
           set -euo pipefail
@@ -613,6 +632,15 @@ jobs:
               exit 1
             fi
           done
+
+      # OMN-17057. The image is side-loaded and in no registry, so the pull
+      # policy is Never: kubelet must not fetch anything in its place.
+      - name: Point onex-api at the image built above (OMN-17057)
+        id: onex-api-image
+        run: |
+          set -euo pipefail
+          kubectl patch deployment/onex-api -n "${LAB_NAMESPACE}" -p \
+            "{\"spec\":{\"template\":{\"spec\":{\"containers\":[{\"name\":\"onex-api\",\"image\":\"${ONEX_API_BOOT_TAG}\",\"imagePullPolicy\":\"Never\"}]}}}}"
 
       # OMN-17702: MIGRATE THE LANE BEFORE WAITING ON THE RUNTIME FAMILY.
       #

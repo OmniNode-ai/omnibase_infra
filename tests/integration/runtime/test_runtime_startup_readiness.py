@@ -27,7 +27,11 @@ from omnibase_infra.event_bus.event_bus_inmemory import EventBusInmemory
 from omnibase_infra.runtime.runtime_host_process import RuntimeHostProcess
 from omnibase_infra.services.health_checker import ServiceHealth
 from tests.helpers.aiohttp_utils import get_aiohttp_bound_port
-from tests.helpers.runtime_helpers import make_runtime_config, seed_mock_handlers
+from tests.helpers.runtime_helpers import (
+    injected_host_parts,
+    make_runtime_config,
+    seed_mock_handlers,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -54,7 +58,9 @@ class TestRuntimeStartupReadiness:
         10-second SLA threshold.
         """
         event_bus = EventBusInmemory()
-        runtime = RuntimeHostProcess(event_bus=event_bus, config=_STARTUP_TEST_CONFIG)
+        runtime = RuntimeHostProcess(
+            **injected_host_parts(), event_bus=event_bus, config=_STARTUP_TEST_CONFIG
+        )
 
         async def noop_populate() -> None:
             pass
@@ -91,7 +97,9 @@ class TestRuntimeStartupReadiness:
         a 200 status with ``status: healthy`` in the JSON body.
         """
         event_bus = EventBusInmemory()
-        runtime = RuntimeHostProcess(event_bus=event_bus, config=_STARTUP_TEST_CONFIG)
+        runtime = RuntimeHostProcess(
+            **injected_host_parts(), event_bus=event_bus, config=_STARTUP_TEST_CONFIG
+        )
         health_server = ServiceHealth(
             runtime=runtime, port=0, version="test-readiness-1.0.0"
         )
@@ -132,7 +140,9 @@ class TestRuntimeStartupReadiness:
         overall ready flag is True.
         """
         event_bus = EventBusInmemory()
-        runtime = RuntimeHostProcess(event_bus=event_bus, config=_STARTUP_TEST_CONFIG)
+        runtime = RuntimeHostProcess(
+            **injected_host_parts(), event_bus=event_bus, config=_STARTUP_TEST_CONFIG
+        )
 
         async def noop_populate() -> None:
             pass

@@ -59,7 +59,11 @@ from omnibase_infra.models.runtime import ModelRuntimeIntrospectionConfig
 from omnibase_infra.runtime.runtime_host_process import RuntimeHostProcess
 from omnibase_infra.services.service_node_introspection import ServiceNodeIntrospection
 from omnibase_infra.topics import SUFFIX_NODE_HEARTBEAT, SUFFIX_NODE_INTROSPECTION
-from tests.helpers.runtime_helpers import make_runtime_config, seed_mock_handlers
+from tests.helpers.runtime_helpers import (
+    injected_host_parts,
+    make_runtime_config,
+    seed_mock_handlers,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -206,6 +210,7 @@ class TestRuntimePublishesOwnIntrospectionThenHeartbeats:
         assert runtime_node_id is not None
 
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             config=make_runtime_config(),
             introspection_service=service,
@@ -279,6 +284,7 @@ class TestRuntimeRefusesWhenHeartbeatCannotStart:
         )
 
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             config=make_runtime_config(),
             introspection_service=service,
@@ -349,6 +355,7 @@ class TestControlOldBehaviourNoService:
         """
         HandlerRuntimeIntrospectionStartup.reset_refusal_counts()
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             event_bus=event_bus,
             config=make_runtime_config(),
             introspection_service=None,

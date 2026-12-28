@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
 # SPDX-License-Identifier: MIT
-"""OMN-21351: ratchet the registry toward no Dependabot version updates."""
+"""OMN-21351: no registry clone declares a Dependabot version-update schedule."""
 
 from __future__ import annotations
 
@@ -15,24 +15,13 @@ pytestmark = pytest.mark.unit
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-# Anti-growth baseline measured on 2026-10-24 at origin/dev: these clones declared
-# schedules when this ratchet landed, either with an OMN-21351 removal PR still in
-# flight (omnibase_core, omniclaude, omniintelligence) or with none yet. It may
-# only shrink and must reach empty, which is what satisfies OMN-21351 AC1; a repo
-# not covered here fails the ratchet the moment it declares a schedule.
-PENDING_REMOVAL = frozenset(
-    {
-        "omnibase_core",
-        "omniclaude",
-        "omniintelligence",
-        "omnibase_spi",
-        "omnimemory",
-    }
+_PLANTED = (
+    'version: 2\nupdates: [{package-ecosystem: pip, directory: "/", '
+    "schedule: {interval: weekly}}]\n"
 )
-# Registry repos the public-repository hygiene gate bars this file from naming
-# also still declared schedules on the same date; this many offenders beyond
-# PENDING_REMOVAL are tolerated until their removal PRs land, then it goes to 0.
-UNNAMED_PENDING_COUNT = 2
+_REGISTRY_REPOS: list[str] = yaml.safe_load(
+    (REPO_ROOT / "config" / "lab_proof_profiles.yaml").read_text(encoding="utf-8")
+)["registry_repos"]
 
 
 def declared_version_update_schedules(text: str) -> list[str]:
@@ -68,6 +57,21 @@ def scan_clones(root: Path, repos: Sequence[str]) -> dict[str, list[str]]:
     return offenders
 
 
+def assert_no_clone_schedules(root: Path, registry_repos: Sequence[str]) -> None:
+    # This repo's own checkout is judged strictly by
+    # test_no_dependabot_version_updates_in_this_repo; its canonical clone lags a
+    # merge, so it is not read here.
+    others = [repo for repo in registry_repos if not repo.endswith("/omnibase_infra")]
+    offenders = scan_clones(root, others)
+    # The registry root is itself a registry clone, with no directory under root.
+    own = root / ".github" / "dependabot.yml"
+    if own.exists():
+        ecosystems = declared_version_update_schedules(own.read_text(encoding="utf-8"))
+        if ecosystems:
+            offenders["registry root"] = ecosystems
+    assert not offenders, f"Dependabot version-update schedules declared: {offenders}"
+
+
 def test_no_dependabot_version_updates_in_this_repo() -> None:
     path = REPO_ROOT / ".github" / "dependabot.yml"
     if path.exists():
@@ -83,26 +87,36 @@ def test_no_dependabot_version_updates_in_registry_clones(
     root = Path(os.environ.get("OMNI_HOME") or REPO_ROOT.parent)
     # This repo's own checkout is judged strictly by the first test; its
     # canonical clone lags a merge, so it is not read here.
-    others = [repo for repo in registry_repos if not repo.endswith("/omnibase_infra")]
-    offenders = scan_clones(root, others)
-    unexpected = {
-        name: ecosystems
-        for name, ecosystems in offenders.items()
-        if name not in PENDING_REMOVAL
-    }
-    assert len(unexpected) <= UNNAMED_PENDING_COUNT, (
-        f"Dependabot version-update schedules beyond the baseline: {unexpected}"
-    )
+    assert_no_clone_schedules(root, registry_repos)
+
+
+@pytest.mark.parametrize(
+    "repo", [r for r in _REGISTRY_REPOS if not r.endswith("/omnibase_infra")]
+)
+def test_no_dependabot_version_updates_refuses_a_plant_in_every_repo(
+    tmp_path: Path, repo: str
+) -> None:
+    path = tmp_path / repo.rsplit("/", 1)[-1] / ".github" / "dependabot.yml"
+    path.parent.mkdir(parents=True)
+    path.write_text(_PLANTED, encoding="utf-8")
+    with pytest.raises(AssertionError, match="version-update schedules"):
+        assert_no_clone_schedules(tmp_path, _REGISTRY_REPOS)
+
+
+def test_no_dependabot_version_updates_refuses_a_plant_at_the_registry_root(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / ".github" / "dependabot.yml"
+    path.parent.mkdir(parents=True)
+    path.write_text(_PLANTED, encoding="utf-8")
+    with pytest.raises(AssertionError, match="version-update schedules"):
+        assert_no_clone_schedules(tmp_path, _REGISTRY_REPOS)
 
 
 def test_no_dependabot_version_updates_detects_planted_schedule(tmp_path: Path) -> None:
     path = tmp_path / "scheduled" / ".github" / "dependabot.yml"
     path.parent.mkdir(parents=True)
-    path.write_text(
-        'version: 2\nupdates: [{package-ecosystem: pip, directory: "/", '
-        "schedule: {interval: weekly}}]\n",
-        encoding="utf-8",
-    )
+    path.write_text(_PLANTED, encoding="utf-8")
     assert scan_clones(tmp_path, ["OmniNode-ai/scheduled"]) == {"scheduled": ["pip"]}
 
 
@@ -163,10 +177,3 @@ def test_no_dependabot_version_updates_registry_is_nonempty(
 ) -> None:
     assert registry_repos
     assert "OmniNode-ai/omnibase_infra" in registry_repos
-
-
-def test_no_dependabot_version_updates_pending_names_are_registry_repos(
-    registry_repos: list[str],
-) -> None:
-    names = {repo.rsplit("/", 1)[-1] for repo in registry_repos}
-    assert names >= PENDING_REMOVAL

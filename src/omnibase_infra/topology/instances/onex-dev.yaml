@@ -153,6 +153,7 @@ databases:
               - pr_state
               - prod_promotion_gate_decisions
               - projection_watermarks
+              - required_contexts
               - runner_fleet_liveness
               - runtime_error_fingerprints
               - savings_correlation_finalizations
@@ -277,6 +278,7 @@ databases:
               - delegation_budget_applied_events
               - delegation_budget_state
               - delegation_capability_cells
+              - delegation_capability_code_jobs
               - delegation_dispositions
               - delegation_eval_item_verdicts
               - delegation_eval_items
@@ -336,6 +338,7 @@ databases:
               - delegation_budget_applied_events
               - delegation_budget_state
               - delegation_capability_cells
+              - delegation_capability_code_jobs
               - delegation_dispositions
               - delegation_eval_item_verdicts
               - delegation_eval_items
@@ -450,7 +453,9 @@ databases:
               - code_eval_trial_state
               - delegation_workflow_state
               - floor_fill_state
+              - function_generation_workflow_state
               - infra_routing_decisions
+              - lab_fill_workflow_state
               - pr_landing_workflow_state
               - session_phase_state
               - work_state_panel_state

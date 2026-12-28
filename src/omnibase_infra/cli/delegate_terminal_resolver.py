@@ -57,7 +57,6 @@ from omnibase_infra.models.delegation.model_delegate_boundary_failure_envelope i
 )
 
 __all__ = [
-    "REPLY_TIMEOUT_WORKFLOW_RESULT",
     "DelegateReplyTimeoutError",
     "DelegateTerminalUnresolvedError",
     "is_reply_timeout",
@@ -105,36 +104,32 @@ def reply_timeout_error(envelope: dict[str, object]) -> DelegateReplyTimeoutErro
     """The error for a receipt that :func:`is_reply_timeout` accepted."""
     result = envelope.get("result")
     summary = result if isinstance(result, dict) else {}
+    # OMN-18925 AC15: the wait is the run's own elapsed time, start to end of wait.
+    elapsed_ms = envelope.get("duration_ms")
+    waited = (
+        f" after waiting {round(elapsed_ms / 1000)} s from the start of the run"
+        if isinstance(elapsed_ms, int)
+        else ""
+    )
     return DelegateReplyTimeoutError(
         f"delegate run {envelope.get('run_id')} ended with cause "
-        f"{REPLY_TIMEOUT_WORKFLOW_RESULT}: the command was published (wire "
+        f"{REPLY_TIMEOUT_WORKFLOW_RESULT}{waited}: the command was published (wire "
         f"correlation id {summary.get('wire_correlation_id')}) and the receipt "
         "carries no resolvable delegation terminal, because none arrived before "
         "the wait ended"
     )
 
 
-def _absent_fields(error: ValidationError) -> tuple[str, ...]:
-    """Name the required fields a carrier did not supply, in report order.
-
-    Only ``missing`` errors are reported. A type or value error on a field that
-    IS present is a different failure and is reported through the raw error
-    text instead, because "``attempts`` is absent" and "``attempts`` is a
-    string" want different fixes.
-    """
-    names: list[str] = []
-    for detail in error.errors():
-        if detail.get("type") != "missing":
-            continue
-        location = ".".join(str(part) for part in detail.get("loc", ()))
-        if location and location not in names:
-            names.append(location)
-    return tuple(names)
-
-
 def _describe(error: ValidationError) -> str:
     """Say why one carrier shape did not validate, preferring absent field names."""
-    absent = _absent_fields(error)
+    # Only ``missing`` errors name fields: "``attempts`` is absent" and
+    # "``attempts`` is a string" want different fixes.
+    absent = dict.fromkeys(
+        ".".join(str(part) for part in detail.get("loc", ()))
+        for detail in error.errors()
+        if detail.get("type") == "missing"
+    )
+    absent.pop("", None)
     if absent:
         return "absent required field(s) " + ", ".join(absent)
     return f"validation failed: {error.errors(include_url=False)}"

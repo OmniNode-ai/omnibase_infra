@@ -1088,6 +1088,8 @@ file_sha256() {
   sha256sum "$1" | awk '{print $1}'
 }
 
+# No {n} repetition in these awk patterns: mawk 1.3.4 20200120, the awk of the postgres:16.4 image, does not know it, and
+# every row was refused there (OMN-28271).
 validate_application_migration_manifest() {
   for manifest_file in \
     "$APPLICATION_MIGRATION_MANIFEST" \
@@ -1113,7 +1115,7 @@ validate_application_migration_manifest() {
     path_parts[3] !~ /^[A-Za-z0-9_][A-Za-z0-9_.-]*[.]sql$/ { exit 1 }
     $2 != expected_owner || $3 != expected_owner || $5 != expected_version { exit 1 }
     $4 != "tenant" && $4 != "omninode_internal" { exit 1 }
-    $6 !~ /^[0-9a-f]{64}$/ { exit 1 }
+    length($6) != 64 || $6 !~ /^[0-9a-f]+$/ { exit 1 }
   ' "$APPLICATION_MIGRATION_MANIFEST"; then
     echo "[forward-migration] FATAL: malformed or unknown stream/owner/domain in application migration manifest" >&2
     exit 1
@@ -1127,7 +1129,7 @@ validate_application_migration_manifest() {
     path_count != 3 || path_parts[1] != "nodes" { exit 1 }
     path_parts[2] !~ /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/ { exit 1 }
     path_parts[3] !~ /^[A-Za-z0-9_][A-Za-z0-9_.-]*[.]sql$/ { exit 1 }
-    $2 != expected_version || $3 !~ /^[0-9a-f]{64}$/ { exit 1 }
+    $2 != expected_version || length($3) != 64 || $3 !~ /^[0-9a-f]+$/ { exit 1 }
     $4 !~ /^OMN-[0-9]+$/ || $5 == "" { exit 1 }
   ' "$APPLICATION_MIGRATION_BLOCKS"; then
     echo "[forward-migration] FATAL: malformed application migration block declaration" >&2

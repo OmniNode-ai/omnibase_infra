@@ -24,7 +24,7 @@ import pytest
 from omnibase_infra.event_bus.event_bus_inmemory import EventBusInmemory
 from omnibase_infra.runtime.runtime_host_process import RuntimeHostProcess
 from omnibase_infra.services.health_checker import ServiceHealth
-from tests.helpers.runtime_helpers import seed_mock_handlers
+from tests.helpers.runtime_helpers import injected_host_parts, seed_mock_handlers
 
 # Test config required for RuntimeHostProcess (OMN-1602)
 # RuntimeHostProcess now requires service_name and node_name for consumer group derivation
@@ -50,7 +50,9 @@ class TestShutdownHealthIntegration:
         """
         # Arrange
         event_bus = EventBusInmemory()
-        runtime = RuntimeHostProcess(event_bus=event_bus, config=_SHUTDOWN_TEST_CONFIG)
+        runtime = RuntimeHostProcess(
+            **injected_host_parts(), event_bus=event_bus, config=_SHUTDOWN_TEST_CONFIG
+        )
 
         # Patch _populate_handlers_from_registry to prevent handler instantiation
         # failures from the singleton registry affecting the test
@@ -90,7 +92,9 @@ class TestShutdownHealthIntegration:
         """
         # Arrange
         event_bus = EventBusInmemory()
-        runtime = RuntimeHostProcess(event_bus=event_bus, config=_SHUTDOWN_TEST_CONFIG)
+        runtime = RuntimeHostProcess(
+            **injected_host_parts(), event_bus=event_bus, config=_SHUTDOWN_TEST_CONFIG
+        )
 
         async def noop_populate() -> None:
             pass
@@ -134,7 +138,9 @@ class TestShutdownHealthIntegration:
         """
         # Arrange
         event_bus = EventBusInmemory()
-        runtime = RuntimeHostProcess(event_bus=event_bus, config=_SHUTDOWN_TEST_CONFIG)
+        runtime = RuntimeHostProcess(
+            **injected_host_parts(), event_bus=event_bus, config=_SHUTDOWN_TEST_CONFIG
+        )
         # Use port 0 for automatic port assignment to avoid conflicts
         health_server = ServiceHealth(runtime=runtime, port=0, version="test-1.0.0")
 
@@ -192,7 +198,9 @@ class TestShutdownHealthIntegration:
         """
         # Arrange
         event_bus = EventBusInmemory()
-        runtime = RuntimeHostProcess(event_bus=event_bus, config=_SHUTDOWN_TEST_CONFIG)
+        runtime = RuntimeHostProcess(
+            **injected_host_parts(), event_bus=event_bus, config=_SHUTDOWN_TEST_CONFIG
+        )
         health_server = ServiceHealth(runtime=runtime, port=0, version="test-1.0.0")
 
         async def noop_populate() -> None:
@@ -245,7 +253,9 @@ class TestShutdownHealthIntegration:
 
         # Arrange
         event_bus = EventBusInmemory()
-        runtime = RuntimeHostProcess(event_bus=event_bus, config=_SHUTDOWN_TEST_CONFIG)
+        runtime = RuntimeHostProcess(
+            **injected_host_parts(), event_bus=event_bus, config=_SHUTDOWN_TEST_CONFIG
+        )
         health_server = ServiceHealth(runtime=runtime, port=0, version="test-1.0.0")
 
         async def noop_populate() -> None:
@@ -296,7 +306,9 @@ class TestShutdownHealthIntegration:
         """
         # Arrange
         event_bus = EventBusInmemory()
-        runtime = RuntimeHostProcess(event_bus=event_bus, config=_SHUTDOWN_TEST_CONFIG)
+        runtime = RuntimeHostProcess(
+            **injected_host_parts(), event_bus=event_bus, config=_SHUTDOWN_TEST_CONFIG
+        )
 
         async def noop_populate() -> None:
             pass
@@ -328,7 +340,9 @@ class TestShutdownHealthIntegration:
         """
         # Arrange
         event_bus = EventBusInmemory()
-        runtime = RuntimeHostProcess(event_bus=event_bus, config=_SHUTDOWN_TEST_CONFIG)
+        runtime = RuntimeHostProcess(
+            **injected_host_parts(), event_bus=event_bus, config=_SHUTDOWN_TEST_CONFIG
+        )
 
         async def noop_populate() -> None:
             pass
@@ -360,7 +374,9 @@ class TestShutdownHealthIntegration:
         """
         # Arrange
         event_bus = EventBusInmemory()
-        runtime = RuntimeHostProcess(event_bus=event_bus, config=_SHUTDOWN_TEST_CONFIG)
+        runtime = RuntimeHostProcess(
+            **injected_host_parts(), event_bus=event_bus, config=_SHUTDOWN_TEST_CONFIG
+        )
 
         async def noop_populate() -> None:
             pass
@@ -400,7 +416,9 @@ class TestServiceHealthShutdownBehavior:
         """
         # Arrange
         event_bus = EventBusInmemory()
-        runtime = RuntimeHostProcess(event_bus=event_bus, config=_SHUTDOWN_TEST_CONFIG)
+        runtime = RuntimeHostProcess(
+            **injected_host_parts(), event_bus=event_bus, config=_SHUTDOWN_TEST_CONFIG
+        )
         health_server = ServiceHealth(runtime=runtime, port=0)
 
         async def noop_populate() -> None:
@@ -431,7 +449,9 @@ class TestServiceHealthShutdownBehavior:
         """
         # Arrange - runtime never started
         event_bus = EventBusInmemory()
-        runtime = RuntimeHostProcess(event_bus=event_bus, config=_SHUTDOWN_TEST_CONFIG)
+        runtime = RuntimeHostProcess(
+            **injected_host_parts(), event_bus=event_bus, config=_SHUTDOWN_TEST_CONFIG
+        )
         health_server = ServiceHealth(runtime=runtime, port=0)
 
         await health_server.start()
@@ -466,7 +486,9 @@ class TestServiceHealthShutdownBehavior:
         """
         # Arrange
         event_bus = EventBusInmemory()
-        runtime = RuntimeHostProcess(event_bus=event_bus, config=_SHUTDOWN_TEST_CONFIG)
+        runtime = RuntimeHostProcess(
+            **injected_host_parts(), event_bus=event_bus, config=_SHUTDOWN_TEST_CONFIG
+        )
         health_server = ServiceHealth(runtime=runtime, port=0)
 
         async def noop_populate() -> None:

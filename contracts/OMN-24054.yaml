@@ -1,0 +1,55 @@
+# SPDX-FileCopyrightText: 2026 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: "1.0.0"
+ticket_id: OMN-24054
+title: Every runner pool shares one terraform plugin cache and cleans its work folder and old runner logs after each job
+summary: Every runner pool compose file mounts one shared terraform plugin cache off the system disk (six pool files on hosts with no measured second disk use one named volume) and runs the job-completed hook with a declared log age limit. Only AC5 is delivered; AC1 to AC4, about the host retention node, stay open.
+delivers: [AC5]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn24054-runner-disk
+    statement: Runner pools keep one terraform plugin cache per pool off the container layer and leave no checkout or old runner log behind, with the shared cache held under its declared size cap.
+    acceptance:
+      - id: AC5
+        statement: 'AC5: isolated: every runner pool mounts one shared read-mostly terraform plugin cache off the system disk, and the job-completed hook on every runner clears checkouts and runner log files older than its declared limit -- falsifier: uv run pytest tests/scripts/test_runner_job_completed_clean_omn27865.py -q fails at the merge base and passes on the change'
+evidence_requirements:
+  - kind: tests
+    description: The compose files, the hook text in them, the job-started script and the cache policy are read by the test file; no host, token or credential is used.
+    command: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/scripts/test_runner_job_completed_clean_omn27865.py -q -n 0 --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn24054-runner-cache-and-hook
+    description: Reads every runner pool compose file, runs the hook text each carries and the pre-job reset over scratch runner homes. Fails at the merge base.
+    source: manual
+    binds_ac: [AC5]
+    checks:
+      - check_type: test_passes
+        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/scripts/test_runner_job_completed_clean_omn27865.py -q -n 0 --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn24054-compose-deploy-render
+    description: Every runner compose file carries the cache mount, the hook, the log limit and the cache size cap, and Docker renders it where Docker exists. Exits non-zero at the merge base. No host, token or credential is used.
+    source: manual
+    binds_ac: [AC5]
+    checks:
+      - check_type: command
+        check_value: "bash -c 'for f in docker/docker-compose.runners*.yml; do grep -q /.cache/terraform-plugins $f && grep -q runner-job-completed $f && grep -q RUNNER_DIAG_LOG_MAX_AGE_DAYS $f && grep -q RUNNER_TERRAFORM_PLUGIN_CACHE_MAX_MB $f && if command -v docker >/dev/null 2>&1; then docker compose -f $f config --no-interpolate >/dev/null; fi || exit 1; done'"
+        cwd: .
+  - id: dod-omn24054-ac5-accepted
+    description: >-
+      AC5 binding accepted by a second lane. The criterion's test passes at the head (244 passed), fails against the merge base compose files (174 failed, 70 passed), and fails on a fault planted per clause.
+    source: manual
+    ac_bindings:
+      - label: AC5
+        criterion_hash: sha256:586f9a9072752f5bf2f4f84f3142f7b70a7a5956a5b352baf23bba2d7ab04369
+        proposed_by: lane=q-runnercachefix24054-0925
+        accepted_by: lane=q-rd7055c-1532
+        accepted_at: '2026-12-27T16:50:00Z'
+    checks:
+      - check_type: test_passes
+        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/scripts/test_runner_job_completed_clean_omn27865.py -q -n 0 --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra

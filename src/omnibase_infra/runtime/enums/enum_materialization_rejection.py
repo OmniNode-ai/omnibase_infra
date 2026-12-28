@@ -2,19 +2,15 @@
 # SPDX-License-Identifier: MIT
 """Materialization rejection reason enum for dynamic contract wiring (OMN-11244)."""
 
-from __future__ import annotations
-
 from enum import Enum
 
 
 class EnumMaterializationRejection(str, Enum):
-    """Reason a materialize_cached_contract() call was rejected."""
-
     VERSION_CONFLICT = "version_conflict"
     HASH_MISMATCH = "hash_mismatch"
     PROFILE_MISMATCH = "profile_mismatch"
     HANDLER_ALLOWLIST = "handler_allowlist"
     PARSE_FAILURE = "parse_failure"
-
-
-__all__ = ["EnumMaterializationRejection"]
+    NO_SUBSCRIPTIONS = "no_subscriptions"
+    NO_EVENT_BUS = "no_event_bus"
+    WIRING_FAILED = "wiring_failed"

@@ -45,6 +45,7 @@ Helper functions available for direct import:
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import os
 import signal
 import socket
@@ -244,8 +245,49 @@ def project_root() -> Path:
     return PROJECT_ROOT
 
 
-@pytest.fixture(scope="session")
+def inmemory_mount_args(image_stamp: list[str], host_dir: Path) -> list[str]:
+    """Write the inmemory config and its stamp; return the ``docker run`` args.
+
+    Args:
+        image_stamp: Lines of the image's build-time ``contracts_runtime.sha256``.
+        host_dir: Directory the two mounted files are written into.
+    """
+    import yaml
+
+    baked = PROJECT_ROOT / "contracts" / "runtime" / "runtime_config.yaml"
+    data = yaml.safe_load(baked.read_text(encoding="utf-8"))
+    data["event_bus"]["type"] = "inmemory"
+    data["event_bus"]["profile"] = "local"
+    host_cfg = host_dir / "runtime_config.yaml"
+    host_cfg.write_text(yaml.safe_dump(data), encoding="utf-8")
+
+    edited = f"{hashlib.sha256(host_cfg.read_bytes()).hexdigest()}  ./{baked.name}"
+    stamp = [
+        edited if line.partition("  ")[2] == f"./{baked.name}" else line
+        for line in image_stamp
+    ]
+    # The image stamps the tree twice, so a file may have two lines.
+    assert edited in stamp, f"image stamp does not list {baked.name}"
+    host_stamp = host_dir / "contracts_runtime.sha256"
+    host_stamp.write_text("\n".join(stamp) + "\n", encoding="utf-8")
+
+    # The container runs as a non-root user; make the mounts world-readable.
+    host_cfg.chmod(0o644)
+    host_stamp.chmod(0o644)
+    host_dir.chmod(0o755)
+    return [
+        "-v",
+        f"{host_cfg}:/app/contracts/runtime/runtime_config.yaml:ro",
+        "-v",
+        f"{host_stamp}:/tmp/inmemory-contracts.sha256:ro",
+        "-e",
+        "ONEX_CONTRACTS_STAMP_PATH=/tmp/inmemory-contracts.sha256",
+    ]
+
+
+@pytest.fixture(scope="module")
 def inmemory_runtime_config_mount(
+    built_test_image: str,
     tmp_path_factory: pytest.TempPathFactory,
 ) -> list[str]:
     """``docker run`` args mounting an inmemory runtime config over the baked one.
@@ -258,24 +300,30 @@ def inmemory_runtime_config_mount(
     configured form), and returns the ``-v`` arguments that bind-mount it
     read-only over ``/app/contracts/runtime/runtime_config.yaml``. Everything
     else in the baked config (name, topics, ingress) is preserved.
-    """
-    import yaml
 
-    baked = PROJECT_ROOT / "contracts" / "runtime" / "runtime_config.yaml"
-    data = yaml.safe_load(baked.read_text(encoding="utf-8"))
-    data["event_bus"]["type"] = "inmemory"
-    data["event_bus"]["profile"] = "local"
-    host_cfg = tmp_path_factory.mktemp("inmemory-runtime-config") / (
-        "runtime_config.yaml"
+    OMN-25856: the entrypoint refuses a runtime contract the image did not
+    stamp. The fixture therefore also mounts the image's own stamp with the
+    one line for ``runtime_config.yaml`` rewritten for the edited copy, so the
+    guard still judges every other file.
+    """
+    image_stamp = subprocess.run(
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--entrypoint",
+            "cat",
+            built_test_image,
+            "/app/config/contracts_runtime.sha256",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=True,
+    ).stdout.splitlines()
+    return inmemory_mount_args(
+        image_stamp, tmp_path_factory.mktemp("inmemory-runtime-config")
     )
-    host_cfg.write_text(yaml.safe_dump(data), encoding="utf-8")
-    # The container runs as a non-root user; make the mount world-readable.
-    host_cfg.chmod(0o644)
-    host_cfg.parent.chmod(0o755)
-    return [
-        "-v",
-        f"{host_cfg}:/app/contracts/runtime/runtime_config.yaml:ro",
-    ]
 
 
 @pytest.fixture(scope="session")

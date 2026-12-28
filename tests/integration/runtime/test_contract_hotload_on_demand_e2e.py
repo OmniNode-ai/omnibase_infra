@@ -50,6 +50,7 @@ from omnibase_infra.runtime.registry.registry_protocol_binding import (
 )
 from omnibase_infra.runtime.runtime_host_process import RuntimeHostProcess
 from omnibase_infra.runtime.runtime_profile import resolve_runtime_profile_name
+from tests.helpers.runtime_helpers import injected_host_parts
 
 pytestmark = pytest.mark.integration
 
@@ -85,6 +86,7 @@ def _process(bus: EventBusInmemory, baseline: Path) -> RuntimeHostProcess:
     registry = RegistryProtocolBinding()
     registry.register("http", cast("type[ProtocolContainerAware]", HandlerHttpRest))
     return RuntimeHostProcess(
+        **injected_host_parts(),
         event_bus=bus,
         handler_registry=registry,
         contract_paths=[str(baseline)],

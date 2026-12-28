@@ -612,6 +612,7 @@ class EventBusKafka(
 
         # Producer lock for independent producer access (avoids deadlock with main lock)
         self._producer_lock = asyncio.Lock()
+        self._discarded_producer_stops: set[asyncio.Task[None]] = set()
         self._transactional_producers: list[KafkaTransactionalProducer] = []
         # OMN-18925: how many connect attempts the last successful start()
         # needed. A broker that answers first time and one that answers on
@@ -954,14 +955,7 @@ class EventBusKafka(
                 # Clean up producer on failure to prevent resource leak (thread-safe)
                 async with self._producer_lock:
                     if self._producer is not None:
-                        try:
-                            await self._producer.stop()
-                        except Exception as cleanup_err:  # noqa: BLE001 — boundary: logs warning and degrades
-                            logger.warning(
-                                "Cleanup failed for Kafka producer stop: %s",
-                                cleanup_err,
-                                exc_info=True,
-                            )
+                        await self._stop_producer(self._producer, "start")
                     self._producer = None
                 # Record failure (circuit breaker lock required)
                 async with self._circuit_breaker_lock:
@@ -996,14 +990,7 @@ class EventBusKafka(
                 # Clean up producer on failure to prevent resource leak (thread-safe)
                 async with self._producer_lock:
                     if self._producer is not None:
-                        try:
-                            await self._producer.stop()
-                        except Exception as cleanup_err:  # noqa: BLE001 — boundary: logs warning and degrades
-                            logger.warning(
-                                "Cleanup failed for Kafka producer stop: %s",
-                                cleanup_err,
-                                exc_info=True,
-                            )
+                        await self._stop_producer(self._producer, "start")
                     self._producer = None
                 # Record failure (circuit breaker lock required)
                 async with self._circuit_breaker_lock:
@@ -1158,6 +1145,14 @@ class EventBusKafka(
                 except Exception as e:  # noqa: BLE001 — boundary: logs warning and degrades
                     logger.warning(f"Error stopping producer: {e}")
                 self._producer = None
+
+        if self._discarded_producer_stops:
+            _, unfinished = await asyncio.wait(
+                set(self._discarded_producer_stops), timeout=self._timeout_seconds
+            )
+            for stop in unfinished:
+                stop.cancel()
+            await asyncio.gather(*unfinished, return_exceptions=True)
 
         # Clear subscribers
         async with self._lock:
@@ -1343,14 +1338,7 @@ class EventBusKafka(
         except TimeoutError as e:
             # Clean up the failed producer
             if self._producer is not None:
-                try:
-                    await self._producer.stop()
-                except Exception as cleanup_err:  # noqa: BLE001 — boundary: logs warning and degrades
-                    logger.warning(
-                        "Cleanup failed for Kafka producer stop during recreation: %s",
-                        cleanup_err,
-                        exc_info=True,
-                    )
+                await self._stop_producer(self._producer, "recreation")
             self._producer = None
 
             logger.warning(
@@ -1377,14 +1365,7 @@ class EventBusKafka(
         except Exception as e:
             # Clean up the failed producer
             if self._producer is not None:
-                try:
-                    await self._producer.stop()
-                except Exception as cleanup_err:  # noqa: BLE001 — boundary: logs warning and degrades
-                    logger.warning(
-                        "Cleanup failed for Kafka producer stop during recreation: %s",
-                        cleanup_err,
-                        exc_info=True,
-                    )
+                await self._stop_producer(self._producer, "recreation")
             self._producer = None
 
             logger.warning(
@@ -1405,6 +1386,35 @@ class EventBusKafka(
                     target_name=f"kafka.{self._environment}",
                 ),
             ) from e
+
+    async def _discard_producer(
+        self, failed: AIOKafkaProducer | None, stage: str
+    ) -> None:
+        """Drop the producer only while it is still the failing attempt's (OMN-20867).
+
+        No publish waits for the ``stop()``: it flushes first, and an idempotent
+        producer never expires a batch in flight, so it returns only when the
+        server does. ``close()`` collects the pending stops.
+        """
+        async with self._producer_lock:
+            if failed is None or self._producer is not failed:
+                return
+            self._producer = None
+        stop = asyncio.create_task(self._stop_producer(failed, stage))
+        self._discarded_producer_stops.add(stop)
+        stop.add_done_callback(self._discarded_producer_stops.discard)
+
+    async def _stop_producer(self, producer: AIOKafkaProducer, stage: str) -> None:
+        """Stop ``producer``; an error from ``stop()`` is logged, never raised."""
+        try:
+            await producer.stop()
+        except Exception as cleanup_err:  # noqa: BLE001 — boundary: logs warning and degrades
+            logger.warning(
+                "Cleanup failed for Kafka producer stop during %s: %s",
+                stage,
+                cleanup_err,
+                exc_info=True,
+            )
 
     async def _record_publish_circuit_failure(
         self, topic: str, correlation_id: UUID
@@ -1501,6 +1511,7 @@ class EventBusKafka(
                     topic=topic,
                 )
 
+            producer: AIOKafkaProducer | None = None
             try:
                 # Acquire lock only for producer check and reference capture,
                 # then release before network I/O to avoid serializing all publishes.
@@ -1555,22 +1566,20 @@ class EventBusKafka(
                         topic=topic,
                     )
 
-                future = await producer.send(
-                    # PHYSICAL name: the canonical suffix was validated and
-                    # logged above, and the namespace is applied here so a
-                    # namespaced runtime cannot publish onto the shared
-                    # unprefixed topic (OMN-18891).
-                    self.resolve_bus_binding(topic).physical_topic,
-                    value=value,
-                    key=key,
-                    headers=kafka_headers,
-                )
-
-                # Wait for completion outside lock to allow other operations
-                record_metadata = await asyncio.wait_for(
-                    future,
-                    timeout=self._timeout_seconds,
-                )
+                # OMN-20867: one bound over send() and the acknowledgement. A
+                # send() on a producer stopped while the server was away never
+                # resolves its metadata wait.
+                async with asyncio.timeout(self._timeout_seconds):
+                    future = await producer.send(
+                        # PHYSICAL name: the canonical suffix was validated
+                        # above; a namespaced runtime must not publish onto the
+                        # shared unprefixed topic (OMN-18891).
+                        self.resolve_bus_binding(topic).physical_topic,
+                        value=value,
+                        key=key,
+                        headers=kafka_headers,
+                    )
+                    record_metadata = await future
 
                 # Success - reset circuit breaker (thread-safe)
                 async with self._circuit_breaker_lock:
@@ -1602,18 +1611,7 @@ class EventBusKafka(
                 )
 
             except TimeoutError as e:
-                # Clean up producer on timeout to prevent resource leak (thread-safe)
-                async with self._producer_lock:
-                    if self._producer is not None:
-                        try:
-                            await self._producer.stop()
-                        except Exception as cleanup_err:  # noqa: BLE001 — boundary: logs warning and degrades
-                            logger.warning(
-                                "Cleanup failed for Kafka producer stop during publish: %s",
-                                cleanup_err,
-                                exc_info=True,
-                            )
-                    self._producer = None
+                await self._discard_producer(producer, "publish")
                 last_exception = e
                 await self._record_publish_circuit_failure(
                     topic, headers.correlation_id
@@ -1730,18 +1728,9 @@ class EventBusKafka(
                 #    onex-dev it was the whole mechanism by which one poison
                 #    event opened the shared breaker 108 times in two hours.
                 last_exception = e
-                async with self._producer_lock:
-                    if self._producer is not None:
-                        try:
-                            await self._producer.stop()
-                        except Exception as cleanup_err:  # noqa: BLE001 — boundary: logs warning and degrades
-                            logger.warning(
-                                "Cleanup failed for Kafka producer stop during "
-                                "idempotent-producer state reset: %s",
-                                cleanup_err,
-                                exc_info=True,
-                            )
-                    self._producer = None
+                await self._discard_producer(
+                    producer, "idempotent-producer state reset"
+                )
                 logger.warning(
                     "Idempotent producer state rejected by broker on publish "
                     "(attempt %d/%d) — discarding the producer so the next "

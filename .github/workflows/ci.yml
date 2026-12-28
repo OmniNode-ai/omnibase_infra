@@ -1689,7 +1689,7 @@ jobs:
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           repository: OmniNode-ai/omnimarket
-          ref: d94371ecb61100e5677525571d31e193ae6a479e # .github/sibling-pins.yaml
+          ref: 408b9790337c37683dc362205a53d929816cf65b # .github/sibling-pins.yaml
           path: .probe-roots/omnimarket
           persist-credentials: false
           sparse-checkout: |
@@ -4159,6 +4159,27 @@ jobs:
           --ownership-manifest .proof-dependencies/omnimarket/scripts/application-relation-ownership.yaml
           ${{ github.event_name == 'pull_request' && '--pull-request-merge-ref' || '' }}
 
+      # OMN-28369: the SQL-ownership twin of the OMN-18863 derivation above. On a
+      # trailered run the two steps above read owners from the tree the trailers
+      # name; the scheduled run on `dev` has no trailers and reads the committed
+      # pin. #7025 passed on an unmerged omnimarket owner row and left `dev` red.
+      # The same changed SQL must also resolve at the pin, so land the owner row in
+      # omnimarket and advance the pin, or declare the table in
+      # LEGACY_MIGRATION_TABLE_DECLARATIONS. The private manifests are left off
+      # where a fork cannot check them out, which only refuses more.
+      - name: Prove changed SQL ownership also holds at the committed pin (OMN-28369)
+        if: steps.resolve-omnimarket-ref.outputs.ref != 'dev'
+        env:
+          APPLICATION_SQL_BASE_REVISION: >-
+            ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: >-
+          uv run python scripts/ci/check_application_database_sql.py
+          --base-revision "$APPLICATION_SQL_BASE_REVISION"
+          --head-revision HEAD
+          --ownership-manifest .proof-dependencies/omnimarket-pin/scripts/application-relation-ownership.yaml
+          ${{ (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')) && '--ownership-manifest .proof-dependencies/omninode-infra/db/migrations/application-relation-ownership.yaml --ownership-manifest .proof-dependencies/omninode-infra/k8s/migrations/application-relation-ownership.yaml' || '' }}
+          ${{ github.event_name == 'pull_request' && '--pull-request-merge-ref' || '' }}
+
       - name: Verify Docker engine
         run: docker info
 
@@ -5839,6 +5860,24 @@ jobs:
             tests/integration/migrations/test_omninode_internal_live_acl_gate_omn17886.py \
             -v --tb=short -p no:randomly
 
+      # OMN-28369: the required_contexts sequence-owner proof below judges the
+      # migrated sequence against the ownership manifest at the committed pin,
+      # and refuses a checkout at any other revision.
+      - name: Resolve the omnimarket contract pin (OMN-28369)
+        id: resolve-omnimarket-pin
+        shell: bash
+        run: python3 scripts/resolve_omnimarket_contract_pin.py
+
+      - name: Checkout omnimarket ownership at the committed pin (OMN-28369)
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          repository: OmniNode-ai/omnimarket
+          ref: ${{ steps.resolve-omnimarket-pin.outputs.sha }}
+          path: .proof-dependencies/omnimarket-pin
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+
       # OMN-19550: the EphemeralPostgres live-apply proofs. Each test needs its
       # own throwaway cluster (it creates and drops cluster-wide roles), which
       # the sharded splits cannot provide, so the splits deselect the
@@ -5860,6 +5899,7 @@ jobs:
             tests/integration/migrations/test_contract_persistence_handlers_sql_live.py \
             tests/integration/migrations/test_contract_registry_chain_upserts_omn21031.py \
             tests/integration/migrations/test_c28_live_groups_reader_omn28024.py \
+            tests/integration/migrations/test_required_contexts_sequence_owner_omn28369.py \
             -m ephemeral_pg \
             -v -rs --tb=short -p no:randomly
 
@@ -6456,6 +6496,10 @@ jobs:
           # OMN-19998: three broker proofs that ran only in the nightly suite and
           # stayed red there unread. OMN-23907: where a group starts, on every way
           # it is given a partition.
+          # OMN-17057: the candidate workflow's compose, refusal and push steps on
+          # real images; no push is sent.
+          # OMN-20867: the sender across a broker stop and start, on a private broker
+          # the test starts itself.
           uv run pytest \
             tests/integration/event_bus/test_consumer_group_version_bump_redpanda_omn19998.py \
             tests/integration/event_bus/test_join_position_rebalance_redpanda_omn23907.py \
@@ -6475,6 +6519,8 @@ jobs:
             tests/integration/registration/e2e/test_topic_catalog_e2e.py \
             tests/integration/registration/e2e/test_full_orchestrator_flow.py \
             tests/integration/registration/e2e/test_two_way_registration_e2e.py \
+            tests/integration/ci/test_candidate_image_pin_refusal_omn17057.py \
+            tests/integration/event_bus/test_publish_across_broker_loss_omn20867.py \
             -v -rs --tb=short \
             --timeout=300 \
             --timeout-method=signal \

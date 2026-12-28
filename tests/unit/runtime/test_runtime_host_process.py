@@ -42,7 +42,11 @@ import pytest
 from omnibase_infra.event_bus.event_bus_inmemory import EventBusInmemory
 from omnibase_infra.event_bus.models import ModelEventHeaders, ModelEventMessage
 from tests.helpers import DeterministicClock, DeterministicIdGenerator
-from tests.helpers.runtime_helpers import make_runtime_config, seed_mock_handlers
+from tests.helpers.runtime_helpers import (
+    injected_host_parts,
+    make_runtime_config,
+    seed_mock_handlers,
+)
 
 
 # The db handler is discovered only when a database URL is set (OMN-18975).
@@ -339,7 +343,9 @@ class TestRuntimeHostProcessInitialization:
         """
         # Import will fail until implementation exists - this is TDD red phase
 
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
 
         assert process.event_bus is not None
         assert isinstance(process.event_bus, EventBusInmemory)
@@ -352,7 +358,9 @@ class TestRuntimeHostProcessInitialization:
         default values for topics and derive consumer group from node identity.
         """
 
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
 
         # Should have default configuration values
         assert process.input_topic is not None
@@ -364,10 +372,11 @@ class TestRuntimeHostProcessInitialization:
         """Test that RuntimeHostProcess accepts custom configuration."""
 
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             config=make_runtime_config(
                 input_topic="custom.input",
                 output_topic="custom.output",
-            )
+            ),
         )
 
         assert process.input_topic == "custom.input"
@@ -383,7 +392,9 @@ class TestRuntimeHostProcessInitialization:
         requiring explicit start() call to begin processing.
         """
 
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
 
         assert process.is_running is False
         # Event bus should also not be started
@@ -412,7 +423,8 @@ class TestRuntimeHostProcessTimeoutValidation:
 
         with caplog.at_level(logging.WARNING):
             process = RuntimeHostProcess(
-                config=make_runtime_config(health_check_timeout_seconds=0.5)
+                **injected_host_parts(),
+                config=make_runtime_config(health_check_timeout_seconds=0.5),
             )
 
         # Should be clamped to minimum
@@ -436,7 +448,8 @@ class TestRuntimeHostProcessTimeoutValidation:
 
         with caplog.at_level(logging.WARNING):
             process = RuntimeHostProcess(
-                config=make_runtime_config(health_check_timeout_seconds=120.0)
+                **injected_host_parts(),
+                config=make_runtime_config(health_check_timeout_seconds=120.0),
             )
 
         # Should be clamped to maximum
@@ -455,19 +468,22 @@ class TestRuntimeHostProcessTimeoutValidation:
         """Test that timeout values within range are accepted as-is."""
         # Test minimum boundary
         process_min = RuntimeHostProcess(
-            config=make_runtime_config(health_check_timeout_seconds=1.0)
+            **injected_host_parts(),
+            config=make_runtime_config(health_check_timeout_seconds=1.0),
         )
         assert process_min._health_check_timeout_seconds == 1.0
 
         # Test maximum boundary
         process_max = RuntimeHostProcess(
-            config=make_runtime_config(health_check_timeout_seconds=60.0)
+            **injected_host_parts(),
+            config=make_runtime_config(health_check_timeout_seconds=60.0),
         )
         assert process_max._health_check_timeout_seconds == 60.0
 
         # Test middle value
         process_mid = RuntimeHostProcess(
-            config=make_runtime_config(health_check_timeout_seconds=30.0)
+            **injected_host_parts(),
+            config=make_runtime_config(health_check_timeout_seconds=30.0),
         )
         assert process_mid._health_check_timeout_seconds == 30.0
 
@@ -475,7 +491,8 @@ class TestRuntimeHostProcessTimeoutValidation:
     async def test_timeout_integer_within_range_is_accepted(self) -> None:
         """Test that integer timeout values within range are accepted."""
         process = RuntimeHostProcess(
-            config=make_runtime_config(health_check_timeout_seconds=10)
+            **injected_host_parts(),
+            config=make_runtime_config(health_check_timeout_seconds=10),
         )
         assert process._health_check_timeout_seconds == 10.0
 
@@ -483,7 +500,8 @@ class TestRuntimeHostProcessTimeoutValidation:
     async def test_timeout_string_within_range_is_accepted(self) -> None:
         """Test that valid string timeout values within range are accepted."""
         process = RuntimeHostProcess(
-            config=make_runtime_config(health_check_timeout_seconds="15.5")
+            **injected_host_parts(),
+            config=make_runtime_config(health_check_timeout_seconds="15.5"),
         )
         assert process._health_check_timeout_seconds == 15.5
 
@@ -497,7 +515,8 @@ class TestRuntimeHostProcessTimeoutValidation:
 
         with caplog.at_level(logging.WARNING):
             process = RuntimeHostProcess(
-                config=make_runtime_config(health_check_timeout_seconds="not-a-number")
+                **injected_host_parts(),
+                config=make_runtime_config(health_check_timeout_seconds="not-a-number"),
             )
 
         # Should fall back to default
@@ -520,7 +539,8 @@ class TestRuntimeHostProcessTimeoutValidation:
 
         with caplog.at_level(logging.WARNING):
             process = RuntimeHostProcess(
-                config=make_runtime_config(health_check_timeout_seconds=0)
+                **injected_host_parts(),
+                config=make_runtime_config(health_check_timeout_seconds=0),
             )
 
         # Should be clamped to minimum
@@ -536,7 +556,8 @@ class TestRuntimeHostProcessTimeoutValidation:
 
         with caplog.at_level(logging.WARNING):
             process = RuntimeHostProcess(
-                config=make_runtime_config(health_check_timeout_seconds=-5.0)
+                **injected_host_parts(),
+                config=make_runtime_config(health_check_timeout_seconds=-5.0),
             )
 
         # Should be clamped to minimum
@@ -545,14 +566,17 @@ class TestRuntimeHostProcessTimeoutValidation:
     @pytest.mark.asyncio
     async def test_timeout_default_when_not_specified(self) -> None:
         """Test that default timeout is used when not specified in config."""
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
         assert process._health_check_timeout_seconds == 5.0
 
     @pytest.mark.asyncio
     async def test_timeout_default_when_none(self) -> None:
         """Test that default timeout is used when explicitly set to None."""
         process = RuntimeHostProcess(
-            config=make_runtime_config(health_check_timeout_seconds=None)
+            **injected_host_parts(),
+            config=make_runtime_config(health_check_timeout_seconds=None),
         )
         assert process._health_check_timeout_seconds == 5.0
 
@@ -579,7 +603,8 @@ class TestRuntimeHostProcessDrainTimeoutValidation:
 
         with caplog.at_level(logging.WARNING):
             process = RuntimeHostProcess(
-                config=make_runtime_config(drain_timeout_seconds=0.5)
+                **injected_host_parts(),
+                config=make_runtime_config(drain_timeout_seconds=0.5),
             )
 
         # Should be clamped to minimum
@@ -603,7 +628,8 @@ class TestRuntimeHostProcessDrainTimeoutValidation:
 
         with caplog.at_level(logging.WARNING):
             process = RuntimeHostProcess(
-                config=make_runtime_config(drain_timeout_seconds=600.0)
+                **injected_host_parts(),
+                config=make_runtime_config(drain_timeout_seconds=600.0),
             )
 
         # Should be clamped to maximum
@@ -622,26 +648,31 @@ class TestRuntimeHostProcessDrainTimeoutValidation:
         """Test that drain timeout values within range are accepted as-is."""
         # Test minimum boundary
         process_min = RuntimeHostProcess(
-            config=make_runtime_config(drain_timeout_seconds=1.0)
+            **injected_host_parts(),
+            config=make_runtime_config(drain_timeout_seconds=1.0),
         )
         assert process_min._drain_timeout_seconds == 1.0
 
         # Test maximum boundary
         process_max = RuntimeHostProcess(
-            config=make_runtime_config(drain_timeout_seconds=300.0)
+            **injected_host_parts(),
+            config=make_runtime_config(drain_timeout_seconds=300.0),
         )
         assert process_max._drain_timeout_seconds == 300.0
 
         # Test middle value
         process_mid = RuntimeHostProcess(
-            config=make_runtime_config(drain_timeout_seconds=150.0)
+            **injected_host_parts(),
+            config=make_runtime_config(drain_timeout_seconds=150.0),
         )
         assert process_mid._drain_timeout_seconds == 150.0
 
     @pytest.mark.asyncio
     async def test_drain_timeout_default_when_not_specified(self) -> None:
         """Test that default drain timeout is used when not specified in config."""
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
         assert process._drain_timeout_seconds == 30.0
 
     @pytest.mark.asyncio
@@ -654,7 +685,8 @@ class TestRuntimeHostProcessDrainTimeoutValidation:
 
         with caplog.at_level(logging.WARNING):
             process = RuntimeHostProcess(
-                config=make_runtime_config(drain_timeout_seconds="not-a-number")
+                **injected_host_parts(),
+                config=make_runtime_config(drain_timeout_seconds="not-a-number"),
             )
 
         # Should fall back to default
@@ -669,7 +701,8 @@ class TestRuntimeHostProcessDrainTimeoutValidation:
     async def test_drain_timeout_integer_within_range_is_accepted(self) -> None:
         """Test that integer drain timeout values within range are accepted."""
         process = RuntimeHostProcess(
-            config=make_runtime_config(drain_timeout_seconds=60)
+            **injected_host_parts(),
+            config=make_runtime_config(drain_timeout_seconds=60),
         )
         assert process._drain_timeout_seconds == 60.0
 
@@ -686,7 +719,9 @@ class TestRuntimeHostProcessLifecycle:
     async def test_start_starts_event_bus(self) -> None:
         """Test that start() starts the event bus."""
 
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
         await process.start()
 
         try:
@@ -710,7 +745,9 @@ class TestRuntimeHostProcessLifecycle:
             get_handler_registry,
         )
 
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
         await process.start()
 
         try:
@@ -730,7 +767,8 @@ class TestRuntimeHostProcessLifecycle:
         """
 
         process = RuntimeHostProcess(
-            config=make_runtime_config(input_topic="test.input")
+            **injected_host_parts(),
+            config=make_runtime_config(input_topic="test.input"),
         )
         await process.start()
 
@@ -745,7 +783,9 @@ class TestRuntimeHostProcessLifecycle:
     async def test_stop_closes_event_bus(self) -> None:
         """Test that stop() closes the event bus."""
 
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
         await process.start()
         await process.stop()
 
@@ -761,7 +801,9 @@ class TestRuntimeHostProcessLifecycle:
         to prevent message delivery to a stopped process.
         """
 
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
         await process.start()
         await process.stop()
 
@@ -772,7 +814,9 @@ class TestRuntimeHostProcessLifecycle:
     async def test_double_start_is_safe(self) -> None:
         """Test that calling start() twice is safe (idempotent)."""
 
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
         await process.start()
         await process.start()  # Second start should be safe
 
@@ -787,7 +831,9 @@ class TestRuntimeHostProcessLifecycle:
     async def test_double_stop_is_safe(self) -> None:
         """Test that calling stop() twice is safe (idempotent)."""
 
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
         await process.start()
         await process.stop()
         await process.stop()  # Second stop should be safe
@@ -799,7 +845,9 @@ class TestRuntimeHostProcessLifecycle:
     async def test_stop_cancels_in_progress_startup_before_shutdown(self) -> None:
         """stop() must not tear resources down while startup keeps running."""
 
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
         startup_entered = asyncio.Event()
         startup_cancelled = asyncio.Event()
         never_complete = asyncio.Event()
@@ -831,7 +879,9 @@ class TestRuntimeHostProcessLifecycle:
     async def test_startup_failure_runs_shutdown_cleanup(self) -> None:
         """Failed startup must release resources created before the error."""
 
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
         startup_error = RuntimeError("startup boom")
         cleanup = AsyncMock()
 
@@ -855,7 +905,9 @@ class TestRuntimeHostProcessLifecycle:
     async def test_startup_cleanup_error_preserves_original_failure(self) -> None:
         """Cleanup errors after failed startup must not mask the root cause."""
 
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
         cleanup = AsyncMock(side_effect=RuntimeError("cleanup boom"))
 
         async def failing_start_runtime() -> None:
@@ -880,7 +932,9 @@ class TestRuntimeHostProcessLifecycle:
         When stopping, the process should call shutdown() on each handler
         to allow them to release resources (DB connections, Kafka connections, etc.).
         """
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
 
         # Create multiple handlers
         http_handler = MockHandler(handler_type="http")
@@ -918,7 +972,9 @@ class TestRuntimeHostProcessLifecycle:
         """
         import logging
 
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
 
         # Create handlers where one will fail during shutdown
         http_handler = MockHandler(handler_type="http")
@@ -964,7 +1020,9 @@ class TestRuntimeHostProcessLifecycle:
         Some handlers may not implement a shutdown() method. The process
         should skip shutdown for those handlers without raising an error.
         """
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
 
         # Create a handler-like object without shutdown method
         class HandlerWithoutShutdown:
@@ -1020,7 +1078,9 @@ class TestRuntimeHostProcessEnvelopeRouting:
         route it to the appropriate registered handler.
         """
 
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
 
         # Register mock handler
         with patch.object(process, "_handlers", {"http": mock_handler}):
@@ -1042,7 +1102,8 @@ class TestRuntimeHostProcessEnvelopeRouting:
         """Test that handler responses are published to the output topic."""
 
         process = RuntimeHostProcess(
-            config=make_runtime_config(output_topic="test.output")
+            **injected_host_parts(),
+            config=make_runtime_config(output_topic="test.output"),
         )
         mock_handler = MockHandler(handler_type="http")
 
@@ -1073,7 +1134,9 @@ class TestRuntimeHostProcessEnvelopeRouting:
         not in parallel.
         """
 
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
         mock_handler.execute_delay = 0.1  # 100ms delay per execution
 
         envelopes = [
@@ -1117,7 +1180,8 @@ class TestRuntimeHostProcessEnvelopeRouting:
         """
 
         process = RuntimeHostProcess(
-            config=make_runtime_config(output_topic="test.output")
+            **injected_host_parts(),
+            config=make_runtime_config(output_topic="test.output"),
         )
         envelope = {
             "operation": "failing.execute",
@@ -1171,7 +1235,9 @@ class TestRuntimeHostProcessErrorHandling:
         - correlation_id: Preserved from the original envelope
         """
 
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
         correlation_id = uuid4()
         envelope = {
             "operation": "failing.execute",
@@ -1212,7 +1278,9 @@ class TestRuntimeHostProcessErrorHandling:
         the process should return a failure envelope indicating the error.
         """
 
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
         envelope = {
             "operation": "unknown.execute",
             "payload": {},
@@ -1254,7 +1322,9 @@ class TestRuntimeHostProcessErrorHandling:
         result in failure responses rather than exceptions.
         """
 
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
         invalid_envelope = {
             # Missing operation and handler_type
             "payload": {},
@@ -1290,7 +1360,9 @@ class TestRuntimeHostProcessErrorHandling:
         request tracking and debugging.
         """
 
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
         correlation_id = deterministic_id_gen.next_uuid()
 
         # Invalid envelope with correlation_id
@@ -1336,7 +1408,9 @@ class TestRuntimeHostProcessHealthCheck:
         - is_running: boolean indicating if process is running
         """
 
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
 
         health = await process.health_check()
 
@@ -1352,7 +1426,9 @@ class TestRuntimeHostProcessHealthCheck:
         into the overall health response.
         """
 
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
 
         # Patch _populate_handlers_from_registry to prevent handler instantiation
         # failures from affecting health status (singleton registry may have
@@ -1388,7 +1464,9 @@ class TestRuntimeHostProcessHealthCheck:
     async def test_health_check_reflects_stopped_state(self) -> None:
         """Test that health_check reflects stopped state accurately."""
 
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
 
         # Before starting
         health = await process.health_check()
@@ -1421,7 +1499,9 @@ class TestRuntimeHostProcessHealthCheck:
         - degraded=True: Running with reduced functionality (some handlers failed)
         """
 
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
 
         # Patch _populate_handlers_from_registry to prevent handler instantiation
         async def noop_populate() -> None:
@@ -1454,7 +1534,9 @@ class TestRuntimeHostProcessHealthCheck:
         should report as degraded (running but with reduced functionality).
         """
 
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
 
         # Patch _populate_handlers_from_registry to prevent handler instantiation
         async def noop_populate() -> None:
@@ -1492,7 +1574,9 @@ class TestRuntimeHostProcessHealthCheck:
         process with failed handlers is not degraded, just not running.
         """
 
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
 
         # Simulate failed handlers even though not started
         process._failed_handlers = {"test_handler": "Mock failure"}
@@ -1510,7 +1594,9 @@ class TestRuntimeHostProcessHealthCheck:
     async def test_health_check_degraded_while_starting(self) -> None:
         """Test that health_check reports degraded liveness during startup."""
 
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
         process._is_starting = True
 
         with patch.object(
@@ -1536,7 +1622,9 @@ class TestRuntimeHostProcessHealthCheck:
         their health_check() method, aggregating results into the response.
         """
 
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
         mock_handler.initialized = True  # Mark as healthy
 
         # Patch _populate_handlers_from_registry to prevent handler instantiation
@@ -1576,7 +1664,9 @@ class TestRuntimeHostProcessHealthCheck:
         health check should report healthy=False.
         """
 
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
         mock_handler.initialized = False  # Mark as unhealthy
 
         # Patch _populate_handlers_from_registry to prevent handler instantiation
@@ -1612,7 +1702,9 @@ class TestRuntimeHostProcessHealthCheck:
         overall health check.
         """
 
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
 
         class ErrorHandler:
             """Handler that raises an error during health check."""
@@ -1657,7 +1749,9 @@ class TestRuntimeHostProcessHealthCheck:
         be assumed healthy with a note indicating no health_check method.
         """
 
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
 
         class SimpleHandler:
             """Handler without health_check method."""
@@ -1701,7 +1795,9 @@ class TestRuntimeHostProcessHealthCheck:
         the overall health should be False if any handler is unhealthy.
         """
 
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
 
         healthy_handler = MockHandler(handler_type="healthy")
         healthy_handler.initialized = True
@@ -1767,10 +1863,11 @@ class TestRuntimeHostProcessIntegration:
         """
 
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             config=make_runtime_config(
                 input_topic="test.input",
                 output_topic="test.output",
-            )
+            ),
         )
 
         with patch.object(process, "_handlers", {"http": mock_handler}):
@@ -1799,7 +1896,9 @@ class TestRuntimeHostProcessIntegration:
     async def test_multiple_handlers_registered(self) -> None:
         """Test that multiple handlers can be registered and used."""
 
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
 
         http_handler = MockHandler(handler_type="http")
         db_handler = MockHandler(handler_type="db")
@@ -1855,7 +1954,9 @@ class TestRuntimeHostProcessDeterministic:
     ) -> None:
         """Test correlation ID handling with deterministic IDs."""
 
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
 
         # Generate predictable correlation IDs
         correlation_ids = [deterministic_id_gen.next_uuid() for _ in range(3)]
@@ -1908,7 +2009,9 @@ class TestRuntimeHostProcessLogWarnings:
 
         from tests.helpers import filter_handler_warnings
 
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
 
         with caplog.at_level(logging.WARNING):
             # Patch _populate_handlers_from_registry to prevent it from trying to
@@ -2078,7 +2181,9 @@ class TestRuntimeHostProcessShutdownPriority:
     @pytest.mark.asyncio
     async def test_stop_shuts_down_higher_priority_handlers_first(self) -> None:
         """Test that handlers with higher priority are shutdown before lower priority."""
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
 
         # Track shutdown order globally
         shutdown_order: list[str] = []
@@ -2135,7 +2240,9 @@ class TestRuntimeHostProcessShutdownPriority:
     @pytest.mark.asyncio
     async def test_stop_shuts_down_same_priority_handlers_in_parallel(self) -> None:
         """Test that handlers with same priority are shutdown in parallel."""
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
 
         # Create multiple handlers with same priority
         handler_a = MockHandlerWithPriority(handler_type="handler_a", priority=50)
@@ -2192,7 +2299,9 @@ class TestRuntimeHostProcessShutdownPriority:
     @pytest.mark.asyncio
     async def test_stop_handles_mixed_priority_handlers(self) -> None:
         """Test stop with handlers that have and don't have shutdown_priority."""
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
 
         shutdown_order: list[str] = []
 
@@ -2239,7 +2348,9 @@ class TestRuntimeHostProcessShutdownPriority:
         """Test that stop logs priority group information."""
         import logging
 
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
 
         handler_a = MockHandlerWithPriority(handler_type="handler_a", priority=100)
         handler_b = MockHandlerWithPriority(handler_type="handler_b", priority=50)
@@ -2267,7 +2378,9 @@ class TestRuntimeHostProcessShutdownPriority:
     @pytest.mark.asyncio
     async def test_stop_continues_with_next_priority_group_on_failure(self) -> None:
         """Test that failure in one priority group doesn't prevent shutdown of next."""
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
 
         shutdown_order: list[str] = []
 
@@ -2338,7 +2451,8 @@ class TestRuntimeHostProcessGracefulDrain:
 
         # Create process with short drain timeout to make test faster
         process = RuntimeHostProcess(
-            config=make_runtime_config(drain_timeout_seconds=5.0)
+            **injected_host_parts(),
+            config=make_runtime_config(drain_timeout_seconds=5.0),
         )
 
         # Patch _populate_handlers_from_registry to prevent handler instantiation
@@ -2383,7 +2497,8 @@ class TestRuntimeHostProcessGracefulDrain:
         import logging
 
         process = RuntimeHostProcess(
-            config=make_runtime_config(drain_timeout_seconds=5.0)
+            **injected_host_parts(),
+            config=make_runtime_config(drain_timeout_seconds=5.0),
         )
 
         # Patch _populate_handlers_from_registry to prevent handler instantiation
@@ -2418,7 +2533,8 @@ class TestRuntimeHostProcessGracefulDrain:
         import logging
 
         process = RuntimeHostProcess(
-            config=make_runtime_config(drain_timeout_seconds=5.0)
+            **injected_host_parts(),
+            config=make_runtime_config(drain_timeout_seconds=5.0),
         )
 
         # Patch _populate_handlers_from_registry to prevent handler instantiation
@@ -2495,7 +2611,7 @@ class TestRuntimeHostProcessPendingMessageTracking:
     @pytest.fixture
     def runtime_process(self) -> RuntimeHostProcess:
         """Create a RuntimeHostProcess instance for testing."""
-        return RuntimeHostProcess(config=make_runtime_config())
+        return RuntimeHostProcess(**injected_host_parts(), config=make_runtime_config())
 
     def test_pending_message_count_starts_at_zero(
         self,
@@ -2586,7 +2702,10 @@ class TestRuntimeHostProcessDrainState:
     @pytest.fixture
     def runtime_process(self) -> RuntimeHostProcess:
         """Create a RuntimeHostProcess instance for testing."""
-        return RuntimeHostProcess(config=make_runtime_config(drain_timeout_seconds=5.0))
+        return RuntimeHostProcess(
+            **injected_host_parts(),
+            config=make_runtime_config(drain_timeout_seconds=5.0),
+        )
 
     def test_is_draining_starts_false(
         self,
@@ -2760,7 +2879,9 @@ class TestRuntimeHostProcessContainerInjection:
 
         # Create process with container
         process = RuntimeHostProcess(
-            container=mock_container, config=make_runtime_config()
+            **injected_host_parts(),
+            container=mock_container,
+            config=make_runtime_config(),
         )
 
         # Verify container property returns the stored container
@@ -2775,7 +2896,9 @@ class TestRuntimeHostProcessContainerInjection:
         (legacy initialization), the container property should return None.
         """
         # Create process without container (legacy pattern)
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
 
         # Verify container property returns None
         assert process.container is None
@@ -2788,7 +2911,9 @@ class TestRuntimeHostProcessContainerInjection:
         the container property should return None.
         """
         # Create process with explicit None container
-        process = RuntimeHostProcess(container=None, config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), container=None, config=make_runtime_config()
+        )
 
         # Verify container property returns None
         assert process.container is None
@@ -2816,7 +2941,9 @@ class TestRuntimeHostProcessContainerInjection:
 
         # Create process with container
         process = RuntimeHostProcess(
-            container=mock_container, config=make_runtime_config()
+            **injected_host_parts(),
+            container=mock_container,
+            config=make_runtime_config(),
         )
 
         # Call _get_handler_registry
@@ -2854,7 +2981,9 @@ class TestRuntimeHostProcessContainerInjection:
 
         # Create process with container
         process = RuntimeHostProcess(
-            container=mock_container, config=make_runtime_config()
+            **injected_host_parts(),
+            container=mock_container,
+            config=make_runtime_config(),
         )
 
         # Call _get_handler_registry - should fall back to singleton
@@ -2882,7 +3011,9 @@ class TestRuntimeHostProcessContainerInjection:
 
         # Create process with container
         process = RuntimeHostProcess(
-            container=mock_container, config=make_runtime_config()
+            **injected_host_parts(),
+            container=mock_container,
+            config=make_runtime_config(),
         )
 
         # Call _get_handler_registry - should fall back to singleton
@@ -2904,6 +3035,7 @@ class TestRuntimeHostProcessContainerInjection:
 
         # Create process with container AND config
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             container=mock_container,
             config=make_runtime_config(
                 input_topic="custom.input",
@@ -2933,7 +3065,9 @@ class TestRuntimeHostProcessContainerInjection:
 
         # Create process with container and minimal required config
         process = RuntimeHostProcess(
-            container=mock_container, config=make_runtime_config()
+            **injected_host_parts(),
+            container=mock_container,
+            config=make_runtime_config(),
         )
 
         # Verify container is stored
@@ -2968,6 +3102,7 @@ class TestRuntimeHostProcessContainerInjection:
 
         # Create process with both container and explicit registry
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             container=mock_container,
             handler_registry=explicit_registry,
             config=make_runtime_config(),
@@ -3004,7 +3139,9 @@ class TestRuntimeHostProcessContainerInjection:
 
         # Create process with container
         process = RuntimeHostProcess(
-            container=mock_container, config=make_runtime_config()
+            **injected_host_parts(),
+            container=mock_container,
+            config=make_runtime_config(),
         )
 
         # First call - should resolve from container
@@ -3033,7 +3170,9 @@ class TestRuntimeHostProcessContainerInjection:
         get_handler_registry().
         """
         # Create process without container (will use singleton fallback)
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
 
         # First call - should get singleton
         resolved_registry_1 = await process._get_handler_registry()
@@ -3072,7 +3211,9 @@ class TestRuntimeHostProcessContainerInjection:
 
         # Create process with container
         process = RuntimeHostProcess(
-            container=mock_container, config=make_runtime_config()
+            **injected_host_parts(),
+            container=mock_container,
+            config=make_runtime_config(),
         )
 
         # First call - should fall back to singleton and cache it
@@ -3130,10 +3271,11 @@ class TestRuntimeIdentityMapping:
         to populate the ModelNodeIdentity.service field.
         """
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             config=make_runtime_config(
                 service_name="my-service",
                 node_name="my-node",
-            )
+            ),
         )
 
         # Verify the mapping
@@ -3147,10 +3289,11 @@ class TestRuntimeIdentityMapping:
         to populate the ModelNodeIdentity.node_name field.
         """
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             config=make_runtime_config(
                 service_name="my-service",
                 node_name="my-node",
-            )
+            ),
         )
 
         # Verify the mapping
@@ -3168,10 +3311,11 @@ class TestRuntimeIdentityMapping:
         """
         # Single-node deployment pattern: same value for both
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             config=make_runtime_config(
                 service_name="my-service",
                 node_name="my-service",  # Same value intentionally
-            )
+            ),
         )
 
         # Both should be set to the same value
@@ -3197,12 +3341,13 @@ class TestRuntimeIdentityMapping:
         from omnibase_infra.utils.util_consumer_group import compute_consumer_group_id
 
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             config=make_runtime_config(
                 env="test",
                 service_name="my-service",
                 node_name="my-service",  # Same value intentionally
                 version="v1",
-            )
+            ),
         )
 
         # Compute the group ID
@@ -3238,12 +3383,13 @@ class TestRuntimeIdentityMapping:
 
         # Multi-node deployment pattern: distinct values
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             config=make_runtime_config(
                 env="prod",
                 service_name="omniintelligence",
                 node_name="claude_hook_event_effect",
                 version="v2",
-            )
+            ),
         )
 
         # Verify distinct values
@@ -3266,12 +3412,13 @@ class TestRuntimeIdentityMapping:
         from the node identity, not a hardcoded or user-provided value.
         """
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             config=make_runtime_config(
                 env="staging",
                 service_name="test-service",
                 node_name="test-node",
                 version="v1",
-            )
+            ),
         )
 
         # The group_id should be derived from identity
@@ -3290,12 +3437,13 @@ class TestRuntimeIdentityMapping:
         from omnibase_infra.models import ModelNodeIdentity
 
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             config=make_runtime_config(
                 env="local",
                 service_name="debug-service",
                 node_name="debug-node",
                 version="v3",
-            )
+            ),
         )
 
         # Access the identity
@@ -3321,10 +3469,11 @@ class TestRuntimeHostProcessContractConfig:
     async def test_contract_config_is_none_before_start(self) -> None:
         """Test that contract_config is None before start() is called."""
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             config=make_runtime_config(
                 service_name="test-service",
                 node_name="test-node",
-            )
+            ),
         )
 
         # Before start, contract_config should be None
@@ -3355,6 +3504,7 @@ handler_routing:
 
         # Create process with contract path
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             config=make_runtime_config(
                 service_name="test-service",
                 node_name="test-node",
@@ -3381,6 +3531,7 @@ handler_routing:
         """Test that contract_config is None when no contract_paths are configured."""
         # Create process without contract paths
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             config=make_runtime_config(
                 service_name="test-service",
                 node_name="test-node",
@@ -3413,6 +3564,7 @@ handler_routing:
 
         # Create process with contract path to invalid contract
         process = RuntimeHostProcess(
+            **injected_host_parts(),
             config=make_runtime_config(
                 service_name="test-service",
                 node_name="test-node",
@@ -3440,7 +3592,9 @@ class TestRuntimeHostProcessSupplementalReadiness:
     """OMN-14758 (S6): supplemental readiness probes fold into ``/ready``."""
 
     async def test_probes_are_evaluated_and_reported(self) -> None:
-        process = RuntimeHostProcess(config=make_runtime_config())
+        process = RuntimeHostProcess(
+            **injected_host_parts(), config=make_runtime_config()
+        )
         process.register_readiness_probe(
             "ok_probe", lambda: (True, {"loop_healthy": True})
         )

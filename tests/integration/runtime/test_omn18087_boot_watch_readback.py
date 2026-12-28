@@ -22,6 +22,7 @@ from omnibase_infra.runtime.registry.registry_protocol_binding import (
 )
 from omnibase_infra.runtime.runtime_host_process import RuntimeHostProcess
 from omnibase_infra.services.health_checker import ServiceHealth
+from tests.helpers.runtime_helpers import injected_host_parts
 
 pytestmark = pytest.mark.integration
 
@@ -33,6 +34,7 @@ async def test_boot_watch_preserves_503_and_records_late_runtime_readiness(
     registry = RegistryProtocolBinding()
     registry.register("http", cast("type[ProtocolContainerAware]", HandlerHttpRest))
     process = RuntimeHostProcess(
+        **injected_host_parts(),
         event_bus=EventBusInmemory(),
         handler_registry=registry,
         contract_paths=[str(tmp_path)],
