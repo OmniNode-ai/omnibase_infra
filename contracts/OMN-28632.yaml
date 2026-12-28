@@ -12,6 +12,8 @@ context:
       - label: "AC1"
         criterion_hash: "39af592e2330fcc33737544e9d7c97958cc52d28beacc607cbc028ae445ddb5b"
         proposed_by: "lane=q-health28632-1401"
+        accepted_by: "lane=q-rd7063b-0205"
+        accepted_at: "2026-12-28T07:25:49Z"
 requirements:
   - id: "req-omn28632-reads-live-run"
     statement: "The delegation health check reads the delegation run that is scheduled today."
