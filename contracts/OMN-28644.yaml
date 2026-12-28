@@ -34,12 +34,6 @@ dod_evidence:
         check_value: |-
           uv run --frozen python -c "import pathlib,sys; r='src/omnibase_infra/runtime/'; n='transition_notification_outbox transition_notification_publisher registry/registry_payload registry/mixin_payload_query registry/mixin_payload_registration protocols/protocol_runtime_scheduler protocol_handler_discovery protocol_contract_descriptor enums/enum_contract_source models/model_runtime_aggregate_health models/model_event_bus_aggregate_health models/model_failed_component models/model_shutdown_batch_result models/model_protocol_registration_config models/model_runtime_node_graph models/model_node_config models/model_node_edge models/model_policy_type_filter models/model_transition_notification_outbox_config models/model_optional_correlation_id models/model_optional_string models/model_optional_uuid'.split(); left=[x for x in n if pathlib.Path(r+x+'.py').exists()]; print(len(n), left); sys.exit(1 if left or len(n)!=22 else 0)" && ! grep -rnwE "import .*(TransitionNotificationOutbox|TransitionNotificationPublisher|RegistryPayload|ProtocolRuntimeScheduler|ProtocolHandlerDiscovery|ProtocolContractDescriptor)" src tests scripts --include=*.py --include=*.sh
         cwd: ${OMNI_HOME}/omnibase_infra
-    ac_bindings:
-      - label: AC1
-        criterion_hash: 8934d4aa384131eabcc3f32a0641f5bcacd8c9aa32ac7c8c66ec8fea5182866f
-        proposed_by: lane=q-delnotify-1730
-        accepted_by: lane=q-rd7069-1955
-        accepted_at: "2026-12-27T23:34:04Z"
   - id: dod-omn28644-deploy-probe
     description: Deploy probe. The runtime directory at the checked-out commit no longer holds the outbox or publisher module; the probe lists it from GitHub at that commit and exits nonzero on a tree that still has either, so it fails at the merge base. The readout after the deploy agent rolls the image is a runtime that starts ready with the same loaded contracts.
     source: manual
@@ -47,3 +41,11 @@ dod_evidence:
       - check_type: command
         check_value: gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/runtime?ref=$(git rev-parse HEAD)" --jq '[.[].name | select(startswith("transition_notification_"))] | length' | grep -qx 0
         cwd: ${OMNI_HOME}/omnibase_infra
+context:
+  accepted_ac_bindings:
+    dod-omn28644-ac1:
+      - label: AC1
+        criterion_hash: 8934d4aa384131eabcc3f32a0641f5bcacd8c9aa32ac7c8c66ec8fea5182866f
+        proposed_by: lane=q-delnotify-1730
+        accepted_by: lane=q-rd7069-1955
+        accepted_at: "2026-12-27T23:34:04Z"
