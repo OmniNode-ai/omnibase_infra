@@ -190,8 +190,12 @@ class StateStoreAdapter:
             target_name=self._table,
         )
 
-    async def load(self, correlation_id: str) -> tuple[str, int] | None:
+    async def load(
+        self, correlation_id: str, *, tenant_id: str | None = None
+    ) -> tuple[str, int] | None:
         """Load the current opaque payload + version for a correlation_id.
+
+        A named ``tenant_id`` reads only that customer's (or an unrecorded) row.
 
         Returns:
             ``(payload_json, version)`` if a row exists, else ``None``.
@@ -201,8 +205,10 @@ class StateStoreAdapter:
             async with pool.acquire() as conn:
                 row = await conn.fetchrow(
                     f"SELECT payload::text AS payload_json, version "  # noqa: S608 — table + key column validated in __init__
-                    f"FROM {self._table} WHERE {self._key_column} = $1",
+                    f"FROM {self._table} WHERE {self._key_column} = $1 "
+                    f"AND ($2::text IS NULL OR tenant_id IN ($2, ''))",
                     correlation_id,
+                    tenant_id,
                 )
         except asyncpg.PostgresError as exc:
             raise RepositoryExecutionError(
@@ -211,9 +217,7 @@ class StateStoreAdapter:
                 table=self._table,
                 context=self._context("load", correlation_id),
             ) from exc
-        if row is None:
-            return None
-        return row["payload_json"], row["version"]
+        return None if row is None else (row["payload_json"], row["version"])
 
     async def seed(
         self,
@@ -286,7 +290,7 @@ class StateStoreAdapter:
         pending_emissions: list[dict[str, object]] | None = None,
         publish_attempts: int | None = None,
     ) -> int:
-        """Compare-and-swap update gated on the row's current version.
+        """Compare-and-swap update gated on the row's version and customer.
 
         ``pending_emissions`` is always written (``None`` clears it — the
         CAS'd finalize path, spec §4.1 step 3). ``publish_attempts`` is written
@@ -296,7 +300,7 @@ class StateStoreAdapter:
 
         Returns:
             Row count affected by the UPDATE (0 = conflict — a concurrent
-            writer advanced ``version`` since this call's ``load()``).
+            writer advanced ``version``, or another customer's row).
         """
         try:
             pool = await self._get_pool()
@@ -307,7 +311,8 @@ class StateStoreAdapter:
                     f"tenant_id = $4, pending_emissions = $5::jsonb, "
                     f"publish_attempts = COALESCE($6, publish_attempts), "
                     f"version = version + 1 "
-                    f"WHERE {self._key_column} = $7 AND version = $8",
+                    f"WHERE {self._key_column} = $7 AND version = $8 "
+                    f"AND tenant_id IN ($4, '')",
                     payload_json,
                     state,
                     in_flight,
@@ -428,17 +433,8 @@ class StateStoreAdapter:
                 table=self._table,
                 context=self._context("select_abandoned_rows", None),
             ) from exc
-        return [
-            {
-                "correlation_id": row["correlation_id"],
-                "tenant_id": row["tenant_id"],
-                "state": row["state"],
-                "payload_json": row["payload_json"],
-                "version": row["version"],
-                "updated_at": row["updated_at"],
-            }
-            for row in rows
-        ]
+        # The selected column names are the keys the caller reads.
+        return [dict(row) for row in rows]
 
     async def recover_stale_rows(self, ttl_seconds: int | None = None) -> int:
         """Fail closed on abandoned in-flight rows past their TTL.

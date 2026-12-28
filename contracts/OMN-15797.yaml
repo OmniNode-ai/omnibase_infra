@@ -1,0 +1,37 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: "1.0.0"
+ticket_id: OMN-15797
+title: The state store's load and update name the customer
+summary: >-
+  StateStoreAdapter.load and cas_update name the customer, and the stateful dispatch callback passes the customer the consumed record names to the load. This change is one part of the ticket and marks no ticket criterion as delivered.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+evidence_requirements:
+  - kind: tests
+    description: Two customers and one row key, through the real store and the dispatch callback, on real Postgres.
+    command: uv run pytest tests/integration/db/test_state_store_names_the_customer_omn15797.py -q --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn15797-state-store-two-customers
+    description: >-
+      The store's load and update, and the callback that calls them, run for two customers on one row key against a real Postgres.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/integration/db/test_state_store_names_the_customer_omn15797.py -q --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn15797-state-store-integration-proof
+    description: >-
+      Lab readback after the runtime image is rolled: the store's load in the running runtime takes the customer.
+    source: manual
+    status: pending
+    evidence_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: >-
+          docker exec omninode-runtime python -c "import inspect; from omnibase_infra.runtime.state_io.state_store_adapter import StateStoreAdapter as S; assert 'tenant_id' in inspect.signature(S.load).parameters"

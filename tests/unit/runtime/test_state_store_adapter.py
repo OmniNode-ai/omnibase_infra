@@ -321,7 +321,7 @@ def test_stateful_callback_sets_contextvar_for_missing_row() -> None:
             observed.append(CONTEXTVAR_STATE_IO_ROWS.get())
 
     class _FakeAdapter:
-        async def load(self, cid: str) -> None:
+        async def load(self, cid: str, *, tenant_id: str | None = None) -> None:
             return None
 
         async def recover_stale_rows(self, ttl_seconds: int | None = None) -> int:
@@ -368,3 +368,31 @@ def test_stateful_callback_sets_contextvar_for_missing_row() -> None:
     # After the dispatch completes, the ContextVar is reset to its prior
     # (unset) value — no leakage across dispatches.
     assert CONTEXTVAR_STATE_IO_ROWS.get() is None
+
+
+@pytest.mark.asyncio
+async def test_load_and_update_send_the_named_customer_to_the_database() -> None:
+    conn = _FakeConnection(execute_results=["UPDATE 1", "UPDATE 1"])
+    adapter = _adapter_with_fake_pool(conn)
+
+    for customer in ("customer-a", "customer-b"):
+        await adapter.load("run-1", tenant_id=customer)
+        await adapter.cas_update(
+            "run-1",
+            tenant_id=customer,
+            state="COMPLETED",
+            in_flight=False,
+            payload_json="{}",
+            expected_version=0,
+        )
+
+    for (load_sql, load_params), customer in zip(
+        conn.fetchrow_calls, ("customer-a", "customer-b"), strict=True
+    ):
+        assert "tenant_id IN ($2, '')" in load_sql
+        assert load_params == ("run-1", customer)
+    for (update_sql, update_params), customer in zip(
+        conn.execute_calls, ("customer-a", "customer-b"), strict=True
+    ):
+        assert "tenant_id IN ($4, '')" in update_sql
+        assert update_params[3] == customer

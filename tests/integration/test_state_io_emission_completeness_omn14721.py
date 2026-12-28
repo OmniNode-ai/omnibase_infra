@@ -123,7 +123,9 @@ class _FakeStateStoreAdapter:
     def __init__(self) -> None:
         self.rows: dict[str, dict[str, Any]] = {}
 
-    async def load(self, cid: str) -> tuple[str, int] | None:
+    async def load(
+        self, cid: str, *, tenant_id: str | None = None
+    ) -> tuple[str, int] | None:
         row = self.rows.get(cid)
         if row is None:
             return None
