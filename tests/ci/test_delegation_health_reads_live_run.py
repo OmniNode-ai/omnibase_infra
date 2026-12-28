@@ -46,11 +46,13 @@ def _reader() -> dict[str, Any]:
     return step
 
 
-def _run_read_step(tmp_path: Path, overlay: str) -> tuple[int, Path]:
-    """Run the step's own script with a ``uv`` that does nothing."""
+def _run_read_step(
+    tmp_path: Path, overlay: str, *, stub_body: str = "exit 0\n"
+) -> tuple[int, Path]:
+    """Run the step's own script with a stub ``uv``; by default it does nothing."""
     stub = tmp_path / "bin" / "uv"
     stub.parent.mkdir(exist_ok=True)
-    stub.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    stub.write_text(f"#!/bin/sh\n{stub_body}", encoding="utf-8")
     stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
     done = subprocess.run(
         ["bash", "-c", _reader()["run"]],
@@ -194,3 +196,19 @@ def test_the_reusable_hands_the_overlay_repository_to_token_and_reader() -> None
     assert VARIABLE in token["with"]["repositories"].split("\n")
     assert token["with"]["permission-actions"] == "read"
     assert _reader()["env"]["CI_OVERLAY_REPO"] == VARIABLE
+
+
+def test_the_read_step_passes_rendered_config_to_the_script(tmp_path: Path) -> None:
+    """The --config argument points at the sed-rendered sources file."""
+    code, config = _run_read_step(
+        tmp_path,
+        OVERLAY,
+        stub_body='printf "%s\\n" "$@" > "$RUNNER_TEMP/uv-argv.txt"\nexit 0\n',
+    )
+    assert code == 0
+    argv = (tmp_path / "uv-argv.txt").read_text(encoding="utf-8").splitlines()
+    config_arg = argv[argv.index("--config") + 1]
+    assert config_arg == str(tmp_path / "delegation-health-sources.yaml")
+    cfg = dh.load_config(config)
+    assert any(s.repo == f"OmniNode-ai/{OVERLAY}" for s in cfg.sources)
+    assert not any("{" in s.repo for s in cfg.sources)
