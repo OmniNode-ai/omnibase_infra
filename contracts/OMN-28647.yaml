@@ -9,12 +9,18 @@ interface_change: false
 interfaces_touched: []
 delivers:
   - AC1
+  - AC2
+  - AC4
 requirements:
   - id: req-omn28647-shared-checks
     statement: One shared check class states how consumer attachment is graded and passes on the current code.
     acceptance:
       - id: AC1
         statement: 'AC1: one shared check class, with the grading passed in as a parameter, states that one group that is not ready is CRITICAL, that a stall inside its window is named but no fault, that a transport that cannot answer is stated and not failed, that a failed read is DEGRADED and never HEALTHY, that the worst grade wins and that a contract waiting for its first record is never missing, and it passes on the old code -- falsifier: uv run pytest tests/unit/runtime/health/test_consumer_attach_verdict_checks.py -q -k old_code fails'
+      - id: AC2
+        statement: 'AC2: each check goes red on a planted fault: a group that is not ready ignored, a failed read graded HEALTHY, a waiting contract counted as missing, the best grade taken for the worst -- falsifier: uv run pytest tests/unit/runtime/health/test_consumer_attach_verdict_checks.py -q -k planted_fault fails'
+      - id: AC4
+        statement: 'AC4: each named difference from the old code has its own check, which names the criterion it follows and one boundary case, is red on the old code for the named reason, green on an independent reference and red on a planted fault -- falsifier: uv run pytest tests/unit/runtime/health/test_consumer_attach_verdict_checks.py -q -k named_difference fails'
 evidence_requirements:
   - kind: tests
     description: Each shared check goes red on its planted fault.
@@ -29,4 +35,34 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/runtime/health/test_consumer_attach_verdict_checks.py -q -k old_code -n 0 --no-cov -p no:cacheprovider
+        cwd: .
+  - id: dod-omn28647-old-code-record
+    description: The checks of the separate expected and live groups, the named broker dimensions and the deferred contracts pass on the current code. The test names do not exist at the merge base, so the command selects nothing and fails there.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/health/test_consumer_attach_verdict_checks.py -q -k "old_code and (effective_group_id or broker_state or deferred_contract)" -n 0 --no-cov -p no:cacheprovider
+        cwd: .
+  - id: dod-omn28647-planted-record
+    description: The planted faults on those checks turn them red. The test names do not exist at the merge base.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac:
+      - AC2
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/health/test_consumer_attach_verdict_checks.py -q -k "planted_fault and (effective_group_id or broker_state or deferred_contract)" -n 0 --no-cov -p no:cacheprovider
+        cwd: .
+  - id: dod-omn28647-named-difference
+    description: Each named difference is red on the current code, green on the independent reference and red on a planted fault. The test names do not exist at the merge base.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac:
+      - AC4
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/health/test_consumer_attach_verdict_checks.py -q -k "named_difference" -n 0 --no-cov -p no:cacheprovider
         cwd: .
