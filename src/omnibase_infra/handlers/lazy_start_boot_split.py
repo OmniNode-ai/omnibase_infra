@@ -67,7 +67,6 @@ class StoreLazyStartDormant:
     _wired: dict[str, ModelDiscoveredContract] = {}
     _provisioner: object | None = None
     _topology: ModelDeploymentTopology | None = None
-    _startup_inputs: StartupWiringInputs | None = None
 
     @classmethod
     def record(
@@ -78,7 +77,7 @@ class StoreLazyStartDormant:
         wired: tuple[ModelDiscoveredContract, ...] = (),
     ) -> None:
         cls._topology = None
-        cls._startup_inputs = None
+        StoreLazyStartStartupInputs.record(None)
         StoreLazyStartHandlerDependencies.record(None)
         cls._policy = policy
         cls._contracts = {contract.name: contract for contract in dormant}
@@ -89,15 +88,6 @@ class StoreLazyStartDormant:
     def record_topology(cls, topology: ModelDeploymentTopology | None) -> None:
         """Keep the boot's database topology beside the dormant contracts (OMN-26594)."""
         cls._topology = topology
-
-    @classmethod
-    def record_startup_inputs(cls, inputs: StartupWiringInputs) -> None:
-        """Keep what start-up derives result appliers from (OMN-21592)."""
-        cls._startup_inputs = inputs
-
-    @classmethod
-    def startup_inputs(cls) -> StartupWiringInputs | None:
-        return cls._startup_inputs
 
     @classmethod
     def provisioner(cls) -> object | None:
@@ -139,7 +129,7 @@ class StoreLazyStartDormant:
         cls._wired = {}
         cls._provisioner = None
         cls._topology = None
-        cls._startup_inputs = None
+        StoreLazyStartStartupInputs.record(None)
         StoreLazyStartHandlerDependencies.record(None)
         StoreLazyStartWaker.record(None)
 
@@ -154,6 +144,20 @@ def lazy_start_serving_detail() -> dict[str, object]:
         return {}
     status = front_door.serving_status()
     return {"lazy_start": status.model_dump(mode="json")}
+
+
+class StoreLazyStartStartupInputs:
+    """What start-up derives result appliers from, for the contracts woken later (OMN-21592)."""
+
+    _inputs: StartupWiringInputs | None = None
+
+    @classmethod
+    def record(cls, inputs: StartupWiringInputs | None) -> None:
+        cls._inputs = inputs
+
+    @classmethod
+    def inputs(cls) -> StartupWiringInputs | None:
+        return cls._inputs
 
 
 class StoreLazyStartHandlerDependencies:
@@ -253,7 +257,7 @@ def boot_wiring_inputs(
         placeholders=placeholders,
         effect_contracts=effect_contracts,
     )
-    StoreLazyStartDormant.record_startup_inputs(inputs)
+    StoreLazyStartStartupInputs.record(inputs)
     return inputs
 
 
