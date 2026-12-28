@@ -841,11 +841,12 @@ class TestGetSecretLoginRefused:
             response={"message": "expired token"},
         )
 
+    @pytest.mark.parametrize("status_code", [401, 403])
     def test_get_secret_login_refused_once_relogs_in_and_returns_value(
-        self, adapter_config: ModelInfisicalAdapterConfig
+        self, adapter_config: ModelInfisicalAdapterConfig, status_code: int
     ) -> None:
         adapter, mock_client = self._adapter(
-            adapter_config, [self._api_error(403), self._result()]
+            adapter_config, [self._api_error(status_code), self._result()]
         )
         result = adapter.get_secret("MY_SECRET")
         assert result.value.get_secret_value() == "value-1"

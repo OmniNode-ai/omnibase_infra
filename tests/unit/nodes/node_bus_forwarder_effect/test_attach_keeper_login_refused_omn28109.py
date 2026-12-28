@@ -104,3 +104,32 @@ async def test_login_refused_keeper_reads_not_attached_then_attaches_again(
         assert keeper._task is not None and not keeper._task.done()
     finally:
         await keeper.close()
+
+
+@pytest.mark.parametrize(
+    "error_type", [SecretResolutionError, InfraAuthenticationError]
+)
+async def test_login_refused_keeper_close_does_not_raise_while_login_unreadable(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, error_type: type[Exception]
+) -> None:
+    config = edge_config(tmp_path).forwarder
+    assert config.https_inbound is not None
+    state = {"failing": False}
+
+    async def resolve() -> str | None:
+        if state["failing"]:
+            raise error_type("login refused")
+        return "token-1"
+
+    keeper = keeper_module.NodeGatewayAttachKeeper(
+        config=config.https_inbound,
+        resolve_token=resolve,
+        resolve_attach_token=resolve,
+        client_factory=lambda: httpx.AsyncClient(transport=httpx.MockTransport(_route)),
+    )
+    await keeper.start()
+    assert await keeper.wait_attached(5)
+    state["failing"] = True
+    with caplog.at_level("WARNING"):
+        await keeper.close()
+    assert "gateway detach not confirmed" in caplog.text
