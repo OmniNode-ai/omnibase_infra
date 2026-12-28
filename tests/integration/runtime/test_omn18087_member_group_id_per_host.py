@@ -107,7 +107,7 @@ def test_no_two_declared_members_share_a_kernel_group() -> None:
     for member in members:
         environment = _rendered_environment(member)
         selection = ModelRuntimeNodeSelection.from_env(environment)
-        assert selection.contracts and selection.declared_group_id, member
+        assert selection.contracts and selection.declared_group, member
         for group in _kernel_groups(selection):
             owners.setdefault(group, []).append(member)
     assert len(members) > 1

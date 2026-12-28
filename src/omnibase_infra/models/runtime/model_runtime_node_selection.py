@@ -71,7 +71,7 @@ class ModelRuntimeNodeSelection(BaseModel):
         ),
     )
 
-    declared_group_id: str = Field(
+    declared_group: str = Field(
         default="",
         description=(
             "The group id the deployment declares for this process "
@@ -114,7 +114,7 @@ class ModelRuntimeNodeSelection(BaseModel):
         env_excluded = parse_contract_name_list(source.get(ENV_RUNTIME_NODE_EXCLUSION))
         return cls(
             contracts=parse_contract_name_list(source.get(ENV_RUNTIME_NODE_SELECTION)),
-            declared_group_id=source.get(ENV_RUNTIME_GROUP_ID, "").strip(),
+            declared_group=source.get(ENV_RUNTIME_GROUP_ID, "").strip(),
             excluded=env_excluded,
             declared_excluded=tuple(
                 name
@@ -200,13 +200,13 @@ class ModelRuntimeNodeSelection(BaseModel):
         name of its own: a selection that gains or loses one contract would rename
         every kernel group, leaving the old groups on the broker with no member and
         a lag that only grows, and starting the new ones at the latest offset. So a
-        selected process that declares ``declared_group_id`` is named by it. One
+        selected process that declares ``declared_group`` is named by it. One
         that declares none is still named by its contracts, the only thing that
         tells it apart from another selected process.
         """
         name = service or "onex-kernel"
-        if self.contracts and self.declared_group_id:
-            return f"{name}-{self.declared_group_id}"
+        if self.contracts and self.declared_group:
+            return f"{name}-{self.declared_group}"
         return "-".join((name, *self.contracts))
 
     def kernel_identity(
