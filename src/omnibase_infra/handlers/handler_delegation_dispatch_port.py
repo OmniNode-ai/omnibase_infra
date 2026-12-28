@@ -19,6 +19,7 @@ from omnibase_core.models.dispatch.model_dispatch_bus_command import (
     ModelDispatchBusCommand,
 )
 from omnibase_core.models.events.model_event_envelope import ModelEventEnvelope
+from omnibase_infra.enums import EnumHandlerType, EnumHandlerTypeCategory
 from omnibase_infra.errors import InfraUnavailableError
 from omnibase_infra.models.delegation.model_delegation_dispatch_port_request import (
     ModelDelegationDispatchPortRequest,
@@ -270,6 +271,14 @@ class RuntimeDelegationDispatchPort:
             if fingerprint is not None:
                 self._route_cache = (package_names, fingerprint, dict(routes))
             return routes
+
+    @property
+    def handler_type(self) -> EnumHandlerType:
+        return EnumHandlerType.INFRA_HANDLER
+
+    @property
+    def handler_category(self) -> EnumHandlerTypeCategory:
+        return EnumHandlerTypeCategory.EFFECT
 
     async def handle(
         self, request: ModelDelegationDispatchPortRequest
