@@ -176,6 +176,7 @@ dod_evidence:
     description: >-
       The live AC90 criterion is accepted here by hash. The criterion is bound by dod-omn28167-subscription-log; this item carries the pin and no binding.
     source: manual
+    execution_scope: local_done_gate
     ac_bindings:
       - label: AC90
         criterion_hash: 491300c7f7f85255bbc9c351e79b6ad713cae17a1a781fb855ae74fd1ca9f645
