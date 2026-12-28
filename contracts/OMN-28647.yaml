@@ -66,3 +66,29 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/runtime/health/test_consumer_attach_verdict_checks.py -q -k "named_difference" -n 0 --no-cov -p no:cacheprovider
         cwd: .
+  - id: dod-omn28647-ac2-criterion-pin
+    description: The live AC2 criterion is accepted here by hash by a reader who wrote none of the checks. This item carries the pin and no binding. AC1 is not accepted.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/health/test_consumer_attach_verdict_checks.py -q -k "planted_fault and (effective_group_id or broker_state or deferred_contract)" -n 0 --no-cov -p no:cacheprovider
+        cwd: .
+    ac_bindings:
+      - label: AC2
+        criterion_hash: ac4d9ba310b0dd1f397ae424577e3ea33dd66cc3366abc4616df4745430d9c7e
+        proposed_by: lane=q-rsd-attachchecks-0005
+        accepted_by: lane=q-rsd-attachreader-0105
+        accepted_at: "2026-12-28T01:27:22Z"
+  - id: dod-omn28647-ac4-criterion-pin
+    description: The live AC4 criterion is accepted here by hash by a reader who wrote none of the checks. This item carries the pin and no binding. AC1 is not accepted.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/health/test_consumer_attach_verdict_checks.py -q -k "named_difference" -n 0 --no-cov -p no:cacheprovider
+        cwd: .
+    ac_bindings:
+      - label: AC4
+        criterion_hash: 75fecaa31349db961f017aec76ba5451b532ab4f64e1562a6aec8f79feeecbdf
+        proposed_by: lane=q-rsd-attachchecks-0005
+        accepted_by: lane=q-rsd-attachreader-0105
+        accepted_at: "2026-12-28T01:27:22Z"
