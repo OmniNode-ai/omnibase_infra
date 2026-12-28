@@ -269,6 +269,55 @@ hosts:
         render_desired_state(data)
 
 
+@pytest.mark.parametrize("compose_keeps_services", [True, False])
+def test_a_pool_declared_at_zero_renders_with_no_runner_expected(
+    compose_keeps_services: bool,
+) -> None:
+    """OMN-28604: a zero pool may keep its compose services for --retire-pool."""
+    data = inputs()
+    data.update(
+        surface_kind="runner_fleet",
+        runner_host_address="runner-host",
+        runner_workdir="/srv/runners/docker",
+        fleet_yaml="""version: '1.0'
+github_org: OmniNode-ai
+runner_host: runner-host
+runner_group: omnibase-ci
+runner_name_prefix: runner
+expected_count: 1
+hosts:
+  - host: runner-host
+    arch: amd64
+    runner_name_prefix: runner
+    expected_count: 1
+    classes: [action]
+    pools:
+      - runner_name_prefix: queue-runner
+        expected_count: 0
+        classes: [merge-queue]
+""",
+    )
+    names = ["runner-1"]
+    if compose_keeps_services:
+        names += ["queue-runner-1", "queue-runner-2"]
+    data["compose_json"] = json.dumps(
+        {
+            "name": "runners",
+            "services": {
+                name: {
+                    "container_name": name,
+                    "environment": {"LABELS": "omnibase-ci,arch-amd64"},
+                }
+                for name in names
+            },
+        }
+    )
+    data["compose_hashes"] = "\n".join(f"{name} {'a' * 64}" for name in names)
+    doc = parse_desired_state(render_desired_state(data).decode()).document
+    assert [p["name"] for p in doc["runners"]["pools"]] == ["runner"]
+    assert [c["name"] for c in doc["runners"]["containers"]] == ["runner-1"]
+
+
 def test_compose_null_command_inherits_image_default() -> None:
     data = inputs()
     compose = json.loads(data["compose_json"])
