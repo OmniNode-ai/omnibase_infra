@@ -31,7 +31,7 @@ def test_refuses_to_run_without_omni_home() -> None:
     """Fail fast: no OMNI_HOME means no guessed registry and no guessed root.
     Dry run only, so no version of the script can delete anything here."""
     env = dict(os.environ)
-    for key in ("OMNI_HOME", "WORKTREE_ROOT", "ONEX_LEDGER_PATH", "GIT_PREFIX"):
+    for key in ("OMNI_HOME", "WORKTREE_ROOT", "GIT_PREFIX"):
         env.pop(key, None)
     result = subprocess.run(
         ["bash", str(SCRIPT), "--dry-run"],

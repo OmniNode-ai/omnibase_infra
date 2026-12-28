@@ -1,0 +1,14 @@
+{
+  "_provenance": {
+    "source": "rpk cluster health run by docker exec in a private broker of image docker.redpanda.com/redpandadata/redpanda:v24.2.7, running and then stopped",
+    "captured_utc": "2026-12-27T11:57:59Z"
+  },
+  "running": {
+    "returncode": 0,
+    "stdout": "CLUSTER HEALTH OVERVIEW\n=======================\nHealthy:                          true\nUnhealthy reasons:                []\nController ID:                    0\nAll nodes:                        [0]\nNodes down:                       []\nLeaderless partitions (0):        []\nUnder-replicated partitions (0):  []\n"
+  },
+  "stopped": {
+    "returncode": 1,
+    "stdout": ""
+  }
+}

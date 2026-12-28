@@ -31,7 +31,7 @@ def test_the_script_refuses_a_canonical_append_from_a_test_subprocess(
 ) -> None:
     scratch = tmp_path / "scratch"
     scratch.mkdir()
-    ledger = tmp_path / "ROLLING_WORK_LEDGER.md"
+    ledger = tmp_path / "work-record.md"
     ledger.write_text("## Work ledger\n", encoding="utf-8")
     env = {k: v for k, v in os.environ.items() if k != "PYTEST_CURRENT_TEST"}
     internal = Path(
@@ -45,6 +45,8 @@ def test_the_script_refuses_a_canonical_append_from_a_test_subprocess(
     env["ONEX_TEST_CONTEXT"] = "pytest"
     env["TMPDIR"] = str(scratch)
     env.pop("OMNI_HOME", None)
+    # A file append is what this test refuses; a host whose record is the bus must not reroute it.
+    env["ONEX_LEDGER_RECORD"] = "file"
     before = ledger.read_bytes()
     proc = subprocess.run(
         [
