@@ -849,9 +849,6 @@ rsync_artifacts() {
 # an unbounded slice and look correct. That is why this runs before every path
 # that creates a runner, and why it reads the live values back and fails
 # closed on any difference instead of trusting the copy.
-#
-# Primary (Linux, systemd) host only. The arm64 hosts are Docker Desktop, have
-# their own compose files and never merge x-runner-base.
 readonly RUNNER_SLICE_NAME="omnirunners.slice"
 readonly RUNNER_SLICE_SOURCE="${REPO_ROOT}/docker/runners/systemd/${RUNNER_SLICE_NAME}"
 

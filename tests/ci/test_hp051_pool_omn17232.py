@@ -178,7 +178,7 @@ def test_the_pool_is_its_own_cgroup_slice_with_declared_limits() -> None:
     services = _compose()["services"]
     assert {s["cgroup_parent"] for s in services.values()} == {"omnirunners.slice"}
     limits = _directives(SLICE.read_text(encoding="utf-8"))
-    assert limits["CPUWeight"] == "25"
+    assert limits["CPUWeight"] == "100"
     # OMN-25674: the unit is the host's aggregate for all three h051 pools.
     assert limits["MemoryHigh"] == "200G"
     assert limits["MemoryMax"] == "240G"
