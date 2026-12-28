@@ -170,6 +170,15 @@ class TestRequiredLaneSelection:
         assert code == 1
         assert _verdict(verdict)["token"] == "UNREADABLE"
 
+    def test_k8s_dev_unreadable_surface_with_no_other_pass_is_refused_unreadable(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        surface = FakeSurface(fail_paths=("lab-pass-receipt-k8s-dev-",))
+        verdict = tmp_path / "verdict.json"
+        code, _ = _gate(surface, monkeypatch, sha=SHA_4ACA, verdict_path=verdict)
+        assert code == 1
+        assert _verdict(verdict)["token"] == "UNREADABLE"
+
     def test_subject_is_named_when_the_delivered_sha_inherits(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
@@ -314,6 +323,48 @@ class TestLateArrivingReceipt:
         )
         assert code == 0, output
 
+    def test_late_arriving_receipt_rerun_indeterminate_only_at_delivered_commit(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        surface = FakeSurface()
+        surface.add(receipt(SHA_6320, REQUIRED, outcome="indeterminate"))
+        first = tmp_path / "attempt1.json"
+        code, _ = _gate(
+            surface,
+            monkeypatch,
+            sha=SHA_6320,
+            now=ts("2026-12-27T03:42:23Z"),
+            verdict_path=first,
+        )
+        assert code == 1
+        body = _verdict(first)
+        assert body["token"] == "INDETERMINATE"
+        assert body["lanes"] == {"k8s-dev": "INDETERMINATE"}
+        run = ModelDeliveryRun(
+            run_id=52049854021,
+            created_at=ts("2026-12-27T03:00:00Z"),
+            status="completed",
+            conclusion="failure",
+            run_attempt=1,
+            verdict={**body, "run_id": 52049854021, "run_attempt": 1},
+        )
+        selected, _ = select_refused_deliveries(
+            SHA_6320,
+            [run],
+            now=ts("2026-12-27T06:30:00Z"),
+            bound_seconds=DELIVERY_OVERALL_BOUND_SECONDS,
+        )
+        assert selected == [run]
+        surface.add(receipt(SHA_6320, REQUIRED))
+        code, output = _gate(
+            surface,
+            monkeypatch,
+            sha=SHA_6320,
+            first_read_at=ts("2026-12-27T03:42:23Z"),
+            now=ts("2026-12-27T06:30:00Z"),
+        )
+        assert code == 0, output
+
     def test_late_arriving_receipt_rerun_ancestor_subject_keeps_any_of_unmet(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
@@ -430,6 +481,23 @@ class TestOverallBound:
     ) -> None:
         surface = FakeSurface()
         surface.add(receipt(SHA_4ACA, PERSISTENT_LAB))
+        verdict = tmp_path / "v.json"
+        code, _ = _gate(
+            surface,
+            monkeypatch,
+            sha=SHA_4ACA,
+            first_read_at=self.FIRST,
+            now=self.FIRST + timedelta(seconds=20_000),
+            verdict_path=verdict,
+        )
+        assert code == 1
+        assert _verdict(verdict)["token"] == "TIMED_OUT"
+
+    def test_timed_out_at_overall_bound_past_bound_fail_is_timed_out(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        surface = FakeSurface()
+        surface.add(receipt(SHA_4ACA, REQUIRED, outcome="fail"))
         verdict = tmp_path / "v.json"
         code, _ = _gate(
             surface,
