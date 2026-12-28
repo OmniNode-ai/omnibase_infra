@@ -17,14 +17,17 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 from unittest.mock import patch
+from uuid import uuid4
 
 import asyncpg
 import pytest
 
+from omnibase_core.models.events.model_event_envelope import ModelEventEnvelope
 from omnibase_infra.errors.repository import (
     RepositoryContractError,
     RepositoryExecutionError,
 )
+from omnibase_infra.runtime.dispatch_envelope_context import bind_dispatch_envelope
 from omnibase_infra.runtime.state_io.state_store_adapter import (
     CONTEXTVAR_STATE_IO_ROWS,
     StateStoreAdapter,
@@ -321,7 +324,7 @@ def test_stateful_callback_sets_contextvar_for_missing_row() -> None:
             observed.append(CONTEXTVAR_STATE_IO_ROWS.get())
 
     class _FakeAdapter:
-        async def load(self, cid: str) -> None:
+        async def load(self, cid: str, *, tenant_id: str | None = None) -> None:
             return None
 
         async def recover_stale_rows(self, ttl_seconds: int | None = None) -> int:
@@ -368,3 +371,97 @@ def test_stateful_callback_sets_contextvar_for_missing_row() -> None:
     # After the dispatch completes, the ContextVar is reset to its prior
     # (unset) value — no leakage across dispatches.
     assert CONTEXTVAR_STATE_IO_ROWS.get() is None
+
+
+@pytest.mark.asyncio
+async def test_load_and_update_send_the_named_customer_to_the_database() -> None:
+    conn = _FakeConnection(execute_results=["UPDATE 1", "UPDATE 1"])
+    adapter = _adapter_with_fake_pool(conn)
+
+    for customer in ("customer-a", "customer-b"):
+        await adapter.load("run-1", tenant_id=customer)
+        await adapter.cas_update(
+            "run-1",
+            tenant_id=customer,
+            state="COMPLETED",
+            in_flight=False,
+            payload_json="{}",
+            expected_version=0,
+        )
+
+    for (load_sql, load_params), customer in zip(
+        conn.fetchrow_calls, ("customer-a", "customer-b"), strict=True
+    ):
+        assert "tenant_id IN ($2, '')" in load_sql
+        assert load_params == ("run-1", customer)
+    for (update_sql, update_params), customer in zip(
+        conn.execute_calls, ("customer-a", "customer-b"), strict=True
+    ):
+        assert "tenant_id IN ($4, '')" in update_sql
+        assert update_params[3] == customer
+
+
+@pytest.mark.asyncio
+async def test_stateful_callback_loads_for_the_customer_on_the_typed_envelope() -> None:
+    """The engine hands a materialized dict and binds the typed envelope beside it."""
+    from omnibase_infra.runtime.auto_wiring.handler_wiring import (
+        _make_stateful_dispatch_callback,
+    )
+
+    correlation_id = uuid4()
+    loaded_for: list[str | None] = []
+
+    class _RecordingAdapter:
+        async def load(self, cid: str, *, tenant_id: str | None = None) -> None:
+            loaded_for.append(tenant_id)
+
+        async def recover_stale_rows(self, ttl_seconds: int | None = None) -> int:
+            return 0
+
+    class _FakeCodec:
+        def flush(self, cid: str) -> str | None:
+            return None
+
+    class _FakeHandler:
+        async def handle(self, envelope: object) -> None:
+            return None
+
+    with (
+        patch.dict(
+            "os.environ",
+            {"OMNIBASE_INFRA_DB_URL": "postgresql://user:pw@host:5432/db"},
+        ),
+        patch(
+            "omnibase_infra.runtime.auto_wiring.handler_wiring._import_handler_class",
+            return_value=_FakeCodec,
+        ),
+        patch(
+            "omnibase_infra.runtime.auto_wiring.handler_wiring.StateStoreAdapter",
+            return_value=_RecordingAdapter(),
+        ),
+    ):
+        dispatch = _make_stateful_dispatch_callback(
+            _FakeHandler(),
+            None,
+            {
+                "database": "omnibase_infra",
+                "table": "delegation_workflow_state",
+                "key": "correlation_id",
+                "codec": {"module": "tests.unit", "name": "_FakeCodec"},
+            },
+        )
+        typed: ModelEventEnvelope[object] = ModelEventEnvelope(
+            payload={"correlation_id": str(correlation_id)},
+            correlation_id=correlation_id,
+            tenant_id="customer-b",
+        )
+        with bind_dispatch_envelope(typed):
+            await dispatch(
+                {
+                    "payload": {"correlation_id": str(correlation_id)},
+                    "__bindings": {},
+                    "__debug_trace": {},
+                }
+            )
+
+    assert loaded_for == ["customer-b"]
