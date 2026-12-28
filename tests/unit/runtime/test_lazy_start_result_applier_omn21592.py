@@ -11,6 +11,7 @@ disk; only the effect node's handler is a double, so no database is opened.
 
 from __future__ import annotations
 
+import ast
 import json
 from datetime import UTC, datetime
 from pathlib import Path
@@ -29,6 +30,7 @@ from omnibase_infra.event_bus.model_topic_readiness_config import (
 )
 from omnibase_infra.event_bus.models.model_event_headers import ModelEventHeaders
 from omnibase_infra.handlers import handler_lazy_start_ingress as ingress_module
+from omnibase_infra.handlers import lazy_start_boot_split
 from omnibase_infra.handlers.contract_result_appliers import (
     ResultApplierDerivation,
     StartupWiringInputs,
@@ -46,6 +48,7 @@ from omnibase_infra.nodes.node_build_loop_projection_compute.models.model_payloa
     ModelPayloadBuildLoopAppend,
 )
 from omnibase_infra.protocols.protocol_lazy_start_bus import ProtocolLazyStartBus
+from omnibase_infra.runtime import service_kernel
 from omnibase_infra.runtime.auto_wiring.discovery import discover_contracts_from_paths
 from omnibase_infra.runtime.auto_wiring.handler_wiring import (
     _is_raw_event_projection_contract,
@@ -157,6 +160,30 @@ async def test_a_failed_attach_shuts_down_the_effect_handler_the_start_built() -
 
     assert effect.shut_down
     assert not bus.live
+
+
+def test_the_kernel_records_its_startup_inputs_before_it_wires() -> None:
+    """The ingress reads the recorded inputs while the boot wiring constructs it.
+
+    ``boot_manifest`` clears them, so the kernel must record after it and before
+    ``wire_from_manifest``, and hand the same object to the host.
+    """
+    assert service_kernel.lazy is lazy_start_boot_split
+    tree = ast.parse(Path(service_kernel.__file__).read_text(encoding="utf-8"))
+    lines: dict[str, list[int]] = {}
+    assigned: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            lines.setdefault(ast.unparse(node.func), []).append(node.lineno)
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
+            for target in node.targets:
+                assigned[ast.unparse(target)] = ast.unparse(node.value.func)
+
+    assert assigned.get("sent_wiring_inputs") == "lazy.boot_wiring_inputs"
+    (cleared,) = lines["lazy.boot_manifest"]
+    (recorded,) = lines["lazy.boot_wiring_inputs"]
+    (wired,) = lines["wire_from_manifest"]
+    assert cleared < recorded < wired
 
 
 @pytest.mark.asyncio
