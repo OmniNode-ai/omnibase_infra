@@ -212,6 +212,15 @@ pending_contracts: tuple[str, ...]  (default tuple())
 excluded_contracts: tuple[ModelContractAttachExclusion, ...]  (default tuple())
 ```
 
+## Order of the gate status tuples
+
+- required_contracts: sorted by contract name
+- attached_contracts: sorted by contract name
+- not_ready_contracts: sorted by contract name
+- failed_contracts: sorted by contract name
+- pending_contracts: sorted by contract name
+- excluded_contracts: sorted by contract name
+
 ## Enums of the running code
 
 ### EnumConsumerStallReason
@@ -340,11 +349,15 @@ projection_attachment dormant: '; {count} dormant by lazy start, attached on the
 - failures: {error_text}=the failure's error_text, {error_type}=its error_type
 - consumer_sync order: groups keep the order of sync_groups; the first 5 are named; the held list takes the first 5 and has no '+{more} more'
 - dispatch_deadline order: orphans keep their order; the first 3 are named
-- topic_coverage order: live groups keep the order of live_groups; expected groups are grouped by contract_name, contracts in order of first appearance, topics in their own order; the first 5 are named
-- projection_attachment order: unattached names and dormant names are each sorted, and each is cut after the first 8
+- topic_coverage order: live groups keep the order of live_groups; the groups of expected_groups are grouped by contract_name, contracts in order of first appearance, topics in their own order; the first 5 are named
+- projection_attachment order: unattached names and dormant names are values of projections.name (awaiting_first_request holds the dormant ones); each is sorted, and each is cut after the first 8
 - empty parts: {orphans}, {held}, {dormant} and {rejoin} are each the empty string when they have nothing to show
 - what the request refuses: a source's failure is set exactly when its reading is FAILED; a source carries data or a malformed entry only when its reading is ANSWERED; an ANSWERED deadline reading without deadline_status carries a malformed entry of source DEADLINE
 - attempts order: attempts stand in time order: the boot's first, the newest last
 - broker address: broker_reading NOT_AVAILABLE with broker_client_missing False means no address was given; broker_client_missing True means the client library is not installed
 - broker source: EnumReadingSource has no member for the broker reading, so no malformed entry can name it
-- text for a malformed entry or a failed live read: no detail string is given for them; the entry's identity, or the failure's error_type, must stand in a dimension detail, and the words around it are free
+- counts of consumer_sync: {count} is a number of entries of sync_groups; in the held part, of those of them that are held
+- counts of topic_coverage: {count} is a number of entries of expected_groups and live_groups; in the uncovered detail, of those with no active group
+- counts of the broker listing: {listed} is the number of entries of broker_groups; {empty} is counted from broker_groups (group_id and state) and expected_groups (effective_group_id)
+- counts of projection_attachment: {total} is counted from projections and idle_topics; {attached}, and {count} of the dormant part, from projections, idle_topics and awaiting_first_request
+- attach result readiness: the grading does not read ModelContractAttachResult.readiness, so the types it holds are not listed

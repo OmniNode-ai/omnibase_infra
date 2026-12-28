@@ -1552,6 +1552,58 @@ class ConsumerAttachVerdictChecks:
             "not-ready attachment lowered CRITICAL"
         )
 
+    async def check_the_gate_lists_are_sorted_whatever_order_the_request_gives(
+        self,
+    ) -> None:
+        """OMN-28647 AC1: the gate's six lists are sorted by contract name."""
+        outcomes = (
+            ("z-attached", EnumContractAttachStatus.ATTACHED),
+            ("y-not-ready", EnumContractAttachStatus.NOT_READY),
+            ("x-failed", EnumContractAttachStatus.FAILED),
+            ("c-attached", EnumContractAttachStatus.ATTACHED),
+            ("b-not-ready", EnumContractAttachStatus.NOT_READY),
+            ("a-failed", EnumContractAttachStatus.FAILED),
+        )
+        pending = ("w-pending", "d-pending")
+        excluded = ("v-excluded", "e-excluded")
+        names = (*(name for name, _ in outcomes), *pending, *excluded)
+        verdict = await self.grade(
+            ModelAttachGradingRequest(
+                contracts=tuple(facts(name) for name in names),
+                exclusions=tuple(
+                    exclusion(name, EnumContractAttachExclusionReason.NOT_WIRED)
+                    for name in excluded
+                ),
+                attempts=(attempt(*outcomes),),
+            )
+        )
+        gate = verdict.gate
+        for field, listed, wanted in (
+            (
+                "required_contracts",
+                gate.required_contracts,
+                (*(name for name, _ in outcomes), *pending),
+            ),
+            (
+                "attached_contracts",
+                gate.attached_contracts,
+                ("z-attached", "c-attached"),
+            ),
+            (
+                "not_ready_contracts",
+                gate.not_ready_contracts,
+                ("y-not-ready", "b-not-ready"),
+            ),
+            ("failed_contracts", gate.failed_contracts, ("x-failed", "a-failed")),
+            ("pending_contracts", gate.pending_contracts, pending),
+            (
+                "excluded_contracts",
+                tuple(e.contract_name for e in gate.excluded_contracts),
+                excluded,
+            ),
+        ):
+            assert listed == tuple(sorted(wanted)), f"{field} not sorted: {listed}"
+
 
 class ConsumerAttachVerdictDifferenceChecks:
     """Where the old code does what the ticket's words forbid.

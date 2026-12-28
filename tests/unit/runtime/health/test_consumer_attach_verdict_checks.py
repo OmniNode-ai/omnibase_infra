@@ -9,7 +9,7 @@ import re
 from collections.abc import Callable
 from enum import Enum, StrEnum
 from pathlib import Path
-from typing import get_args
+from typing import get_args, get_origin
 
 import pytest
 from pydantic import BaseModel, ValidationError
@@ -26,6 +26,9 @@ from omnibase_infra.event_bus.model_contract_attach_exclusion import (
 )
 from omnibase_infra.event_bus.model_contract_attach_result import (
     ModelContractAttachResult,
+)
+from omnibase_infra.event_bus.model_topic_set_readiness import (
+    ModelTopicSetReadiness,
 )
 from omnibase_infra.models.health.enum_consumer_stall_reason import (
     EnumConsumerStallReason,
@@ -44,6 +47,9 @@ from omnibase_infra.models.health.model_runtime_health_dimension import (
 )
 from omnibase_infra.runtime.enums.enum_contract_attach_gate_phase import (
     EnumContractAttachGatePhase,
+)
+from omnibase_infra.runtime.health.contract_attach_readiness_gate import (
+    ContractAttachReadinessGate,
 )
 from omnibase_infra.runtime.health.projection_liveness import MAX_NAMED_PROJECTIONS
 from omnibase_infra.runtime.models.model_contract_attach_gate_status import (
@@ -70,6 +76,7 @@ from tests.helpers.consumer_attach_verdict_checks import (
     expected_group,
     facts,
     failure,
+    listing,
     projection,
     sync_group,
 )
@@ -1111,7 +1118,58 @@ def forgives_a_failed_live_read_while_pending(grade: AttachGrading) -> AttachGra
 
 
 #: (check, planted fault, words of the assertion that turns it red)
+def keeps_the_request_order_of_the_contracts(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: the gate's name lists stand in the order of the request."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        verdict = await grade(request)
+        order = [c.name for c in request.contracts]
+        update = {
+            field: tuple(sorted(getattr(verdict.gate, field), key=order.index))
+            for field in (
+                "required_contracts",
+                "attached_contracts",
+                "not_ready_contracts",
+                "failed_contracts",
+                "pending_contracts",
+            )
+        }
+        return verdict.model_copy(
+            update={"gate": verdict.gate.model_copy(update=update)}
+        )
+
+    return faulty
+
+
+def leaves_the_exclusions_unsorted(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: the exclusions stand in the order of the request."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        verdict = await grade(request)
+        order = [e.contract_name for e in request.exclusions]
+        kept = tuple(
+            sorted(
+                verdict.gate.excluded_contracts,
+                key=lambda e: order.index(e.contract_name),
+            )
+        )
+        gate = verdict.gate.model_copy(update={"excluded_contracts": kept})
+        return verdict.model_copy(update={"gate": gate})
+
+    return faulty
+
+
 POINT_FAULTS = (
+    (
+        "check_the_gate_lists_are_sorted_whatever_order_the_request_gives",
+        keeps_the_request_order_of_the_contracts,
+        "required_contracts not sorted",
+    ),
+    (
+        "check_the_gate_lists_are_sorted_whatever_order_the_request_gives",
+        leaves_the_exclusions_unsorted,
+        "excluded_contracts not sorted",
+    ),
     (
         "check_edge_case_a_projection_with_one_unattached_topic_is_unattached",
         reads_a_projection_with_any_attached_topic_as_attached,
@@ -1630,10 +1688,11 @@ TEXT_FACTS: dict[str, str] = {
     "and has no '+{more} more'",
     "dispatch_deadline order": f"orphans keep their order; the first "
     f"{_MAX_NAMED_ORPHANS} are named",
-    "topic_coverage order": "live groups keep the order of live_groups; expected "
-    "groups are grouped by contract_name, contracts in order of first appearance, "
+    "topic_coverage order": "live groups keep the order of live_groups; the groups "
+    "of expected_groups are grouped by contract_name, contracts in order of first appearance, "
     f"topics in their own order; the first {MAX_NAMED_UNCOVERED} are named",
-    "projection_attachment order": f"unattached names and dormant names are each "
+    "projection_attachment order": f"unattached names and dormant names are values "
+    f"of projections.name (awaiting_first_request holds the dormant ones); each is "
     f"sorted, and each is cut after the first {MAX_NAMED_PROJECTIONS}",
     "empty parts": "{orphans}, {held}, {dormant} and {rejoin} are each the empty "
     "string when they have nothing to show",
@@ -1647,9 +1706,18 @@ TEXT_FACTS: dict[str, str] = {
     "is not installed",
     "broker source": "EnumReadingSource has no member for the broker reading, so no "
     "malformed entry can name it",
-    "text for a malformed entry or a failed live read": "no detail string is given "
-    "for them; the entry's identity, or the failure's error_type, must stand in a "
-    "dimension detail, and the words around it are free",
+    "counts of consumer_sync": "{count} is a number of entries of sync_groups; in "
+    "the held part, of those of them that are held",
+    "counts of topic_coverage": "{count} is a number of entries of expected_groups "
+    "and live_groups; in the uncovered detail, of those with no active group",
+    "counts of the broker listing": "{listed} is the number of entries of "
+    "broker_groups; {empty} is counted from broker_groups (group_id and state) and "
+    "expected_groups (effective_group_id)",
+    "counts of projection_attachment": "{total} is counted from projections and "
+    "idle_topics; {attached}, and {count} of the dormant part, from projections, "
+    "idle_topics and awaiting_first_request",
+    "attach result readiness": "the grading does not read "
+    "ModelContractAttachResult.readiness, so the types it holds are not listed",
 }
 
 
@@ -1678,6 +1746,39 @@ def _record_lines(record: type[BaseModel]) -> list[str]:
             returns = inspect.signature(value.fget).return_annotation
             lines.append(f"{name} -> {returns}  (read-only property)")
     return lines
+
+
+def _gate_orders() -> dict[str, str]:
+    """The order of each tuple of the gate status, read from the running gate."""
+    outcomes = tuple(
+        (name, status)
+        for status in EnumContractAttachStatus
+        for name in (f"z-{status.value}", f"a-{status.value}")
+    )
+    pending, excluded = ("z-pending", "a-pending"), ("z-excluded", "a-excluded")
+    gate = ContractAttachReadinessGate(
+        (*(name for name, _ in outcomes), *pending, *excluded)
+    )
+    gate.exclude(
+        tuple(
+            exclusion(name, EnumContractAttachExclusionReason.NOT_WIRED)
+            for name in excluded
+        )
+    )
+    gate.record(attempt(*outcomes).results)
+    status = gate.status()
+    orders: dict[str, str] = {}
+    for field, info in ModelContractAttachGateStatus.model_fields.items():
+        if get_origin(info.annotation) is not tuple:
+            continue
+        keys = [
+            getattr(value, "contract_name", value) for value in getattr(status, field)
+        ]
+        assert len(keys) > 1, f"{field}: the order cannot be read"
+        orders[field] = (
+            "sorted by contract name" if keys == sorted(keys) else "not sorted"
+        )
+    return orders
 
 
 def _signature_list() -> str:
@@ -1730,6 +1831,8 @@ def _signature_list() -> str:
             words = ", ".join(f"{field}=..." for field in imported.model_fields)
             lines.append(f"Built as `{imported.__name__}({words})`.")
         lines += ["", "```text", *_record_lines(imported), "```"]
+    lines += ["", "## Order of the gate status tuples", ""]
+    lines += [f"- {field}: {order}" for field, order in _gate_orders().items()]
     lines += ["", "## Enums of the running code"]
     for enum in IMPORTED_ENUMS:
         lines += [
@@ -1931,6 +2034,63 @@ async def test_old_code_signature_list_empty_parts() -> None:
         )
     )
     assert detail_of(verdict, "dispatch_deadline").endswith("since start)")
+
+
+def test_old_code_signature_list_gate_order() -> None:
+    """Each of the six tuples of the gate status is listed as sorted."""
+    orders = _gate_orders()
+    assert len(orders) == 6
+    listed = SIGNATURES.read_text()
+    for field, order in orders.items():
+        assert order == "sorted by contract name", field
+        assert f"- {field}: {order}\n" in listed
+
+
+@pytest.mark.asyncio
+async def test_old_code_signature_list_count_sources() -> None:
+    """The counts follow the record fields the list names for them."""
+    expected, listed = covered(3, "STABLE")
+    idle_group = listing(expected[0].effective_group_id, "EMPTY")
+    verdict = await grade_with_old_code(
+        ModelAttachGradingRequest(
+            expected_groups=expected,
+            live_groups=expected,
+            broker_groups=(idle_group, *listed[1:], listing("other", "STABLE")),
+            projections=(
+                projection("on", expected[1].topic),
+                projection("idle", "t-idle"),
+                projection("waits", "t-none"),
+            ),
+            idle_topics=("t-idle",),
+            awaiting_first_request=("waits",),
+        )
+    )
+    assert detail_of(verdict, "empty_consumer_groups").startswith("1/4 ")
+    assert detail_of(verdict, "topic_coverage").startswith("1 subscribe topic(s)")
+    assert detail_of(verdict, "projection_attachment").startswith(
+        "1 of 2 declared projection(s) attached; 1 dormant"
+    )
+
+
+@pytest.mark.asyncio
+async def test_old_code_signature_list_readiness_is_not_read() -> None:
+    """An attach result grades the same with and without its readiness."""
+    bare = attempt(("a", EnumContractAttachStatus.ATTACHED))
+    carrying = bare.model_copy(
+        update={
+            "results": tuple(
+                r.model_copy(update={"readiness": ModelTopicSetReadiness()})
+                for r in bare.results
+            )
+        }
+    )
+    seen = [
+        await grade_with_old_code(
+            ModelAttachGradingRequest(contracts=(facts("a"),), attempts=(one,))
+        )
+        for one in (bare, carrying)
+    ]
+    assert seen[0] == seen[1]
 
 
 def test_old_code_signature_list_request_refusals() -> None:

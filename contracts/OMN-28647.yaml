@@ -116,3 +116,13 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/runtime/health/test_consumer_attach_verdict_checks.py -q -k "old_code and (one_unattached_topic or two_degraded_parts or attachment_that_is_not_ready or signature_list_dimension or signature_list_deadline)" -n 0 --no-cov -p no:cacheprovider
         cwd: .
+  - id: dod-omn28647-list-order
+    description: The shared checks want the gate status lists sorted whatever order the request gives, and the signature list states that order, the record fields the counts come from and that attach readiness is not read. The test names do not exist at the merge base, so the command selects nothing and fails there.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/health/test_consumer_attach_verdict_checks.py -q -k "old_code and (gate_lists_are_sorted or signature_list_gate_order or signature_list_count_sources or readiness_is_not_read)" -n 0 --no-cov -p no:cacheprovider
+        cwd: .
