@@ -13,7 +13,8 @@ import asyncio
 import logging
 import os
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager, suppress
 from uuid import uuid4
 
 from omnibase_infra.enums import (
@@ -334,6 +335,29 @@ class EventBusRecovering(EventBusKafka):
         """Wait between bounded attempts; cancellation interrupts shutdown."""
         await asyncio.sleep(delay)
 
+    @asynccontextmanager
+    async def _attempt_limit(self) -> AsyncIterator[None]:
+        """Cancel one part of a recovery attempt at its limit, or end the process.
+
+        ``asyncio.timeout`` only cancels: a call that swallows the cancellation
+        keeps the attempt running and the retry loop never advances. A part
+        still running after the same limit again cannot be stopped from inside.
+        """
+        limit = self._recovery_policy.attempt_timeout_seconds
+        overrun = asyncio.get_running_loop().call_later(2 * limit, self._end_overrun)
+        try:
+            async with asyncio.timeout(limit):
+                yield
+        finally:
+            overrun.cancel()
+
+    def _end_overrun(self) -> None:
+        logger.critical(
+            "Runtime event bus recovery attempt outlived its time limit and did "
+            "not stop when cancelled; exiting non-zero so the runtime is started again"
+        )
+        self._exit_process(1)
+
     async def _recover(self) -> None:
         delay = self._recovery_policy.initial_backoff_seconds
         episode_started = time.monotonic()
@@ -352,9 +376,7 @@ class EventBusRecovering(EventBusKafka):
             )
             try:
                 if not self._kafka_reconnected:
-                    async with asyncio.timeout(
-                        self._recovery_policy.attempt_timeout_seconds
-                    ):
+                    async with self._attempt_limit():
                         # Do network I/O outside the transport lock: new local
                         # subscriptions must work even while a connect/join hangs.
                         await self._close_kafka_transport()
@@ -387,8 +409,6 @@ class EventBusRecovering(EventBusKafka):
                     len(self._unsubscribes),
                 )
                 return
-            except asyncio.CancelledError:
-                raise
             except (*_CONNECT_ERRORS, OSError, RuntimeError, ExceptionGroup) as exc:
                 logger.warning(
                     "Runtime event bus recovery attempt %d failed after %.1fs "
@@ -441,13 +461,9 @@ class EventBusRecovering(EventBusKafka):
         async def restore(key: str, attach: _Attach) -> None:
             async with semaphore:
                 try:
-                    async with asyncio.timeout(
-                        self._recovery_policy.attempt_timeout_seconds
-                    ):
+                    async with self._attempt_limit():
                         restored[key] = await attach(False)
                         self._kafka_joined_any = True
-                except asyncio.CancelledError:
-                    raise
                 except (*_CONNECT_ERRORS, OSError, RuntimeError) as exc:
                     failed[key] = exc
                     logger.warning(
@@ -504,9 +520,7 @@ class EventBusRecovering(EventBusKafka):
                     self._fallback_active = False
                     return {}
             for key in removed:
-                async with asyncio.timeout(
-                    self._recovery_policy.attempt_timeout_seconds
-                ):
+                async with self._attempt_limit():
                     await restored.pop(key)()
 
     async def _close_kafka_transport(self) -> None:
@@ -717,9 +731,7 @@ class EventBusRecovering(EventBusKafka):
 
     async def health_check(self) -> dict[str, object]:
         """Local delivery is live but explicitly degraded, never Kafka-ready."""
-        if self._broker_lost or (
-            self._pending_attachments and not self._local_fallback_allowed
-        ):
+        if self._broker_lost or self._pending_attachments:
             # Liveness stays green (the process is running and retrying) while
             # readiness is refused: the runtime keeps its place for the retry.
             return {
@@ -745,9 +757,7 @@ class EventBusRecovering(EventBusKafka):
 
     async def get_readiness_status(self) -> ModelEventBusReadiness:
         """Do not advertise shared-bus readiness during fallback or a lost broker."""
-        if self._broker_lost or (
-            self._pending_attachments and not self._local_fallback_allowed
-        ):
+        if self._broker_lost or self._pending_attachments:
             return ModelEventBusReadiness(
                 is_ready=False,
                 consumers_started=False,
@@ -833,23 +843,13 @@ class EventBusRecovering(EventBusKafka):
     async def close(self) -> None:
         """Cancel recovery before closing transports so shutdown cannot reconnect."""
         self._recovery_closed = True
-        supervisor, self._assignment_supervisor_task = (
-            self._assignment_supervisor_task,
-            None,
-        )
-        if supervisor is not None and not supervisor.done():
-            supervisor.cancel()
-            try:
-                await supervisor
-            except asyncio.CancelledError:
-                pass
-        task, self._recovery_task = self._recovery_task, None
-        if task is not None and not task.done():
-            task.cancel()
-            try:
-                await task
-            except asyncio.CancelledError:
-                pass
+        workers = (self._assignment_supervisor_task, self._recovery_task)
+        self._assignment_supervisor_task = self._recovery_task = None
+        for task in workers:
+            if task is not None and not task.done():
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
         await self._standby_check.close()
         async with self._transport_lock:
             self._transport_generation += 1

@@ -3,7 +3,7 @@ ticket_id: OMN-27397
 title: "The dev runtime member on each lab host is redeployed from a dev build through the deploy agent, like the main dev runtime"
 summary: >-
   A deploy-agent rebuild command may name a dev runtime member (member, a host key of config/dev_member_hosts.yaml). The agent rebuilds the member's image from the dev build it stages, recreates the member from that image with no build and no pull, and reads the running image back; a command for any lane but dev, an undeclared member, or a member of another host is refused with a typed error before any build.
-delivers: [AC1, AC2, AC3, AC4]
+delivers: [AC6]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -19,6 +19,8 @@ requirements:
         statement: "AC3: a started runtime bus that holds a required topic without a partition assignment for the contract-declared window re-subscribes and exits non-zero after the declared tries -- falsifier: uv run pytest tests/unit/runtime/test_runtime_bus_empty_assignment_supervisor_omn27397.py"
       - id: AC4
         statement: "AC4: a dev roll that replaced the runtime and kept it running, but whose work-ledger proof raised DevDependencyNotReadyError, still reads failed and names the applied revision and proof=ledger_unproven on the guard's error, the deploy-result event and the agent health last_result, while a roll that restored names none -- falsifier: uv run --frozen pytest tests/unit/handlers/test_handler_dev_boot_guard_self_heal_omn27233.py -k applied_revision"
+      - id: AC6
+        statement: "AC6: a runtime event bus recovery attempt that outlives its own time limit ends the runtime process so the cluster starts it again -- falsifier: uv run pytest tests/unit/runtime/test_runtime_bus_recovery_overrun_omn27397.py, where the connect call swallows cancellation, fails at the merge base and passes on the change"
 evidence_requirements:
   - kind: tests
     description: "The member-redeploy tests pass at the pushed head."
@@ -94,3 +96,11 @@ dod_evidence:
         check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_applied_revision_on_failed_roll_omn27397.py -q
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac: [AC4]
+  - id: dod-omn27397-recovery-overrun-ends-process
+    description: "A recovery attempt whose connect call or join is still running after its limit and cancellation ends the process; an attempt that stops when cancelled is retried."
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/test_runtime_bus_recovery_overrun_omn27397.py -q --no-cov -n 0
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac: [AC6]
