@@ -102,5 +102,5 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/runtime/test_runtime_bus_recovery_overrun_omn27397.py -q --no-cov -n 0
-        cwd: ${OMNI_HOME}/omnibase_infra
+        cwd: .
     binds_ac: [AC6]
