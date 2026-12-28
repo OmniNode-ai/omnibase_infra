@@ -4,27 +4,33 @@ schema_version: 1.0.0
 ticket_id: OMN-23210
 title: The llm_endpoints settings document can name the model each slot serves
 summary: >-
-  ModelLlmEndpointOverlay accepts an optional endpoint_models map of slot id to model id. A document without it stays valid, and a slot that has no address, or an empty or spaced model id, is refused. This change binds no acceptance criterion of the ticket; the daily install job that reads the field is a separate change.
+  ModelLlmEndpointOverlay accepts an optional endpoint_models map of slot id to model id. A document without it stays valid, and a slot that has no address, or an empty or spaced model id, is refused. This change carries only the reader prerequisite of AC11: it does not deliver AC11. The daily job that installs the package and reads the field is a separate change in another repository.
 delivers: []
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
 requirements:
   - id: req-omn23210-endpoint-model-field
-    statement: The llm_endpoints overlay reader accepts and checks a model id per slot.
+    statement: Preserve the ticket's AC11 criterion; this change supplies only its llm_endpoints reader prerequisite, a checked model id per slot.
+    acceptance:
+      - id: AC11
+        statement: >-
+          AC11: isolated: the lab checks job set declares one daily job that installs the published package, runs setup and one answered delegation with the model address and model read from the llm_endpoints overlay, and a failed run is read by the lab alarm -- falsifier: uv run pytest tests/k8s/test_install_canary_daily_omn23210.py -q fails at the merge base and passes at the head
 evidence_requirements:
   - kind: tests
     description: The overlay reader tests pass at the pushed head.
-    command: uv run pytest tests/unit/models/contracts/test_model_llm_endpoint_overlay.py -q
+    command: uv run --frozen pytest tests/unit/models/contracts/test_model_llm_endpoint_overlay.py -q --no-cov
 emergency_bypass:
   enabled: false
   justification: ''
   follow_up_ticket_id: ''
 dod_evidence:
   - id: dod-omn23210-endpoint-model-field
-    description: The reader tests, with the endpoint_models cases, pass at the head; the cases fail at the merge base.
+    description: >-
+      Prerequisite for AC11 only: the llm_endpoints reader accepts and checks the model id per slot. The reader tests pass at the head, and the endpoint_models cases fail at the merge base. This does not declare the daily job, run an install or a delegation, or read a failed run; those parts of AC11 stay with the change in another repository.
     source: manual
+    binds_ac: [AC11]
     checks:
       - check_type: test_passes
-        check_value: uv run pytest tests/unit/models/contracts/test_model_llm_endpoint_overlay.py -q
+        check_value: uv run --frozen pytest tests/unit/models/contracts/test_model_llm_endpoint_overlay.py -q --no-cov
         cwd: ${OMNI_HOME}/omnibase_infra
