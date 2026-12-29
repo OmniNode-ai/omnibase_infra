@@ -1,0 +1,62 @@
+{
+  "_provenance": {
+    "source": "a real boot of both kernels of the compose-mode job in .github/workflows/reusable-runtime-boot.yml on a lab host: postgres and redpanda from docker/docker-compose.e2e.yml, scripts/run-migrations.py, then onex-runtime and onex-runtime with RUNTIME_PROFILE=effects, each read at /health once healthy and again 60 seconds later",
+    "captured_utc": "2026-12-29T07:23:43Z",
+    "source_head": "9cc635680e618dba0eafd765de1b7beabd2fc185",
+    "differences_from_the_job": [
+      "a lab host, not a hosted runner",
+      "the process environment was emptied and then given only the job's values",
+      "the broker's open-file limit was raised to 65536 for this host",
+      "free ports and a throwaway database password"
+    ],
+    "reduced": "health bodies reduced to the fields below, lists to their length"
+  },
+  "launches": {
+    "Launch runtime (compose mode)": {
+      "env": {
+        "KAFKA_TIMEOUT_SECONDS": "120",
+        "ONEX_TOPIC_PROVISIONER_MAX_PARTITIONS": "1",
+        "ONEX_SETTINGS_STORE_ABSENT": "true"
+      },
+      "health_initial": {
+        "status": "healthy",
+        "is_running": true,
+        "healthy": true,
+        "subscriber_count": null,
+        "registered_handlers": 2,
+        "failed_handlers": 0
+      },
+      "health_after_hold": {
+        "status": "healthy",
+        "is_running": true,
+        "healthy": true,
+        "subscriber_count": null,
+        "registered_handlers": 2,
+        "failed_handlers": 0
+      }
+    },
+    "Launch runtime-effects (compose mode)": {
+      "env": {
+        "KAFKA_TIMEOUT_SECONDS": "120",
+        "ONEX_TOPIC_PROVISIONER_MAX_PARTITIONS": "1",
+        "ONEX_SETTINGS_STORE_ABSENT": "true"
+      },
+      "health_initial": {
+        "status": "healthy",
+        "is_running": true,
+        "healthy": true,
+        "subscriber_count": null,
+        "registered_handlers": 2,
+        "failed_handlers": 0
+      },
+      "health_after_hold": {
+        "status": "healthy",
+        "is_running": true,
+        "healthy": true,
+        "subscriber_count": null,
+        "registered_handlers": 2,
+        "failed_handlers": 0
+      }
+    }
+  }
+}

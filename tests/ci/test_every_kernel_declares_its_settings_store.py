@@ -211,3 +211,35 @@ def test_every_workflow_boot_declares_its_settings_store() -> None:
     assert boots, "no workflow boot was found, so the check read nothing"
     wrong = {n: d for n, d in boots.items() if d not in ("store", "absent")}
     assert not wrong, f"workflow boots: {wrong}"
+
+
+@pytest.mark.live_contact(
+    "tests/ci/fixtures/ci_live_contact/merge_queue_boot_settings_store_omn28606.json"
+)
+def test_the_recorded_merge_queue_boot_came_up_on_the_stated_declaration(
+    recorded_response: dict[str, Any],
+) -> None:
+    """Both kernels of the merge queue boot were really booted with what it states.
+
+    The recording holds what each launch step was given and what ``/health`` answered.
+    A launch step that states something else than the recorded boot needs a new one.
+    """
+    workflow = WORKFLOWS / "reusable-runtime-boot.yml"
+    steps = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]["boot"][
+        "steps"
+    ]
+    launches = {
+        step["name"]: step.get("env") or {}
+        for step in steps
+        if _LAUNCH.search(str(step.get("run") or ""))
+    }
+    recorded = recorded_response["launches"]
+    assert set(launches) == set(recorded)
+    for name, env in launches.items():
+        boot = recorded[name]
+        assert [env.get(k) for k in (KIND, ABSENT)] == [
+            boot["env"].get(k) for k in (KIND, ABSENT)
+        ], name
+        for answer in (boot["health_initial"], boot["health_after_hold"]):
+            assert answer["status"] == "healthy", name
+            assert answer["is_running"] is True, name

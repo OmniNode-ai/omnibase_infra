@@ -1290,19 +1290,19 @@ def test_local_sasl_one_shot_fails_when_the_superuser_password_is_wrong_sasl(
 
 _OTHER_BUNDLE_DIGESTS = {
     "auth": "1bf4de388a77a7d94e7a44cf785c7caba8a051c8aaf5501cc0b082cb5a25d28d",
-    "canary": "82737b408bc795e8bb1d6c2047c0869d9a9999b96a8a9820192bae86f82e4f16",
+    "canary": "af82b9e9df846eb616882235f67ea25473ad927f9e862a92a2db1d6be8662eb4",
     "core": "c0ea89ec65ef332fa1e1eedd54f8f141db4be60c9c4243e87a6e54fb4ebc4e25",
-    "fault-injection": "8c498ba7ba7a5402fa008cc6bb07a300423a134558e0db86df66a57332990c5e",
+    "fault-injection": "04f3d5d0b269b3978c979f5f80954aa91757cbbf2ebf810f764a0d4b8e8c271d",
     "memgraph": "d55629512c84083550a018a068c3e394f352e06414192eff5a4f9f0967bd8bc3",
     "observability": "be6596a6138cc8432ed13493fbc81b598d30fd31eab3e6bb972c175f2e79e65f",
     "omnidash": "39fb4ad8b4db1be65a7bb35825f7dc92a2ce82112db9372d416201dcc48df801",
     "omnimarket-projections": "1e90c24658712fb8fe2045cc68f7a2678e5d1a332d99f95b35b0eb7c93e10151",
     "omnimemory": "deff725fc3a399734a9052e09823d6f7e2b1c65e4935dd2b9e16d9b275294671",
-    "runtime": "e7a29fafedea68395ef0f3bdf3118677f7b538a8554074faa6ec287867fbc53c",
-    "runtime-core": "45ec777846c08bd0bc1e407ca3176a42eaeea0ee13578c50da6ed42b6783cbc0",
-    "runtime-infrastructure": "b38355edc7e31e38a54c9315d3796e4f54d43950b2e08711aad0bd1d78b528ac",
+    "runtime": "a17e4352020eef8a4947ebdbb502f301320727c73e20af8ae1b16e9e9be3de32",
+    "runtime-core": "a6bb3c93def6174086cc3f6e1c37a44f4eb241abaf8ed2f3c1f4f2b37dd0a68e",
+    "runtime-infrastructure": "bc9a602ffec54d8c334f5d276ae9f53e073b3a99e68abfc7bf0bc5f0648ca876",
     "runtime-integrations": "c85a094626ed3ac4c222dfa41bab5302847e7c82e7c3cbdf3c4b07a738f00455",
-    "runtime-observability-projections": "09991bc8eeff3af913551dcd3d840821cd1474cff25e041f15772cf74ecb1e9f",
+    "runtime-observability-projections": "cf25f238ff106a4595725b4b82b0e424e5d058d0b6d595cee9dfbf50bf234585",
     "secrets": "c0ea89ec65ef332fa1e1eedd54f8f141db4be60c9c4243e87a6e54fb4ebc4e25",
     "tenant-path": "594866b20390f324f11627f9fc587f693a70b0037a5e5e7795b5ef63987d648b",
     "tracing": "be6596a6138cc8432ed13493fbc81b598d30fd31eab3e6bb972c175f2e79e65f",
@@ -1331,6 +1331,8 @@ def test_every_bundle_but_local_renders_byte_identically_to_its_pre_sasl_digest_
     # their service lists for the runtime's own HTTP mount. OMN-26151: the
     # forward-migration service gained the seams directory mount, so the six
     # bundles that carry it moved. OMN-22097: runtime moved when the tracing bundle it selects gained the Phoenix project resource attribute. OMN-15920: the runtime service gained the MCP mount host and origin lists. OMN-26924: the broker default --memory moved 8G -> 4G, so the twelve bundles that carry redpanda moved. OMN-21430: the broker image moved to v25.3.18 and --smp 1 -> 4, so the same twelve moved again. OMN-22097: the Phoenix store moved to /data/store-7d with 7-day retention, so observability, tracing and runtime moved again.
+    # OMN-28606: kernel manifests state their settings store's absence, so the
+    # six bundles that carry one of them moved.
     assert sorted(
         set(bundles) - {"local", "local-market", "local-lane-mirror"}
     ) == sorted(_OTHER_BUNDLE_DIGESTS)
