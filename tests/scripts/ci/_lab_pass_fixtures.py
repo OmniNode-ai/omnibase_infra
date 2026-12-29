@@ -30,6 +30,8 @@ from scripts.ci.lab_pass_receipt import (
 )
 
 REPO = "OmniNode-ai/omnibase_infra"
+#: A stand-in for the repository the lab dev receipt writer runs in.
+RECEIPT_REPO = "OmniNode-ai/lab-receipt-writer"
 
 #: The two measured shas the plan's PS-5 replays name (section 0b, PS-3).
 SHA_4ACA = "4aca83d9373e823c55792253f9e943b1b19f0294"
@@ -97,6 +99,8 @@ class FakeSurface:
     """A mutable fake of the REST surface. Tests add receipts mid-scenario."""
 
     receipts: list[ModelLabPassReceipt] = field(default_factory=list)
+    #: receipts held in RECEIPT_REPO by a run of its main branch
+    written: list[ModelLabPassReceipt] = field(default_factory=list)
     #: artifact name -> (member name, JSON body)
     extra_artifacts: dict[str, tuple[str, str]] = field(default_factory=dict)
     #: workflow file -> list of run dicts as the REST API returns them
@@ -108,6 +112,18 @@ class FakeSurface:
 
     def add(self, *items: ModelLabPassReceipt) -> None:
         self.receipts.extend(items)
+
+    def write_dev_lane(self, *, running: str, subject: str) -> None:
+        """What the lab dev writer holds after a PASS: the revision the pod
+        runs and, when that is another commit, its proof subject."""
+        for sha in dict.fromkeys((running, subject)):
+            self.written.append(receipt(sha, REQUIRED_DEV_LANE))
+
+    def _written(self) -> dict[str, tuple[int, str, str]]:
+        return {
+            artifact_name(r.lane, r.sha): (9000 + i, "receipt.json", r.to_json())
+            for i, r in enumerate(self.written)
+        }
 
     def _artifacts(self) -> dict[str, tuple[int, str, str]]:
         table: dict[str, tuple[int, str, str]] = {}
@@ -129,7 +145,8 @@ class FakeSurface:
             if bad in path:
                 msg = f"`gh api {path}` exited 1: HTTP 502"
                 raise RuntimeError(msg)
-        table = self._artifacts()
+        writer = path.startswith(f"repos/{RECEIPT_REPO}/")
+        table = self._written() if writer else self._artifacts()
         if "/actions/artifacts?name=" in path:
             name = path.split("name=")[1].split("&")[0]
             if name not in table:
@@ -143,6 +160,7 @@ class FakeSurface:
                             "name": name,
                             "expired": False,
                             "created_at": "2026-09-22T19:47:06Z",
+                            "workflow_run": {"head_branch": "main"} if writer else {},
                         }
                     ]
                 }

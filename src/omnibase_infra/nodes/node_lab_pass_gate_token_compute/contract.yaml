@@ -20,7 +20,7 @@ node_version:
   patch: 0
 node_type: "COMPUTE_GENERIC"
 description: >
-  Pure compute node. lab_pass.gate_token names the most severe token of one refused lab-pass gate read. The any-of premise is not named when the required lab dev lane is in the any-of set, reads the delivered commit itself and is pending, absent or indeterminate with no any-of FAIL, because a later PASS on that lane satisfies it.
+  Pure compute node. lab_pass.gate_token names the most severe token of one refused lab-pass gate read. The any-of premise is not named when the lab dev read of the delivered commit is absent or indeterminate with no any-of FAIL, because a later PASS on that lane satisfies it; that read's own token is named instead.
 
 descriptor:
   node_archetype: "compute"

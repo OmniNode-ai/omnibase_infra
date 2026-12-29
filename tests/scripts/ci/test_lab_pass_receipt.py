@@ -43,11 +43,14 @@ from scripts.ci.lab_pass_receipt import (
     ReceiptLookupError,
     evaluate_gate,
     main,
+    rerun_refused_deliveries,
     resolve_first_gate_read,
     select_refused_deliveries,
+    verdict_artifact_name,
 )
 from tests.scripts.ci._lab_pass_fixtures import (
     GATE_JOB,
+    RECEIPT_REPO,
     REPO,
     SHA_3E4A,
     SHA_4ACA,
@@ -204,83 +207,204 @@ class TestRequiredLaneSelection:
 # --------------------------------------------------------------------------- #
 # AC6 -- a late-arriving receipt: refused ABSENT, passed on re-run.  #
 # --------------------------------------------------------------------------- #
+WORKFLOW = "deliver-dev-candidate-to-staging.yml"
+
+
+class _Delivery:
+    """One staging delivery run, driven as production drives it.
+
+    ``read`` is one attempt of the gate step, with the lab dev receipts read in
+    the writer's repository; its verdict is uploaded for the writer to read.
+    ``writer_reruns`` is the writer's re-run step and returns what it asked
+    GitHub to re-run.
+    """
+
+    def __init__(
+        self,
+        surface: FakeSurface,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        *,
+        sha: str,
+        subject: str,
+    ) -> None:
+        self.surface = surface
+        self.monkeypatch = monkeypatch
+        self.tmp_path = tmp_path
+        self.sha = sha
+        self.subject = subject
+        self.run_id = 35812000001
+        self.attempt = 0
+        self.rerun_path = f"repos/{REPO}/actions/runs/{self.run_id}/rerun-failed-jobs"
+        monkeypatch.setattr("scripts.ci.lab_pass_receipt._gh_api", surface)
+
+    def read(self, at: str) -> tuple[int, dict[str, Any]]:
+        self.attempt += 1
+        self.surface.jobs[(self.run_id, self.attempt)] = [
+            {"name": GATE_JOB, "started_at": at, "conclusion": "failure"}
+        ]
+        first = resolve_first_gate_read(
+            REPO, self.run_id, self.attempt, GATE_JOB, now=lambda: ts(at)
+        )
+        path = self.tmp_path / f"attempt{self.attempt}.json"
+        code = evaluate_gate(
+            REPO,
+            self.sha,
+            list(ANY_OF_DEFAULT_LANES),
+            io.StringIO(),
+            required=[REQUIRED],
+            required_sha=self.subject,
+            first_read_at=first,
+            overall_bound_seconds=DELIVERY_OVERALL_BOUND_SECONDS,
+            now=lambda: ts(at),
+            verdict_out=path,
+            run_id=self.run_id,
+            run_attempt=self.attempt,
+            receipt_repo=RECEIPT_REPO,
+        )
+        body = _verdict(path)
+        self.surface.extra_artifacts[
+            verdict_artifact_name(self.run_id, self.attempt)
+        ] = ("verdict.json", json.dumps(body))
+        self.surface.runs[WORKFLOW] = [
+            {
+                "id": self.run_id,
+                "created_at": "2026-09-22T19:30:00Z",
+                "status": "completed",
+                "conclusion": "failure" if code else "success",
+                "run_attempt": self.attempt,
+            }
+        ]
+        return code, body
+
+    def writer_reruns(self, at: str) -> list[str]:
+        posted: list[str] = []
+        self.monkeypatch.setattr(
+            "scripts.ci.lab_pass_receipt._gh_api_post", posted.append
+        )
+        out = io.StringIO()
+        code = rerun_refused_deliveries(
+            REPO,
+            [self.subject],
+            workflow=WORKFLOW,
+            branch="dev",
+            bound_seconds=DELIVERY_OVERALL_BOUND_SECONDS,
+            out=out,
+            now=lambda: ts(at),
+            receipt_repo=RECEIPT_REPO,
+        )
+        assert code == 0, out.getvalue()
+        return posted
+
+
 class TestLateArrivingReceipt:
     def test_late_arriving_receipt_rerun_4aca83d9_absent_then_pass(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         """The measured 4aca83d9 ordering: the gate read at 19:44:29Z before the
-        receipt existed, the k8s-dev PASS was written at 19:47:04Z,
+        receipt existed, the lab dev PASS was written at 19:47:04Z,
         and the re-run read passes."""
-        first_read = ts("2026-09-22T19:44:29Z")
         surface = FakeSurface()
-        surface.add(receipt(SHA_4ACA, PERSISTENT_LAB))
+        run = _Delivery(surface, monkeypatch, tmp_path, sha=SHA_4ACA, subject=SHA_4ACA)
 
-        first = tmp_path / "attempt1.json"
-        code, output = _gate(
-            surface,
-            monkeypatch,
-            sha=SHA_4ACA,
-            now=first_read,
-            verdict_path=first,
-        )
+        code, body = run.read("2026-09-22T19:44:29Z")
         assert code == 1
-        assert "token=ABSENT" in output
-        assert _verdict(first)["token"] == "ABSENT"
-        assert _verdict(first)["first_read_at"] == "2026-09-22T19:44:29Z"
+        assert body["token"] == "ABSENT"
+        assert body["first_read_at"] == "2026-09-22T19:44:29Z"
 
-        surface.add(receipt(SHA_4ACA, REQUIRED))  # written 19:47:04Z
+        # No PASS yet: nothing is re-run, and a re-run by hand is still refused.
+        assert run.writer_reruns("2026-09-22T19:45:00Z") == []
+        code, body = run.read("2026-09-22T19:46:00Z")
+        assert (code, body["token"]) == (1, "ABSENT")
 
-        second = tmp_path / "attempt2.json"
-        code, output = _gate(
-            surface,
-            monkeypatch,
-            sha=SHA_4ACA,
-            first_read_at=first_read,
-            now=ts("2026-09-22T19:50:00Z"),
-            verdict_path=second,
-        )
-        assert code == 0, output
-        body = _verdict(second)
-        assert body["token"] == "PASS"
+        surface.write_dev_lane(running=SHA_4ACA, subject=SHA_4ACA)  # 19:47:04Z
+        assert run.writer_reruns("2026-09-22T19:47:10Z") == [run.rerun_path]
+        code, body = run.read("2026-09-22T19:50:00Z")
+        assert (code, body["token"]) == (0, "PASS")
         assert body["elapsed_seconds"] == 331
 
     def test_late_arriving_receipt_rerun_3e4aaded_r1_absent_then_pass(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        """The 3e4aaded R1 case: attempt 1 of the emitter was queued behind
-        other deploys and wrote no receipt, nothing was in flight, so the gate
-        (delivering df6ffe02, whose PS-1 subject is 3e4aaded) reads ABSENT.
-        Attempt 2's PASS arrives at 06:13:23Z and the re-run read passes."""
-        first_read = ts("2026-09-23T03:40:00Z")
+        """The 3e4aaded R1 case: attempt 1 of the writer wrote no receipt, so
+        the gate (delivering df6ffe02, whose PS-1 subject is 3e4aaded) reads
+        ABSENT. Attempt 2's PASS arrives at 06:13:23Z for the revision the pod
+        runs and for its subject, and the re-run read passes."""
         surface = FakeSurface()
-        surface.add(receipt(SHA_DF6F, PERSISTENT_LAB))
+        run = _Delivery(surface, monkeypatch, tmp_path, sha=SHA_DF6F, subject=SHA_3E4A)
 
-        first = tmp_path / "attempt1.json"
-        code, _ = _gate(
-            surface,
-            monkeypatch,
-            sha=SHA_DF6F,
-            subject=SHA_3E4A,
-            now=first_read,
-            verdict_path=first,
-        )
+        code, body = run.read("2026-09-23T03:40:00Z")
         assert code == 1
-        assert _verdict(first)["token"] == "ABSENT"
+        assert body["token"] == "ABSENT"
 
-        surface.add(receipt(SHA_3E4A, REQUIRED))  # attempt 2, 06:13:23Z
+        assert run.writer_reruns("2026-09-23T05:00:00Z") == []
+        code, body = run.read("2026-09-23T05:01:00Z")
+        assert (code, body["token"]) == (1, "ABSENT")
 
-        second = tmp_path / "attempt2.json"
-        code, output = _gate(
-            surface,
-            monkeypatch,
-            sha=SHA_DF6F,
-            subject=SHA_3E4A,
-            first_read_at=first_read,
-            now=ts("2026-09-23T06:15:00Z"),
-            verdict_path=second,
-        )
-        assert code == 0, output
-        assert _verdict(second)["token"] == "PASS"
+        surface.write_dev_lane(running=SHA_DF6F, subject=SHA_3E4A)  # 06:13:23Z
+        assert run.writer_reruns("2026-09-23T06:14:00Z") == [run.rerun_path]
+        code, body = run.read("2026-09-23T06:15:00Z")
+        assert (code, body["token"]) == (0, "PASS")
+
+    def test_late_arriving_receipt_rerun_subject_proven_before_delivered_commit(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """The pod runs the subject first and the delivered commit later. The
+        re-run in between is refused under a token the writer still re-runs."""
+        surface = FakeSurface()
+        run = _Delivery(surface, monkeypatch, tmp_path, sha=SHA_DF6F, subject=SHA_3E4A)
+        assert run.read("2026-09-23T03:40:00Z")[0] == 1
+
+        surface.write_dev_lane(running=SHA_3E4A, subject=SHA_3E4A)
+        assert run.writer_reruns("2026-09-23T04:00:00Z") == [run.rerun_path]
+        code, body = run.read("2026-09-23T04:01:00Z")
+        assert (code, body["token"]) == (1, "ABSENT")
+
+        surface.write_dev_lane(running=SHA_DF6F, subject=SHA_3E4A)
+        assert run.writer_reruns("2026-09-23T04:10:00Z") == [run.rerun_path]
+        code, body = run.read("2026-09-23T04:11:00Z")
+        assert (code, body["token"]) == (0, "PASS")
+
+    def test_late_arriving_receipt_rerun_delivered_commit_alone_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        surface = FakeSurface()
+        surface.written.append(receipt(SHA_DF6F, REQUIRED))
+        run = _Delivery(surface, monkeypatch, tmp_path, sha=SHA_DF6F, subject=SHA_3E4A)
+        code, body = run.read("2026-09-23T03:40:00Z")
+        assert (code, body["token"]) == (1, "ABSENT")
+
+    def test_late_arriving_receipt_rerun_indeterminate_delivered_commit(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        surface = FakeSurface()
+        surface.written.append(receipt(SHA_DF6F, REQUIRED, outcome="indeterminate"))
+        surface.written.append(receipt(SHA_3E4A, REQUIRED))
+        run = _Delivery(surface, monkeypatch, tmp_path, sha=SHA_DF6F, subject=SHA_3E4A)
+        code, body = run.read("2026-09-23T03:40:00Z")
+        assert (code, body["token"]) == (1, "INDETERMINATE")
+        assert run.writer_reruns("2026-09-23T03:50:00Z") == [run.rerun_path]
+
+    def test_late_arriving_receipt_rerun_delivered_commit_fail_is_not_rerun(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        surface = FakeSurface()
+        surface.written.append(receipt(SHA_DF6F, REQUIRED, outcome="fail"))
+        surface.written.append(receipt(SHA_3E4A, REQUIRED))
+        run = _Delivery(surface, monkeypatch, tmp_path, sha=SHA_DF6F, subject=SHA_3E4A)
+        code, body = run.read("2026-09-23T03:40:00Z")
+        assert (code, body["token"]) == (1, "ANY_OF_UNMET")
+        assert run.writer_reruns("2026-09-23T03:50:00Z") == []
+
+    def test_late_arriving_receipt_rerun_subject_fail_is_not_rerun(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        surface = FakeSurface()
+        surface.written.append(receipt(SHA_3E4A, REQUIRED, outcome="fail"))
+        run = _Delivery(surface, monkeypatch, tmp_path, sha=SHA_DF6F, subject=SHA_3E4A)
+        code, body = run.read("2026-09-23T03:40:00Z")
+        assert (code, body["token"]) == (1, "FAIL")
+        assert run.writer_reruns("2026-09-23T03:50:00Z") == []
 
     def test_late_arriving_receipt_rerun_6320f4b4e2_no_receipt_on_any_lane(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -364,21 +488,6 @@ class TestLateArrivingReceipt:
             now=ts("2026-12-27T06:30:00Z"),
         )
         assert code == 0, output
-
-    def test_late_arriving_receipt_rerun_ancestor_subject_keeps_any_of_unmet(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-    ) -> None:
-        surface = FakeSurface()
-        verdict = tmp_path / "verdict.json"
-        code, _ = _gate(
-            surface,
-            monkeypatch,
-            sha=SHA_DF6F,
-            subject=SHA_3E4A,
-            verdict_path=verdict,
-        )
-        assert code == 1
-        assert _verdict(verdict)["token"] == "ANY_OF_UNMET"
 
     def test_late_arriving_receipt_rerun_fail_on_another_any_of_lane_keeps_any_of_unmet(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path

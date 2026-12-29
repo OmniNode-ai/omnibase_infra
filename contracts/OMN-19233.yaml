@@ -2,7 +2,7 @@ schema_version: "1.0.0"
 ticket_id: OMN-19233
 title: Staging delivery requires the lab dev lab-pass receipt, with a bounded wait
 summary: >-
-  A delivered commit with no receipt on any any-of lane is refused ABSENT, which the re-run selector acts on, when the required lab dev lane reads that commit itself. The lab dev lane is k8s-dev. The AC6 binding is a draft with no acceptance record.
+  A delivery whose lab dev receipt is not yet written is refused ABSENT, which the re-run selector acts on, also when the proof subject is an earlier commit than the delivered one. The lab dev lane is k8s-dev. The AC6 binding is a draft with no acceptance record.
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []

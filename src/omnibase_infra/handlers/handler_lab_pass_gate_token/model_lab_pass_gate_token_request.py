@@ -38,10 +38,7 @@ class ModelLabPassGateLaneRead(BaseModel):
 class ModelLabPassGateTokenRequest(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", from_attributes=True)
 
-    delivered_sha: str
-    subject_sha: str
     lab_dev_lane: str
-    any_of_lanes: tuple[str, ...]
     any_of: tuple[ModelLabPassGateLaneRead, ...]
     all_of: tuple[ModelLabPassGateLaneRead, ...]
     exact_selection: bool

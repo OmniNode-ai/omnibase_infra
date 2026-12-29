@@ -5315,10 +5315,7 @@ def evaluate_gate(
     elapsed = (read_at - first).total_seconds()
     timed_out = overall_bound_seconds is not None and elapsed > overall_bound_seconds
     decision = _decide_gate_token(
-        delivered_sha=sha,
-        subject_sha=subject,
         lab_dev_lane=REQUIRED_DEV_LANE.value,
-        any_of_lanes=tuple(x.value for x in lanes),
         any_of=any_of,
         all_of=all_of,
         exact_selection=bool(exact_reads),

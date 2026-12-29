@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: MIT
 """Lab-pass gate token handler.
 
-A delivery refused ANY_OF_UNMET is never re-run, though a later lab dev PASS
-at that commit satisfies the any-of.
+A delivery refused ANY_OF_UNMET is never re-run. When the lab dev receipt of the
+delivered commit can still arrive, that read's own token is named instead.
 """
 
 from __future__ import annotations
@@ -55,23 +55,21 @@ class HandlerLabPassGateToken:
         any_of_passed = not request.any_of or any(
             read.passed for read in request.any_of
         )
-        any_of_failed = any(
-            read.receipt is not None and classify(read) == "FAIL"
-            for read in request.any_of
-        )
-        own_read_may_pass = (
-            request.lab_dev_lane in request.any_of_lanes
-            and request.delivered_sha == request.subject_sha
-            and lane_tokens.get(request.lab_dev_lane)
-            in {"PENDING", "ABSENT", "INDETERMINATE"}
-            and not any_of_failed
-        )
-        any_of_unmet = (
-            not any_of_passed and not request.exact_selection and not own_read_may_pass
-        )
         refusals = [token for token in lane_tokens.values() if token != "PASS"]
-        if any_of_unmet:
-            refusals.append("ANY_OF_UNMET")
+        if not any_of_passed and not request.exact_selection:
+            own = next(
+                (
+                    classify(read)
+                    for read in request.any_of
+                    if read.lane == request.lab_dev_lane
+                ),
+                None,
+            )
+            any_of_failed = any(classify(read) == "FAIL" for read in request.any_of)
+            if own in {"ABSENT", "INDETERMINATE"} and not any_of_failed:
+                refusals.append(own)
+            else:
+                refusals.append("ANY_OF_UNMET")
         if request.timed_out:
             refusals.append("TIMED_OUT")
         token = next(
