@@ -11,8 +11,10 @@ declares on the second fast drive (the host's one ``image_store`` volume).
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import time
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any, cast
 
@@ -34,6 +36,8 @@ pytestmark = pytest.mark.unit
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DOCKER = REPO_ROOT / "docker"
 FLEET = REPO_ROOT / "config" / "runner_fleet.yaml"
+DOCKERFILE = DOCKER / "runners" / "Dockerfile"
+SUDOERS_GRANT = "runner ALL=(root) NOPASSWD: "
 WORK = f"{RUNNER_HOME}/actions-runner/_work"
 SECOND_DRIVE = "/mnt/h053-nvme2"
 FIRST_DRIVE = "/mnt/h053-nvme/"
@@ -174,35 +178,142 @@ def test_a_work_folder_over_its_limit_drops_kept_state_but_not_the_temp_folder(
     assert temp.is_dir()
 
 
+def _sudo_stand_in(tmp_path: Path) -> tuple[str, Path]:
+    """A ``sudo`` that unlocks and removes every path it is given, as root would, and records how it was called.
+
+    Returns the ``PATH`` that finds it and the file of its calls.
+    """
+    shim = tmp_path / "bin"
+    shim.mkdir()
+    calls = shim / "calls"
+    (shim / "sudo").write_text(
+        f'#!/bin/sh\nprintf \'%s\\n\' "$*" >> "{calls}"\nshift 4\n'
+        'for path; do chmod -R u+w -- "$path" && rm -rf -- "$path"; done\n'
+    )
+    (shim / "sudo").chmod(0o755)
+    return f"{shim}{os.pathsep}{os.environ['PATH']}", calls
+
+
+def _image_sudo_allows(command: list[str]) -> bool:
+    """Whether the runner image's sudoers file lets the runner user run ``command`` as root.
+
+    As sudo 1.9.9 matches: the binary is named exactly, ``*`` in the arguments also matches ``/`` and spaces, and
+    the last entry that matches wins, so a ``!`` entry takes back what an earlier one gave.
+    """
+    text = DOCKERFILE.read_text(encoding="utf-8")
+    written = re.search(
+        r"^RUN ((?:[^\n]*\\\n)*?[^\n]*?)> /etc/sudoers\.d/runner-workspace-reset",
+        text,
+        re.MULTILINE,
+    )
+    assert written, "the Dockerfile writes no runner sudoers file"
+    # The build's own command, without its redirect: what it prints is what the image's file holds.
+    lines = subprocess.run(
+        ["sh", "-c", written.group(1).replace("\\\n", " ")],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=True,
+    ).stdout.splitlines()
+    assert lines, written.group(1)
+    allowed = False
+    for line in lines:
+        assert line.startswith(SUDOERS_GRANT), line
+        for entry in line.removeprefix(SUDOERS_GRANT).split(", "):
+            binary, _, arguments = entry.removeprefix("!").partition(" ")
+            if command[0] == binary and fnmatchcase(" ".join(command[1:]), arguments):
+                allowed = not entry.startswith("!")
+    return allowed
+
+
 @pytest.mark.skipif(os.geteuid() == 0, reason="root can remove a read-only tree")
 @pytest.mark.parametrize("prefix", POOLS)
 def test_an_entry_the_runner_user_cannot_remove_is_trimmed_through_sudo(
     prefix: str, tmp_path: Path
 ) -> None:
-    """The stand-in sudo unlocks and removes what it is given, as root would, and records how it was called."""
-    home, shim = tmp_path / "actions-runner", tmp_path / "bin"
+    home = tmp_path / "actions-runner"
     # The kept pnpm store outlives the job-end clean, so only the trim can remove it.
     store = _aged(home / "_work" / ".pnpm-store", mib=6, age_days=30)
-    shim.mkdir()
-    calls = shim / "calls"
-    (shim / "sudo").write_text(
-        f'#!/bin/sh\nprintf \'%s\\n\' "$*" >> "{calls}"\n'
-        'for last; do :; done\nchmod -R u+w -- "$last" && rm -rf -- "$last"\n'
-    )
-    (shim / "sudo").chmod(0o755)
+    path, calls = _sudo_stand_in(tmp_path)
     store.chmod(0o500)
     try:
-        _run(
-            _hook(prefix, tmp_path),
-            home,
-            PATH=f"{shim}{os.pathsep}{os.environ['PATH']}",
-            **{WORK_LIMIT: "4"},
-        )
+        _run(_hook(prefix, tmp_path), home, PATH=path, **{WORK_LIMIT: "4"})
         assert not store.exists()
         assert calls.read_text().splitlines() == [f"-n /bin/rm -rf -- {store}"]
     finally:
         if store.exists():
             store.chmod(0o700)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can remove a read-only tree")
+@pytest.mark.parametrize("prefix", POOLS)
+def test_every_path_the_hook_passes_to_sudo_is_allowed_by_the_image(
+    prefix: str, tmp_path: Path
+) -> None:
+    """The job-end clean, the tool cache trim and the work folder trim, each with an entry only root can remove.
+
+    The hook runs on scratch folders; each recorded path is read back at the place a runner of the pool has it.
+    """
+    sites = re.findall(
+        r"sudo -n (\S+) -rf --",
+        _document(prefix)["configs"]["runner-job-completed"]["content"],
+    )
+    assert sites == ["/bin/rm", "/bin/rm"], "a new sudo call needs its case here"
+    tool_dirs = {
+        service["environment"].get("AGENT_TOOLSDIRECTORY", f"{WORK}/_tool")
+        for service in _document(prefix)["services"].values()
+    }
+    assert len(tool_dirs) == 1, tool_dirs
+    home, tools = tmp_path / "actions-runner", tmp_path / "toolcache"
+    checkout = _aged(home / "_work" / "checkout", mib=1, age_days=1)
+    store = _aged(home / "_work" / ".pnpm-store", mib=6, age_days=30)
+    version = _aged(tools / "Python" / "3.11.0", mib=6, age_days=30)
+    locked = (checkout, store, version)
+    path, calls = _sudo_stand_in(tmp_path)
+    for entry in locked:
+        entry.chmod(0o500)
+    try:
+        _run(
+            _hook(prefix, tmp_path),
+            home,
+            PATH=path,
+            RUNNER_TOOL_CACHE=str(tools),
+            **{WORK_LIMIT: "4", TOOL_LIMIT: "4"},
+        )
+        assert not [entry for entry in locked if entry.exists()]
+    finally:
+        for entry in locked:
+            if entry.exists():
+                entry.chmod(0o700)
+
+    in_container = [
+        line.replace(str(tools), tool_dirs.pop(), 1)
+        if str(tools) in line
+        else line.replace(str(home), f"{RUNNER_HOME}/actions-runner")
+        for line in calls.read_text().splitlines()
+    ]
+    assert len(in_container) == len(locked), in_container
+    refused = [
+        line
+        for line in in_container
+        if not _image_sudo_allows(line.removeprefix("-n ").split(" "))
+    ]
+    assert not refused
+
+
+@pytest.mark.parametrize(
+    ("paths", "allowed"),
+    [
+        (["/opt/hostedtoolcache/Python/3.12.10"], True),
+        (["/opt/hostedtoolcache/Python/3.12.10", "/etc"], False),
+        (["/opt/hostedtoolcache/Python/../../../etc"], False),
+        (["/opt/other/Python"], False),
+    ],
+)
+def test_the_tool_cache_entry_takes_one_path_inside_the_tool_cache(
+    paths: list[str], allowed: bool
+) -> None:
+    assert _image_sudo_allows(["/bin/rm", "-rf", "--", *paths]) is allowed
 
 
 @pytest.mark.parametrize("prefix", POOLS)
