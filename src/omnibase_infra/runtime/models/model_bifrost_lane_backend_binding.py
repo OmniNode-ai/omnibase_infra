@@ -20,7 +20,7 @@ live elsewhere now:
   probe record, so a dark rung is still one flag, never a deleted row.
 
 A binding either OVERRIDES a backend the base contract declares (endpoint,
-served id, output ceiling, timeout) or ADDS one the base does not. An added
+served id, timeout; never ``max_tokens``) or ADDS one the base does not. An added
 backend must carry the declaration the base contract would otherwise supply —
 ``provider``, ``tier`` and ``credential`` — all three, or none. Which of the two
 cases applies is only knowable against the base contract, so the renderer

@@ -14,7 +14,9 @@
 #   model_name; omnimarket's dispatch-time probe_served_models guards that the
 #   endpoint serves the chosen id;
 # - a `lab` locale lane binds every local rung the contract routes to, which is
-#   why both rungs below exist and share the one endpoint.
+#   why both rungs below exist and share the one endpoint;
+# - `max_tokens` is checked against `context_window` and is not written into
+#   the rendered contract (OMN-18925).
 # The endpoint is read from this typed file, never from an environment
 # variable. From inside a container, a model served on your own machine is at
 # host.docker.internal (Docker Desktop), not localhost.

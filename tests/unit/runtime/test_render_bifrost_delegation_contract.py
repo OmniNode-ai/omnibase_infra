@@ -145,7 +145,7 @@ def test_typed_overlay_wins_over_poisoned_model_and_endpoint_environment(
     for backend_id in ("local-coder", "local-heavy-reasoning"):
         assert by_id[backend_id]["endpoint_url"] == _ENDPOINT
         assert by_id[backend_id]["model_name"] == "Qwen3.8-27B"
-        assert by_id[backend_id]["max_tokens"] == 65_536
+        assert "max_tokens" not in by_id[backend_id]
         assert by_id[backend_id]["timeout_ms"] == 300_000
     # local-reasoner (.201:8001, GPU1 removed for RMA) stays unbound by design —
     # the renderer strips its stale env hint so it fails closed rather than
@@ -397,7 +397,7 @@ def test_dark_rung_keeps_the_overlay_model_when_it_differs_from_the_base(
     by_id = {backend["backend_id"]: backend for backend in contract["backends"]}
     assert by_id["local-coder"]["model_name"] == "operator-chosen-model"
     assert by_id["local-coder"]["endpoint_url"] is None
-    assert by_id["local-coder"]["max_tokens"] == 65_536
+    assert "max_tokens" not in by_id["local-coder"]
     assert by_id["local-coder"]["timeout_ms"] == 300_000
     assert "operator-chosen-model" not in probed_models
 
