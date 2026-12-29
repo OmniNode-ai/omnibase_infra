@@ -100,3 +100,12 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_image_compiles_handler_sources_omn26322.py -q --no-cov -n 0 -p no:randomly
         cwd: .
+  - id: dod-omn26322-ac7-image-ships-bytecode
+    description: "Build the runtime image on a docker host and read the compiled handler files out of it; an image built without the compile step holds none. Hosted CI does not run this scope."
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: >-
+          DOCKER_BUILDKIT=1 docker build -q -f docker/Dockerfile.runtime -t omn26322-bytecode-proof . && docker run --rm --entrypoint sh omn26322-bytecode-proof -c 'find /app/src/omnibase_infra/nodes -path "*handlers/__pycache__/*.pyc" | grep -q pyc'
+        cwd: .
