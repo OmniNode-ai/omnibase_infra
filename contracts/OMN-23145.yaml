@@ -7,6 +7,14 @@ delivers: ["AC4"]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
+requirements:
+  - id: req-omn23145-named-checks-on-one-split
+    statement: >-
+      Declared by this change under the same ticket; not transcribed from the ticket body, whose criteria AC1 to AC3 stay with the public-consumer check.
+    acceptance:
+      - id: AC4
+        statement: >-
+          AC4: the named test-matrix steps of OMN-18488, OMN-18276, OMN-19311 and OMN-18496 run on one split only and stay blocking -- falsifier: uv run pytest tests/ci/test_contract_criterion_labels_wired_omn21279.py -q
 evidence_requirements:
   - kind: tests
     description: The wiring test of the named checks that run on one split.
