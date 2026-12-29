@@ -53,9 +53,10 @@ async def test_the_declared_handler_grades_the_declared_request() -> None:
     )
 
     assert isinstance(handler, ProtocolConsumerAttachVerdict)
-    verdict = await handler.grade(request)
+    result = handler.handle(request)
+    verdict = result.grade_consumer_attach
 
-    assert isinstance(handler.handle(request), _declared(contract["output_model"]))
+    assert isinstance(result, _declared(contract["output_model"]))
     assert verdict.grade.value == "DEGRADED"
     assert verdict.gate.ready is True
     assert "topic-lost" in " ".join(d.detail for d in verdict.dimensions)

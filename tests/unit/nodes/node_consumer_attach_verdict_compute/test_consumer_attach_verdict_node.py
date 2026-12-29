@@ -85,8 +85,11 @@ async def grade_with_node(
     node_request = ModelConsumerAttachVerdictComputeRequest.model_validate(
         _node_readings(request)
     )
-    verdict = await HandlerConsumerAttachVerdictCompute().grade(node_request)
-    return ModelAttachGradingVerdict.model_validate(verdict.model_dump())
+    result = HandlerConsumerAttachVerdictCompute().handle(node_request)
+    # The shared record speaks of the grade, the dimensions and the gate only.
+    return ModelAttachGradingVerdict.model_validate(
+        result.grade_consumer_attach.model_dump(include={"grade", "dimensions", "gate"})
+    )
 
 
 @pytest.mark.asyncio
@@ -212,7 +215,8 @@ async def test_omitted_handler_routing_requires_a_command_contract() -> None:
     request = ModelConsumerAttachVerdictComputeRequest.model_validate(
         {"contracts": ({"name": "worker", "subscribe_topics": (COMMAND_TOPIC,)},)}
     )
-    verdict = await HandlerConsumerAttachVerdictCompute().grade(request)
+    result = HandlerConsumerAttachVerdictCompute().handle(request)
+    verdict = result.grade_consumer_attach
 
     assert verdict.gate.required_contracts == ("worker",)
     assert verdict.gate.pending_contracts == ("worker",)
