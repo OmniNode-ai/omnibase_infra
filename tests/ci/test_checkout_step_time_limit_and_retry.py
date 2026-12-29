@@ -8,10 +8,11 @@ queue that fails the whole entry. Every ``ci.yml`` job that checks out this
 repository must cut the checkout off after a few minutes and try it once more.
 A second failure still fails the job.
 
-Some jobs keep a single try for now: an existing test or commit hook on each of
-them refuses a ``continue-on-error`` step, a second checkout step or a step
-that reads a step outcome. They are listed below with that check, and none of
-those checks is changed.
+Two shapes do that. Most jobs carry two checkout steps: the first may fail,
+the second runs only then and may not. Existing checks hold the steps of the
+other jobs to a single blocking step, so theirs is retried inside the step: git
+aborts a transfer that goes silent, and ``actions/checkout`` itself makes three
+attempts at its fetch. None of those checks is changed.
 
 GitHub composite actions cannot carry a step time limit, and a repository-local
 action is not readable before the checkout, so the limit and retry live on the
@@ -20,11 +21,18 @@ steps of the shared CI workflow.
 
 from __future__ import annotations
 
+import os
+import socket
+import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
+
+from omnibase_core.validators.no_unguarded_git_subprocess import (
+    scrub_git_location_env,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -34,23 +42,28 @@ CHECKOUT = "actions/checkout@"
 # Normal checkouts finish within a minute; two attempts must still fit inside
 # the 15 minute limit most jobs carry.
 MAX_STEP_MINUTES = 5
-# job -> the existing test or hook script that holds its steps. Shrink only.
-ONE_TRY_JOBS = {
-    "canonical-file-shape": "test_core_validators_wired_omn21538.py",
-    "ci-cascade-reason-graph": "test_ci_summary_gate.py",
-    "ci-summary": "test_ci_summary_gate.py",
-    "core-validators": "test_core_validators_wired_omn21538.py",
-    "delegation-seam-gate": "test_ci_summary_gate.py",
-    "integration-guard": "test_integration_guard_pull_fatality.py",
-    "laptop-profile-paths": "test_runtime_boot_dev_lane_class_omn17427.py",
-    "lint": "test_staged_precommit_backstops_omn19612.py",
-    "migration-freeze": "test_ci_workflow_resilience.py",
-    "onex-validation": "test_staged_precommit_backstops_omn19612.py",
-    "skip-count-ratchet": "test_skip_count_ratchet_omn18776.py",
-    "topic-drift-check": "reject-required-check-skip-vector hook",
-    "topic-gates": "test_topic_gates_fold_omn26822.py",
-    "version-pin-check": "test_version_pin_check_noop_dropped_omn20922.py",
-}
+# Jobs whose one checkout step is bounded and retried by the action itself.
+STALL_BOUND_JOBS = (
+    "canonical-file-shape",
+    "ci-cascade-reason-graph",
+    "ci-summary",
+    "core-validators",
+    "delegation-seam-gate",
+    "integration-guard",
+    "laptop-profile-paths",
+    "lint",
+    "migration-freeze",
+    "onex-validation",
+    "skip-count-ratchet",
+    "topic-drift-check",
+    "topic-gates",
+    "version-pin-check",
+)
+MAX_BOUND_STEP_MINUTES = 10
+# actions/checkout: three attempts at the fetch, at most 20 s between them.
+ACTION_ATTEMPTS = 3
+ACTION_MAX_PAUSE_SECONDS = 20
+STALL_KEYS = ("GIT_HTTP_LOW_SPEED_LIMIT", "GIT_HTTP_LOW_SPEED_TIME")
 
 
 def _jobs() -> dict[str, dict[str, Any]]:
@@ -73,7 +86,7 @@ def _first_tries() -> list[tuple[str, int]]:
     return [
         (job_id, index)
         for job_id, job in _jobs().items()
-        if job_id not in ONE_TRY_JOBS
+        if job_id not in STALL_BOUND_JOBS
         for index, step in enumerate(job.get("steps", []))
         if _is_own_checkout(step) and not _is_retry(step)
     ]
@@ -114,7 +127,7 @@ def test_checkout_is_limited_and_tried_once_more(job_id: str, index: int) -> Non
 
 def test_no_checkout_is_tried_a_third_time() -> None:
     for job_id, job in _jobs().items():
-        if job_id in ONE_TRY_JOBS:
+        if job_id in STALL_BOUND_JOBS:
             continue
         steps = job.get("steps", [])
         retries = [s for s in steps if _is_own_checkout(s) and _is_retry(s)]
@@ -122,12 +135,50 @@ def test_no_checkout_is_tried_a_third_time() -> None:
         assert len(retries) == len(firsts), job_id
 
 
-@pytest.mark.parametrize("job_id", sorted(ONE_TRY_JOBS))
-def test_a_job_listed_as_one_try_still_is_one(job_id: str) -> None:
-    """A job that gains the retry must leave the list in the same change."""
-    checkouts = [s for s in _jobs()[job_id]["steps"] if _is_own_checkout(s)]
-    assert checkouts
-    assert not any(_is_retry(s) or "continue-on-error" in s for s in checkouts)
-    check = ONE_TRY_JOBS[job_id]
-    if check.endswith(".py"):
-        assert (REPO_ROOT / "tests/ci" / check).is_file()
+def _bound_checkouts(job_id: str) -> list[dict[str, Any]]:
+    return [s for s in _jobs()[job_id]["steps"] if _is_own_checkout(s)]
+
+
+@pytest.mark.parametrize("job_id", STALL_BOUND_JOBS)
+def test_single_step_checkout_is_limited_and_stall_bound(job_id: str) -> None:
+    checkouts = _bound_checkouts(job_id)
+    assert len(checkouts) == 1
+    step = checkouts[0]
+    env = step.get("env", {})
+
+    assert "continue-on-error" not in step, "a failed checkout must fail the job"
+    limit_seconds = 60 * step.get("timeout-minutes", 0)
+    assert 0 < limit_seconds <= 60 * MAX_BOUND_STEP_MINUTES
+    assert int(env.get(STALL_KEYS[0], 0)) > 0, "a silent transfer is never cut"
+    stall_seconds = int(env.get(STALL_KEYS[1], 0))
+    assert stall_seconds > 0
+    worst = ACTION_ATTEMPTS * stall_seconds
+    worst += (ACTION_ATTEMPTS - 1) * ACTION_MAX_PAUSE_SECONDS
+    assert worst <= limit_seconds, "the step limit ends the job before the retries"
+
+
+def test_the_stall_bound_ends_a_silent_transfer() -> None:
+    """The workflow's own variables make git give up on a server that says nothing.
+
+    The wait is shortened from the workflow's value so the test stays quick.
+    """
+    env = dict(_bound_checkouts("lint")[0]["env"])
+    env[STALL_KEYS[1]] = "2"
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        url = f"http://127.0.0.1:{server.getsockname()[1]}/silent.git"
+        done = subprocess.run(
+            ["git", "ls-remote", url],
+            env={
+                **scrub_git_location_env(os.environ),
+                **env,
+                "NO_PROXY": "127.0.0.1",
+                "no_proxy": "127.0.0.1",
+            },
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+
+    assert done.returncode != 0
+    assert "Operation too slow" in done.stderr
