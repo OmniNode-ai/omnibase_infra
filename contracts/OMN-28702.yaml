@@ -9,6 +9,20 @@ delivers: [AC1, AC2]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
+context:
+  ac_binding_provenance:
+    dod-omn28702-topic-and-counts:
+      - label: "AC1"
+        criterion_hash: "0f5a358efc0a813a3716e789b2ab608abd308555c6ee073a82075dcf43d76413"
+        proposed_by: "lane=q-rsd-takentopic-0045"
+        accepted_by: "lane=q-rsd-topicreader-0135"
+        accepted_at: "2026-12-29T02:05:00Z"
+    dod-omn28702-two-steps-declared:
+      - label: "AC2"
+        criterion_hash: "57a1220a889867fac97f740c4e4556246d78ccae478a37159f4b1d3af45148c5"
+        proposed_by: "lane=q-rsd-takentopic-0045"
+        accepted_by: "lane=q-rsd-topicreader-0135"
+        accepted_at: "2026-12-29T02:05:00Z"
 requirements:
   - id: req-omn28702-taken-topic
     statement: The CI bus declares the taken topic and grants it to the scoped lab-work login.
