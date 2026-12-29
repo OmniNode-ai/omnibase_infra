@@ -174,6 +174,37 @@ def test_a_work_folder_over_its_limit_drops_kept_state_but_not_the_temp_folder(
     assert temp.is_dir()
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can remove a read-only tree")
+@pytest.mark.parametrize("prefix", POOLS)
+def test_an_entry_the_runner_user_cannot_remove_is_trimmed_through_sudo(
+    prefix: str, tmp_path: Path
+) -> None:
+    """The stand-in sudo unlocks and removes what it is given, as root would, and records how it was called."""
+    home, shim = tmp_path / "actions-runner", tmp_path / "bin"
+    # The kept pnpm store outlives the job-end clean, so only the trim can remove it.
+    store = _aged(home / "_work" / ".pnpm-store", mib=6, age_days=30)
+    shim.mkdir()
+    calls = shim / "calls"
+    (shim / "sudo").write_text(
+        f'#!/bin/sh\nprintf \'%s\\n\' "$*" >> "{calls}"\n'
+        'for last; do :; done\nchmod -R u+w -- "$last" && rm -rf -- "$last"\n'
+    )
+    (shim / "sudo").chmod(0o755)
+    store.chmod(0o500)
+    try:
+        _run(
+            _hook(prefix, tmp_path),
+            home,
+            PATH=f"{shim}{os.pathsep}{os.environ['PATH']}",
+            **{WORK_LIMIT: "4"},
+        )
+        assert not store.exists()
+        assert calls.read_text().splitlines() == [f"-n /bin/rm -rf -- {store}"]
+    finally:
+        if store.exists():
+            store.chmod(0o700)
+
+
 @pytest.mark.parametrize("prefix", POOLS)
 def test_volumes_under_their_limit_are_kept(prefix: str, tmp_path: Path) -> None:
     home, tools = tmp_path / "actions-runner", tmp_path / "toolcache"
