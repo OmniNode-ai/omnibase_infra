@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: "1.0.0"
+ticket_id: OMN-28674
+title: "The runtime counts, per delivery, whether unwrapping drops a declared field"
+summary: >-
+  First step of the ticket, observation only. This change holds a program-made frame of node_unwrap_loss_compute, hand answers and checks. No node, decision or caller is built, so the bound check is red until the build, and nothing is refused.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+delivers:
+  - AC1
+requirements:
+  - id: req-omn28674-outer-field-never-lost
+    statement: An outer field that unwrapping would drop is judged and counted.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: a message whose outer level carries a field that is neither part of the envelope nor of a declared transport wrapper is refused by name before any handler is called, instead of being unwrapped, and every legitimate double wrapper of today is still unwrapped -- falsifier: uv run pytest tests -q -k outer_field_never_lost fails at the merge base'
+evidence_requirements:
+  - kind: tests
+    description: The checks of the unwrap-loss observation through the real ingress.
+    command: uv run --frozen pytest tests/integration/runtime/test_outer_field_never_lost_ingress.py -q -n 0 --no-cov -p no:cacheprovider
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn28674-outer-field-never-lost
+    description: >-
+      The ingress checks of the observation. They fail at the merge base, and they still fail at this revision because the node and its caller are not built yet.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/runtime/test_outer_field_never_lost_ingress.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .
