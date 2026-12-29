@@ -46,3 +46,31 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run pytest tests/ci/test_autoclose_product_clone_freshness_omn17975.py -q -k own_top_folder
         cwd: .
+  - id: dod-omn28730-enclosing-repo-accepted
+    description: AC1 binding accepted by a second lane, on the same check as dod-omn28730-enclosing-repo.
+    source: manual
+    execution_scope: hosted_and_local
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_autoclose_product_clone_freshness_omn17975.py -q -k enclosing_repository_is_untouched
+        cwd: .
+    ac_bindings:
+      - label: AC1
+        criterion_hash: 2bf0ca94c5706872d993338c2df9d138fa572ace150c3fb3d78217495f55f561
+        proposed_by: lane=q-originfix-0830
+        accepted_by: q-originfixreader-0955
+        accepted_at: '2026-12-29T10:41:33Z'
+  - id: dod-omn28730-own-top-folder-accepted
+    description: AC2 binding accepted by a second lane, on the same check as dod-omn28730-own-top-folder.
+    source: manual
+    execution_scope: hosted_and_local
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_autoclose_product_clone_freshness_omn17975.py -q -k own_top_folder
+        cwd: .
+    ac_bindings:
+      - label: AC2
+        criterion_hash: af1228e6c6803e4e5993efc0d67a39af17a2b1ded532120a86db772ceaf5013c
+        proposed_by: lane=q-originfix-0830
+        accepted_by: q-originfixreader-0955
+        accepted_at: '2026-12-29T10:41:33Z'
