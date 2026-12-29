@@ -37,7 +37,9 @@ runtime-core:
     - context-audit-consumer
     - omninode-contract-resolver
   includes: []
-  inject_env: {}
+  inject_env:
+    # OMN-19415: the catalog names no settings store, and states it.
+    ONEX_SETTINGS_STORE_ABSENT: "true"
   inject_required_env: []
 # OMN-19496: the LAPTOP profile. One command (`make up-local`) boots postgres,
 # redpanda, valkey, the migrations and the migration gate, and the runtime main
@@ -278,7 +280,9 @@ runtime-observability-projections:
     - infra-routing-decisions-consumer
     - projection-api
   includes: []
-  inject_env: {}
+  inject_env:
+    # OMN-19415: the catalog names no settings store, and states it.
+    ONEX_SETTINGS_STORE_ABSENT: "true"
   inject_required_env:
     - OMNIBASE_INFRA_INJECTION_EFFECTIVENESS_POSTGRES_DSN
 runtime-infrastructure:
@@ -292,7 +296,9 @@ runtime-infrastructure:
     - autoheal
     - dlq-replay-consumer
   includes: []
-  inject_env: {}
+  inject_env:
+    # OMN-19415: the catalog names no settings store, and states it.
+    ONEX_SETTINGS_STORE_ABSENT: "true"
   inject_required_env: []
 runtime:
   description: "ONEX runtime platform — composed of runtime-core, runtime-integrations, runtime-observability-projections, runtime-infrastructure (OMN-9332). Preserves the `onex up runtime` operator contract."
@@ -397,7 +403,9 @@ canary:
     - runtime-canary
   includes:
     - core
-  inject_env: {}
+  inject_env:
+    # OMN-19415: the catalog names no settings store, and states it.
+    ONEX_SETTINGS_STORE_ABSENT: "true"
   inject_required_env: []
 fault-injection:
   description: >
