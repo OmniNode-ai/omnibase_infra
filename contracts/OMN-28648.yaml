@@ -25,6 +25,12 @@ context:
         proposed_by: lane=q-rsd-attachtype-0445
         accepted_by: lane=q-rsd-attachlastreader-0810
         accepted_at: "2026-12-29T08:11:00Z"
+    dod-omn28648-callers:
+      - label: AC2
+        criterion_hash: 8f6dbf5bf93066d868f99b92c97c9c00946efc8478c0f86b20455a44bd2291dd
+        proposed_by: lane=q-rsd-attachcallersbuild-1250
+        accepted_by: lane=q-rsd-attachcallersreader-1535
+        accepted_at: "2026-12-29T18:11:00Z"
 requirements:
   - id: req-omn28648-node-passes-the-shared-checks
     statement: The node grades as the shared checks say.
