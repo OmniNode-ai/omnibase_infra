@@ -564,7 +564,7 @@ def grade_consumer_attach(facts: ModelConsumerAttachFacts) -> ModelAttachGrading
     live_entries = [m for m in facts.malformed if m.source == EnumReadingSource.LIVE]
     forced = live_failed or bool(live_entries)
     forced_parts: list[str] = []
-    if live_failed:
+    if live_failed and facts.live_failure is not None:
         forced_parts.append(facts.live_failure.error_type)
     for entry in live_entries:
         entry_name = entry.identity if entry.identity else f"index {entry.index}"

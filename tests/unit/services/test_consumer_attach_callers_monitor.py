@@ -460,6 +460,27 @@ async def test_a_group_id_over_the_kafka_limit_is_the_one_subscribed() -> None:
     assert event.uncovered_topic_count == 0
 
 
+@pytest.mark.asyncio
+async def test_two_contracts_sharing_one_group_id_leave_its_contract_unknown() -> None:
+    names = ("dup", "Dup")
+    base = base_group_of("dup")
+    assert base_group_of("Dup") == base
+    group = ModelExpectedGroup(
+        contract_name=base,
+        topic="topic-a",
+        base_group_id=base,
+        effective_group_id=_runtime_effective_id(base, "topic-a"),
+    )
+    request = _plain(
+        live_reading=EnumAttachReading.ANSWERED,
+        live_groups=(group,),
+        awaiting_first_request=names,
+    )
+    manifest = manifest_of(dict.fromkeys(names, ("topic-a",)))
+    event = await cycle(Scenario(request, manifest=manifest))
+    assert event.uncovered_topic_count == 1
+
+
 def test_the_monitor_reads_no_identity_from_the_process_environment() -> None:
     module = inspect.getmodule(ServiceRuntimeHealthMonitor)
     assert module is not None

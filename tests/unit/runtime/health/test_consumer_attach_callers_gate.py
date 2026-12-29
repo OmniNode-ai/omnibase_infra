@@ -310,3 +310,13 @@ async def test_ready_over_http_through_every_state() -> None:
         gate.record((_result("a", EnumContractAttachStatus.FAILED),))
         code, block = await _ready(url)
         assert (code, block["failed_contracts"]) == (503, ["a"])
+
+
+def test_a_node_that_raises_on_the_first_call_never_gives_an_empty_roster() -> None:
+    verdict = FailingVerdict()
+    verdict.failing = RuntimeError("node broke")
+    gate = _gate(verdict)
+    assert gate.required_contract_names == frozenset({"a", "b", "c", "p", "u", "e"})
+    status = gate.status()
+    assert not status.ready
+    assert "roster not judged" in (status.failure or "")
