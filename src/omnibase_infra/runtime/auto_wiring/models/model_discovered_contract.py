@@ -6,7 +6,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationInfo,
+    field_validator,
+)
 
 from omnibase_core.models.contracts.subcontracts.model_db_ownership_subcontract import (
     ModelDbOwnershipSubcontract,
@@ -22,6 +28,9 @@ from omnibase_infra.runtime.auto_wiring.models.model_event_bus_wiring import (
 )
 from omnibase_infra.runtime.auto_wiring.models.model_handler_routing import (
     ModelHandlerRouting,
+)
+from omnibase_infra.runtime.auto_wiring.models.model_lifecycle_hooks import (
+    ModelLifecycleHooks,
 )
 
 
@@ -116,6 +125,9 @@ class ModelDiscoveredContract(BaseModel):
     handler_routing: ModelHandlerRouting | None = Field(
         default=None, description="Handler routing if declared"
     )
+    lifecycle_hooks: ModelLifecycleHooks | None = Field(
+        default=None, description="Start and stop hooks if declared (OMN-17446)"
+    )
     db_io: ModelDbOwnershipSubcontract | None = Field(
         default=None,
         description=(
@@ -124,50 +136,28 @@ class ModelDiscoveredContract(BaseModel):
         ),
     )
 
-    @field_validator("runtime_profiles", mode="before")
+    @field_validator("runtime_profiles", "compatibility_publish_topics", mode="before")
     @classmethod
-    def validate_runtime_profiles(cls, value: object) -> tuple[str, ...]:
-        """Normalize optional runtime profile ownership declarations."""
+    def validate_name_tuple(
+        cls, value: object, info: ValidationInfo
+    ) -> tuple[str, ...]:
+        """Normalize an optional declaration of runtime profiles or topics."""
+        field = info.field_name
         if value is None:
             return ()
         if isinstance(value, str):
-            raw_values = (value,)
+            raw_values: tuple[object, ...] = (value,)
         elif isinstance(value, (list, tuple, set)):
             raw_values = tuple(value)
         else:
-            raise TypeError("runtime_profiles must be a string or sequence of strings")
+            raise TypeError(f"{field} must be a string or sequence of strings")
 
-        profiles: list[str] = []
+        names: list[str] = []
         for raw in raw_values:
             if not isinstance(raw, str):
-                raise TypeError("runtime_profiles entries must be strings")
-            profile = raw.strip().lower()
-            if not profile:
-                raise ValueError("runtime_profiles entries cannot be blank")
-            profiles.append(profile)
-        return tuple(dict.fromkeys(profiles))
-
-    @field_validator("compatibility_publish_topics", mode="before")
-    @classmethod
-    def validate_compatibility_publish_topics(cls, value: object) -> tuple[str, ...]:
-        """Normalize contract-declared compatibility publish topics."""
-        if value is None:
-            return ()
-        if isinstance(value, str):
-            raw_values = (value,)
-        elif isinstance(value, (list, tuple, set)):
-            raw_values = tuple(value)
-        else:
-            raise TypeError(
-                "compatibility_publish_topics must be a string or sequence of strings"
-            )
-
-        topics: list[str] = []
-        for raw in raw_values:
-            if not isinstance(raw, str):
-                raise TypeError("compatibility_publish_topics entries must be strings")
-            topic = raw.strip()
-            if not topic:
-                raise ValueError("compatibility_publish_topics entries cannot be blank")
-            topics.append(topic)
-        return tuple(dict.fromkeys(topics))
+                raise TypeError(f"{field} entries must be strings")
+            name = raw.strip()
+            if not name:
+                raise ValueError(f"{field} entries cannot be blank")
+            names.append(name.lower() if field == "runtime_profiles" else name)
+        return tuple(dict.fromkeys(names))
