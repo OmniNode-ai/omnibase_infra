@@ -18,6 +18,8 @@ context:
       - label: "AC3"
         criterion_hash: "1abbdb23bd1b9429e23e5eb9efcdcd7ec9c815c0367315047e004141082b931c"
         proposed_by: "lane=q-check7063-1635"
+        accepted_by: "lane=q-rd7063-0720"
+        accepted_at: "2026-12-29T13:54:20Z"
 requirements:
   - id: "req-omn28632-reads-live-run"
     statement: "The delegation health check reads the delegation run that is scheduled today."
