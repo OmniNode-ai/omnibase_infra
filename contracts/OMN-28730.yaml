@@ -1,0 +1,48 @@
+# SPDX-FileCopyrightText: 2026 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: "1.0.0"
+ticket_id: OMN-28730
+title: "A copied clone's repair script never changes the Git repository round its folder"
+summary: >-
+  The clone normalizer compares the physical directory it receives with the Git worktree root before it changes origin or fetches. A linked worktree or symlink to the root remains usable. AC3 stays open for the shared cache integration check.
+delivers: [AC1, AC2]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn28730-product-clone-top-folder
+    statement: scripts/ci/normalize_product_clone.sh refuses a plain folder inside another Git checkout and accepts a checkout root.
+    acceptance:
+      - id: AC1
+        statement: "AC1: given a plain folder inside another Git checkout, the script ends with NOT_A_GIT_REPOSITORY, sets no origin and fetches nothing, and the enclosing repository's config stays byte for byte the same -- falsifier: `uv run pytest tests/ci/test_autoclose_product_clone_freshness_omn17975.py -q -k enclosing_repository_is_untouched` fails at the merge base and passes at the head, and one planted version that asks only for a git dir turns it red"
+      - id: AC2
+        statement: "AC2: a real clone, a linked worktree given by its own top folder, and a copied clone without an origin are made readable as before -- falsifier: `uv run pytest tests/ci/test_autoclose_product_clone_freshness_omn17975.py -q -k own_top_folder` fails when the script refuses one of the three"
+evidence_requirements:
+  - kind: tests
+    description: The product clone freshness tests pass at the head.
+    command: uv run pytest tests/ci/test_autoclose_product_clone_freshness_omn17975.py -q
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn28730-enclosing-repo
+    description: >-
+      The script refuses a nested folder with NOT_A_GIT_REPOSITORY. The tests compare the enclosing config byte for byte and check the Git trace for remote changes and fetches with and without a pre-existing origin.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_autoclose_product_clone_freshness_omn17975.py -q -k enclosing_repository_is_untouched
+        cwd: .
+  - id: dod-omn28730-own-top-folder
+    description: >-
+      A clone, a linked worktree and a copy without origin all track the requested branch after normalization, including paths with a symlink or trailing slash. Bare repositories and empty or failed root lookups are refused.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_autoclose_product_clone_freshness_omn17975.py -q -k own_top_folder
+        cwd: .
