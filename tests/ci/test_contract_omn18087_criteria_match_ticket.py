@@ -64,10 +64,16 @@ def test_contract_states_the_ticket_criteria_and_no_other() -> None:
     assert declared == _TICKET_CRITERIA
 
 
-def test_evidence_binds_only_ticket_criteria() -> None:
-    bound = {
-        label
-        for item in _committed_contract()["dod_evidence"]
-        for label in item.get("binds_ac") or []
+def test_no_live_claim_names_a_label_the_contract_does_not_declare() -> None:
+    items = _committed_contract()["dod_evidence"]
+    retired = {
+        (entry["item"], entry["label"])
+        for item in items
+        for entry in item.get("supersedes_ac_binding") or []
     }
-    assert bound <= set(_TICKET_CRITERIA), bound - set(_TICKET_CRITERIA)
+    claims = {
+        (item["id"], label) for item in items for label in item.get("binds_ac") or []
+    }
+    assert retired <= claims, retired - claims
+    live = {label for _, label in claims - retired}
+    assert live <= set(_TICKET_CRITERIA), live - set(_TICKET_CRITERIA)
