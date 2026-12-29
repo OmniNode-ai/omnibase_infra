@@ -180,12 +180,11 @@ def test_postgres_export_probe_is_the_shared_action_after_checkout(
     step = _resolving_step(probe)
 
     assert step["uses"] == "./.github/actions/resolve-service-host"
-    checkout = next(
-        i
-        for i, s in enumerate(steps)
-        if str(s.get("uses", "")).startswith("actions/checkout@")
-    )
-    assert checkout < steps.index(step)
+    checkout = next(s for s in steps if s.get("id") == "checkout")
+    assert checkout["run"] == _steps("lockfile-cve-scan")[0]["run"]
+    assert "env" not in checkout
+    assert "if" not in checkout and "continue-on-error" not in checkout
+    assert steps.index(checkout) < steps.index(step)
     _, env = _script_and_env(probe, 1)
     assert env["CONNECT_WINDOW_SECONDS"] == probe.window_seconds
     assert env["CONNECT_ATTEMPT_SECONDS"] == "3"

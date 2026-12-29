@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: MIT
 schema_version: "1.0.0"
 ticket_id: "OMN-28732"
-title: "A hung checkout step is cut off and tried once more instead of failing the merge queue entry"
+title: "Limit each CI checkout attempt to two minutes and retry once"
 summary: >-
-  In the CI workflow, a checkout of this repository is cut off after at most 5 minutes and tried once more, with both limits together under the job limit; a second failure still fails the job. Fourteen jobs keep a single try because an existing test or hook holds their steps as they are; they are listed in the test and none of those checks is changed. The hosted-run proof (AC2) is not delivered here.
+  All source checkouts in the CI workflow share a two-minute limit per attempt. A retry starts with a fresh directory and a second failure fails the step. AC2 stays open for a hosted merge queue run after merge.
 delivers: [AC1]
 is_seam_ticket: false
 interface_change: false
@@ -29,7 +29,7 @@ emergency_bypass:
 dod_evidence:
   - id: "dod-omn28732-checkout-limit"
     description: >-
-      Every checkout of this repository in the CI workflow, outside the fourteen jobs the test lists, carries a limit of at most 5 minutes and one identical second try that may not continue on error, and the two limits together are under the job limit. The test fails at the merge base.
+      Exercise the shared shell with simulated Git and timer failures. Check the revision, history depth, sparse paths, destination and job budget. Require one attempt on success and a failing exit after two failed attempts.
     source: "manual"
     binds_ac: [AC1]
     checks:
