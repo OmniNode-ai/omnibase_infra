@@ -20,6 +20,10 @@ import pytest
 import yaml
 
 from omnibase_infra.enums.enum_host_volume_writer import EnumHostVolumeWriter
+from omnibase_infra.handlers.handler_runner_image_roll import HandlerRunnerImageRoll
+from omnibase_infra.models.model_runner_image_roll_request import (
+    ModelRunnerImageRollRequest,
+)
 from omnibase_infra.observability.runner_health.model_runner_fleet_config import (
     load_runner_fleet_config,
 )
@@ -185,3 +189,64 @@ def test_volumes_under_their_limit_are_kept(prefix: str, tmp_path: Path) -> None
 
     assert store.is_dir()
     assert version.is_dir()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("prefix", POOLS)
+async def test_the_roll_recreates_one_idle_runner_and_leaves_a_busy_one(
+    prefix: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The change way for these volumes: the real roll loop, with the host's answers replaced."""
+    handler = HandlerRunnerImageRoll()
+    busy, idle = f"{prefix}-1", f"{prefix}-2"
+    recreated: list[str] = []
+
+    async def prepared(*_args: object) -> str:
+        return "sha256:new"
+
+    async def idle_container(
+        _request: object, name: str, _org: str
+    ) -> tuple[str, str] | None:
+        return None if name == busy else ("before", "sha256:old")
+
+    async def not_stopped(_request: object, _name: str) -> None:
+        return None
+
+    async def recreate(_request: object, name: str, *_args: object) -> bool:
+        recreated.append(name)
+        return True
+
+    async def online(*_args: object) -> bool:
+        return True
+
+    async def no_pause() -> None:
+        return None
+
+    monkeypatch.setattr(handler, "_prepare_image", prepared)
+    monkeypatch.setattr(handler, "_idle_container", idle_container)
+    monkeypatch.setattr(handler, "_stopped_container", not_stopped)
+    monkeypatch.setattr(handler, "_recreate", recreate)
+    monkeypatch.setattr(handler, "_wait_online", online)
+    monkeypatch.setattr(handler, "_retry_pause", no_pause)
+    token = tmp_path / "token"
+    token.write_text("fixture-token")
+    token.chmod(0o600)
+
+    result = await handler._roll(
+        ModelRunnerImageRollRequest(
+            host="h053",
+            prefix=prefix,
+            repo_root=REPO_ROOT,
+            fleet_config=FLEET,
+            token_path=token,
+            limit=1,
+        ),
+        targets=(busy, idle, f"{prefix}-3"),
+        image_tag="test-image",
+        token=b"fixture-token",
+        org="Fixture",
+        token_vars=("RUNNER_TOKEN",),
+    )
+
+    assert result.success is True, result.error_message
+    assert recreated == [idle]

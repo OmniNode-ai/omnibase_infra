@@ -172,9 +172,6 @@ dod_evidence:
       - check_type: test_passes
         check_value: "uv run --frozen pytest tests/ci/test_runner_volumes_on_second_drive_omn28167.py -q --no-cov -n 0"
         cwd: .
-      - check_type: test_passes
-        check_value: "uv run --frozen pytest tests/unit/scripts/test_deploy_runners_secondary_rolling.py -q --no-cov -n 0"
-        cwd: .
   - id: "dod-omn28167-runner-volumes-deploy-probe"
     description: "Deploy scope: the runner Compose file the roll installs declares the last runner's tool cache volume, read from GitHub at the checked-out revision so the hosted runner can run it. The live runners are read by hand after a roll."
     source: manual
