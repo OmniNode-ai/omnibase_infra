@@ -15,6 +15,12 @@ context:
         proposed_by: lane=q-staleflight18925-0840
         accepted_by: lane=bringin-1730
         accepted_at: "2026-12-26T18:46:24Z"
+    dod-omn18925-c16-auth-resubmit:
+      - label: AC43
+        criterion_hash: 30178394e8bce309b71ea898bbc0a36528981cc6325dae2c59f71e92be502b0c
+        proposed_by: lane=q-c16retry18925-1848
+        accepted_by: lane=q-rd7086-0115
+        accepted_at: "2026-12-29T02:31:22Z"
 requirements:
   - id: req-omn18925-signal-process-facts
     statement: An interrupted delegate run can be traced from its receipt.
