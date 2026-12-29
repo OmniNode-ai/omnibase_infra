@@ -314,6 +314,8 @@ hosts:
     # <root>/<N>/{work,tmp,cache/<name>} on this host's NVMe (nvme1n1p1, not rotational), not tmpfs and not the rotational root
     # volume (read 2026-11-19: ROTA=1, 93 percent used, 96 ms write wait, io pressure full avg60 35 percent).
     # The compose file binds its sources under this root and the deploy preparation effect creates them runner-owned.
+    # OMN-28167: the job workspace and the tool cache are no longer among them; each is a named volume of the runner, under
+    # the engine's data root on the `image_store` volume above. TMPDIR and the shared caches stay under this root.
     job_dir_host_root: /mnt/h053-nvme/runners/hp053-ci-runner
     # OMN-22123 -- the reserved merge-queue pool. A merge_group job of a private repository asks for the label
     # `omnibase-ci-mq`; the runners that carried it lived on another lab host that is in repair and the fleet declared none, so each job

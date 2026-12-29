@@ -6,6 +6,9 @@ Three artifacts have to say the same thing for the pool's job workspace, TMPDIR 
 not on the rotational root volume: the compose file's bind sources, the ``job_dir_host_root`` of the host's row in
 ``config/runner_fleet.yaml`` (read through the real fleet loader), and what ``HandlerDeployRunners`` creates before
 a container exists. Only the ssh transport is replaced; the compose, the fleet file and the handler are the shipped ones.
+
+OMN-28167: the job workspace is no longer a bind under that root. It is a named volume of the runner's own, which the engine
+creates, so the effect prepares no folder for it.
 """
 
 from __future__ import annotations
@@ -38,8 +41,8 @@ POOL_COUNT = 12
 RUNNER_HOME = "/home/runner"
 SCRATCH = "tmp"
 ROOT_VOLUME_PREFIXES = ("/data/scratch", "/var/lib/docker")
+WORK_TARGET = "${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work"
 JOB_TARGET_SUFFIXES = (
-    "/actions-runner/_work",
     f"/{SCRATCH}",
     "/.cache/pip",
     "/.cache/pre-commit",
@@ -50,8 +53,8 @@ JOB_TARGET_SUFFIXES = (
     "/.cache/uv",
     "/.cache/terraform-plugins",  # OMN-24054
 )
-# OMN-27865: a runner owns its workspace and TMPDIR; every cache is one shared copy under `<root>/shared-cache/`
-PER_RUNNER_SUFFIXES = ("/actions-runner/_work", f"/{SCRATCH}")
+# OMN-27865: a runner owns its TMPDIR; every cache is one shared copy under `<root>/shared-cache/`
+PER_RUNNER_SUFFIXES = (f"/{SCRATCH}",)
 
 
 def _compose_services() -> dict[str, Any]:
@@ -145,7 +148,9 @@ def test_every_job_path_of_every_runner_binds_under_the_fleet_rows_root() -> Non
         f"{PREFIX}-{n}" for n in range(1, POOL_COUNT + 1)
     ]
     for number in range(1, POOL_COUNT + 1):
-        binds = _job_binds(services[f"{PREFIX}-{number}"])
+        name = f"{PREFIX}-{number}"
+        assert f"{name}-work:{WORK_TARGET}" in services[name]["volumes"], name
+        binds = _job_binds(services[name])
         assert set(binds) == {
             f"{RUNNER_HOME}{suffix}" for suffix in JOB_TARGET_SUFFIXES
         }, binds

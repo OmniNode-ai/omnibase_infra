@@ -189,7 +189,12 @@ def test_the_h053_service_blocks_are_the_h051_blocks_with_the_h053_names() -> No
     assert h053["healthcheck"] == h051["healthcheck"]
     # OMN-27865: the h053 general pool shares one uv cache, which the h051 mq pool does not. Both run the job-completed hook
     # (OMN-24054).
-    assert set(h053["environment"]) - set(h051["environment"]) == {"UV_LINK_MODE"}
+    # OMN-28167: and h053 states the size limit of each runner's job folder and tool cache volumes.
+    assert set(h053["environment"]) - set(h051["environment"]) == {
+        "UV_LINK_MODE",
+        "RUNNER_WORK_VOLUME_MAX_MB",
+        "RUNNER_TOOL_CACHE_VOLUME_MAX_MB",
+    }
     assert set(h051["environment"]) <= set(h053["environment"])
     differing = {
         key

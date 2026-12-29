@@ -3,7 +3,7 @@ ticket_id: OMN-28167
 title: The h202 runner pools install Python packages by hardlink from a cache no other runner can write
 summary: >-
   On h202 uv copied every package out of a pool-wide cache on another mount, ext4 flushed each copied file when it closed, one environment took 10 to 26 minutes and installs that long ended exit 141. Each h202 runner now keeps its uv cache on its own work mount, so uv hardlinks, and the job-completed hook checks the cache against each wheel's RECORD before the next job reads it.
-delivers: [AC1, AC2, AC20, AC38]
+delivers: [AC134]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -38,7 +38,15 @@ requirements:
     acceptance:
       - id: "AC38"
         statement: "AC38: isolated: the declared verify runner keeps its temp files in a memory folder with a 4 GB limit and no other runner changes -- falsifier: uv run pytest tests/ci -q on the runner declaration test of this change fails at the merge base and passes on the change"
+  - id: "req-omn28167-runner-volumes"
+    statement: "The job folders and tool caches of the h053 runners are declared volumes with a size limit each."
+    acceptance:
+      - id: "AC134"
+        statement: "AC134: isolated: the job folders and tool caches of the h053 CI and merge queue runner containers are declared volumes on the second fast drive, each with a size limit, and the change way recreates one idle runner at a time -- falsifier: uv run pytest tests -q -k runner_volumes_on_second_drive fails at the merge base, where the job folders live in the container layer, and passes on the change"
 evidence_requirements:
+  - kind: "tests"
+    description: "The job folder and tool cache volumes, their size limits and the post-job trim; the one-at-a-time roll."
+    command: "uv run --frozen pytest tests/ci/test_runner_volumes_on_second_drive_omn28167.py tests/unit/scripts/test_deploy_runners_secondary_rolling.py -q --no-cov -n 0"
   - kind: "tests"
     description: "The verify runner's temp folder and memory limits as declared."
     command: "uv run --frozen pytest tests/ci/test_omnipc2_verify_runner_omn19507.py -q --no-cov -n 0"
@@ -156,6 +164,25 @@ dod_evidence:
       - check_type: command
         check_value: >-
           ssh "$RUNNER_HOST" "docker exec \$(docker ps -q --filter name=verify-runner-1) sh -c 'df -k -t tmpfs \"\$TMPDIR\"'" | grep -qE '^tmpfs +4194304 '
+  - id: "dod-omn28167-runner-volumes"
+    description: "AC134: each runner's job folder and tool cache are named volumes of its own with a size limit, trimmed when a job ends; the existing roll recreates idle runners one at a time. The size limit is checked at job end and is not a filesystem quota. Fails at the merge base."
+    source: manual
+    binds_ac: [AC134]
+    checks:
+      - check_type: test_passes
+        check_value: "uv run --frozen pytest tests/ci/test_runner_volumes_on_second_drive_omn28167.py -q --no-cov -n 0"
+        cwd: .
+      - check_type: test_passes
+        check_value: "uv run --frozen pytest tests/unit/scripts/test_deploy_runners_secondary_rolling.py -q --no-cov -n 0"
+        cwd: .
+  - id: "dod-omn28167-runner-volumes-deploy-probe"
+    description: "Deploy scope: the runner Compose file the roll installs declares the last runner's tool cache volume, read from GitHub at the checked-out revision so the hosted runner can run it. The live runners are read by hand after a roll."
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/docker/docker-compose.runners-hp053-ci-runner.yml?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"hp053-ci-runner-12-toolcache:/opt/hostedtoolcache\" >/dev/null'"
+        cwd: "."
 emergency_bypass:
   enabled: false
   justification: ""

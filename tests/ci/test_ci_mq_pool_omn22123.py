@@ -83,6 +83,8 @@ def test_every_named_volume_a_runner_mounts_is_declared_at_the_top_level(
     expected = {f"{prefix}-{n}-creds" for n in range(1, COUNT + 1)}
     if host in MEMORY_HOSTS:  # OMN-26893: the disk-backed uv cache volume
         expected |= {f"{prefix}-{n}-uv-cache" for n in range(1, COUNT + 1)}
+    if host in VOLUME_WORK_HOSTS:  # OMN-28167: the job folder volume
+        expected |= {f"{prefix}-{n}-work" for n in range(1, COUNT + 1)}
     assert mounted == expected
     assert mounted <= declared
 
@@ -102,8 +104,9 @@ def test_every_runner_reads_the_host_timezone_database_read_only(host: str) -> N
         assert mounts[0]["read_only"] is True, name
 
 
-# Hosts whose merge-queue runners keep their job directories on disk under /data/scratch. h051 is not one: see below.
-DISK_SCRATCH_HOSTS = ("h053",)
+# OMN-28167: hosts whose merge-queue runners keep the job folder in a named volume and the rest under a root of their
+# own on a fast drive. h051 is not one: see below.
+VOLUME_WORK_HOSTS = ("h053",)
 MEMORY_HOSTS = ("h051",)
 RUNNER_HOME = "/home/runner"
 RUNNER_TMPDIR_NAME = "tmp"  # the runner's TMPDIR, a directory of its home
@@ -140,9 +143,9 @@ ALLOWED_BIND_TARGETS = {
 
 
 def test_every_pool_has_exactly_one_storage_policy() -> None:
-    """A new pool must opt into the disk or memory assertions above and below."""
-    assert set(DISK_SCRATCH_HOSTS).isdisjoint(MEMORY_HOSTS)
-    assert set(DISK_SCRATCH_HOSTS) | set(MEMORY_HOSTS) == set(POOLS)
+    """A new pool must opt into the volume or memory assertions above and below."""
+    assert set(VOLUME_WORK_HOSTS).isdisjoint(MEMORY_HOSTS)
+    assert set(VOLUME_WORK_HOSTS) | set(MEMORY_HOSTS) == set(POOLS)
 
 
 def _bytes(limit: str | int) -> int:
@@ -188,25 +191,30 @@ def test_compose_volume_targets_accept_anonymous_and_read_only_mounts(
     assert _target(volume) == expected
 
 
-@pytest.mark.parametrize("host", DISK_SCRATCH_HOSTS)
-def test_scratch_paths_never_alias_the_general_pool_on_the_same_host(
+@pytest.mark.parametrize("host", VOLUME_WORK_HOSTS)
+def test_job_and_cache_paths_never_alias_the_general_pool_on_the_same_host(
     host: str,
 ) -> None:
     general, prefix, _ = POOLS[host]
-    mq_paths = {
-        str(v).split(":", 1)[0]
-        for s in _compose(prefix)["services"].values()
-        for v in s["volumes"]
-        if str(v).startswith("/data/scratch/")
-    }
-    general_paths = {
-        str(v).split(":", 1)[0]
-        for s in _compose(general)["services"].values()
-        for v in s["volumes"]
-        if str(v).startswith("/data/scratch/")
-    }
+
+    def own_sources(pool: str) -> set[str]:
+        """The folders and volumes a pool's runners write their job folder, TMPDIR and caches to."""
+        return {
+            str(v).split(":", 1)[0]
+            for s in _compose(pool)["services"].values()
+            for v in s["volumes"]
+            if isinstance(v, str)
+            and (
+                "/.cache/" in v
+                or v.endswith(("/_work", f"/{RUNNER_TMPDIR_NAME}", "/.npm"))
+            )
+            and "terraform-plugins" not in v
+        }
+
+    mq_paths, general_paths = own_sources(prefix), own_sources(general)
     assert mq_paths and not (mq_paths & general_paths)
-    assert all("/mq-" in p for p in mq_paths)
+    assert all(prefix in p for p in mq_paths)
+    assert not [p for p in mq_paths if p.startswith("/data/")]
 
 
 def _ram_dirs(service: dict[str, Any]) -> dict[str, dict[str, str]]:
