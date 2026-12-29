@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 
 import pytest
@@ -19,14 +20,23 @@ from omnibase_infra.models.health.model_dispatch_deadline_status import (
     ModelDispatchDeadlineStatus,
 )
 from tests.helpers.consumer_attach_verdict_checks import (
+    COMMAND_TOPIC,
+    WINDOW_SECONDS,
     AttachGrading,
     ConsumerAttachVerdictChecks,
     ConsumerAttachVerdictDifferenceChecks,
+    deadline,
+    detail_of,
+    grade_of,
+    sync_group,
 )
 from tests.helpers.consumer_attach_verdict_records import (
+    EnumAttachGrade,
     EnumAttachReading,
+    EnumReadingSource,
     ModelAttachGradingRequest,
     ModelAttachGradingVerdict,
+    ModelMalformedEntry,
 )
 from tests.unit.runtime.health.test_consumer_attach_verdict_checks import (
     CHECK_NAMES,
@@ -155,3 +165,55 @@ async def test_node_puts_sync_before_deadline() -> None:
         "consumer_sync",
         "dispatch_deadline",
     ]
+
+
+@pytest.mark.asyncio
+async def test_sync_detail_names_five_groups_per_list_in_reading_order() -> None:
+    groups = tuple(
+        sync_group(f"{prefix}-{i}", stalled_seconds=seconds)
+        for i in range(6)
+        for prefix, seconds in (("late", WINDOW_SECONDS), ("held", WINDOW_SECONDS / 2))
+    )
+    verdict = await grade_with_node(ModelAttachGradingRequest(sync_groups=groups))
+
+    detail = detail_of(verdict, "consumer_sync")
+    assert re.findall(r"(?:late|held)-[0-9]+", detail) == [
+        f"{prefix}-{i}" for prefix in ("late", "held") for i in range(5)
+    ]
+    assert detail.count("+1 more") == 1
+
+
+@pytest.mark.asyncio
+async def test_malformed_deadline_entry_degrades_a_healthy_record() -> None:
+    record = deadline(0)
+    assert record.status == "healthy"
+    entry = ModelMalformedEntry(
+        source=EnumReadingSource.DEADLINE,
+        index=1,
+        identity="bad-entry",
+        detail="invalid",
+    )
+    verdict = await grade_with_node(
+        ModelAttachGradingRequest(
+            deadline_reading=EnumAttachReading.ANSWERED,
+            deadline_status=record,
+            malformed=(entry,),
+        )
+    )
+
+    assert grade_of(verdict, "dispatch_deadline") is EnumAttachGrade.DEGRADED
+    assert "bad-entry" in detail_of(verdict, "dispatch_deadline")
+    assert verdict.grade is EnumAttachGrade.DEGRADED
+
+
+@pytest.mark.asyncio
+async def test_omitted_handler_routing_requires_a_command_contract() -> None:
+    # The shared adapter dumps defaults. Omit the field at the node boundary.
+    request = ModelConsumerAttachVerdictComputeRequest.model_validate(
+        {"contracts": ({"name": "worker", "subscribe_topics": (COMMAND_TOPIC,)},)}
+    )
+    verdict = await HandlerConsumerAttachVerdictCompute().grade(request)
+
+    assert verdict.gate.required_contracts == ("worker",)
+    assert verdict.gate.pending_contracts == ("worker",)
+    assert not verdict.gate.ready

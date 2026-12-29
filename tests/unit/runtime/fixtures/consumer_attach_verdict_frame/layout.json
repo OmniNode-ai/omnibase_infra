@@ -4,6 +4,8 @@
   "handler_module": "omnibase_infra.handlers.handler_consumer_attach_verdict",
   "source_root": "src",
   "external_imports": {
+    "EnumHandlerType": "omnibase_infra.enums",
+    "EnumHandlerTypeCategory": "omnibase_infra.enums",
     "EnumContractAttachStatus": "omnibase_infra.event_bus.enum_contract_attach_status",
     "EnumContractAttachGatePhase": "omnibase_infra.runtime.enums.enum_contract_attach_gate_phase",
     "ModelContractAttachExclusion": "omnibase_infra.event_bus.model_contract_attach_exclusion",

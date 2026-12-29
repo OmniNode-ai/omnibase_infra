@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+from omnibase_infra.enums import EnumHandlerType, EnumHandlerTypeCategory
 from omnibase_infra.enums.enum_attach_grade import EnumAttachGrade
 from omnibase_infra.enums.enum_attach_reading import EnumAttachReading
 from omnibase_infra.enums.enum_reading_source import EnumReadingSource
@@ -103,6 +104,14 @@ class HandlerConsumerAttachVerdictCompute:
         return ModelConsumerAttachVerdictComputeResult(
             grade_consumer_attach=grade_consumer_attach_value,
         )
+
+    @property
+    def handler_type(self) -> EnumHandlerType:
+        return EnumHandlerType.COMPUTE_HANDLER
+
+    @property
+    def handler_category(self) -> EnumHandlerTypeCategory:
+        return EnumHandlerTypeCategory.COMPUTE
 
     async def grade(
         self,

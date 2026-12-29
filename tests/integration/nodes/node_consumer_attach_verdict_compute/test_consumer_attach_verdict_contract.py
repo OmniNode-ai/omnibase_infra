@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from omnibase_infra.enums import EnumHandlerType, EnumHandlerTypeCategory
 from omnibase_infra.protocols.protocol_consumer_attach_verdict import (
     ProtocolConsumerAttachVerdict,
 )
@@ -22,6 +23,15 @@ _CONTRACT = (
 
 def _declared(entry: dict[str, str]) -> type:
     return getattr(importlib.import_module(entry["module"]), entry["name"])
+
+
+def test_declared_handler_is_pure_compute() -> None:
+    contract = yaml.safe_load(_CONTRACT.read_text(encoding="utf-8"))
+    (route,) = contract["handler_routing"]["handlers"]
+    handler = _declared(route["handler"])()
+
+    assert handler.handler_type is EnumHandlerType.COMPUTE_HANDLER
+    assert handler.handler_category is EnumHandlerTypeCategory.COMPUTE
 
 
 @pytest.mark.asyncio

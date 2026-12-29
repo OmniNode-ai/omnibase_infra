@@ -6,8 +6,9 @@ The frame program (omnimarket node_node_frame_compute) turns
 ``frame_request.json`` into a frame output. This script lays that output out the
 way this repository wants it, one model or enum per file, and carries the four
 decision bodies, the request validator and the protocol method over from the
-files of an earlier run, which may be its own output. It decides nothing: names,
-folders, request defaults and renames are read from ``layout.json``.
+files of an earlier run, which may be its own output. The frame request's
+``ModelHandlerProperties`` supplies the enum members for the handler properties.
+Folders, imports, request defaults and renames come from ``layout.json``.
 
 Usage: frame_output.json layout.json output_root handler.py models.py [models.py ...]
 """
@@ -97,6 +98,24 @@ def _class_text(node: ast.ClassDef, source: str, defaults: dict[str, str]) -> st
     return text
 
 
+def _handler_properties(record: ast.ClassDef) -> str:
+    """Render the frame's metadata as properties, without emitting a model file."""
+    properties = []
+    for field in record.body:
+        if not isinstance(field, ast.AnnAssign):
+            continue
+        assert isinstance(field.target, ast.Name)
+        assert isinstance(field.value, ast.Constant)
+        enum, member = field.value.value.split(".")
+        assert enum.isidentifier() and member.isidentifier()
+        properties.append(
+            "\n    @property\n"
+            f"    def {field.target.id}(self) -> {enum}:\n"
+            f"        return {enum}.{member}\n"
+        )
+    return "".join(properties)
+
+
 def assemble(
     frame_path: Path,
     layout_path: Path,
@@ -119,6 +138,7 @@ def assemble(
         for node in ast.parse(models_source).body
         if isinstance(node, ast.ClassDef) and node.name not in out.modules
     }
+    properties = _handler_properties(classes.pop("ModelHandlerProperties"))
     for name, node in classes.items():
         is_enum = any(ast.unparse(base) == "StrEnum" for base in node.bases)
         package = layout["enum_package" if is_enum else "model_package"]
@@ -238,7 +258,7 @@ def assemble(
             f"def {name}({signature}) -> {ast.unparse(function.returns)}:\n{body}"
         )
 
-    code = "\n\n".join((class_text + methods, *decisions))
+    code = "\n\n".join((class_text + properties + methods, *decisions))
     out.write(
         layout["handler_module"],
         f'{_HEADER}"""Handler of node_consumer_attach_verdict_compute."""\n\n'
