@@ -2994,7 +2994,7 @@ repos:
       - id: canonical-architecture-check
         name: Canonical architecture ratchet (OMN-28642)
         entry: >-
-          env -u PYTHONPATH -u OMNIBASE_PATH bash -c ' uv run --no-project --with "omnimarket @ git+https://github.com/OmniNode-ai/omnimarket@dev-20261228022602-aeb1d7104d44" python -m omnibase_core.cli.cli_commands node node_canonical_architecture_facts_effect "$@" && uv run --no-project --with "omnimarket @ git+https://github.com/OmniNode-ai/omnimarket@dev-20261228022602-aeb1d7104d44" python -m omnibase_core.cli.cli_commands node node_canonical_architecture_check_compute --input .onex_state/canonical_architecture/facts.json' --
+          env -u PYTHONPATH -u OMNIBASE_PATH bash -c ' uv run --no-project --with "omnimarket @ git+https://github.com/OmniNode-ai/omnimarket@dev-20261229175810-acf3ecea3170" python -m omnibase_core.cli.cli_commands node node_canonical_architecture_facts_effect "$@" && uv run --no-project --with "omnimarket @ git+https://github.com/OmniNode-ai/omnimarket@dev-20261229175810-acf3ecea3170" python -m omnibase_core.cli.cli_commands node node_canonical_architecture_check_compute --input .onex_state/canonical_architecture/facts.json' --
         language: system
         files: \.(py|yaml)$
         pass_filenames: false
