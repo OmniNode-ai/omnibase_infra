@@ -13,10 +13,12 @@ import ast
 import json
 from collections import Counter
 from pathlib import Path
+from typing import Any
 
 import pytest
 from pydantic import BaseModel, ConfigDict
 
+from omnibase_core.models.events.model_event_envelope import ModelEventEnvelope
 from omnibase_infra.runtime.auto_wiring import handler_wiring
 from omnibase_infra.runtime.auto_wiring.handler_wiring import (
     PayloadTypeMatcher,
@@ -30,6 +32,7 @@ from tests.helpers.unwrap_loss_checks import (
     handler_class,
     install_recorder,
 )
+from tests.integration.runtime.test_outer_field_never_lost_ingress import _deliver
 
 pytestmark = pytest.mark.unit
 
@@ -51,15 +54,11 @@ class _Probe:
         self.seen.append(request)
 
 
-def _envelope() -> dict[str, object]:
+def _body() -> dict[str, object]:
     return {
-        "payload": {
-            "payload": {"run_id": "r1", "repos": ["a"]},
-            "correlation_id": "c",
-            "only_these": [1],
-        },
-        "__bindings": {},
-        "__debug_trace": {"topic": "t"},
+        "payload": {"run_id": "r1", "repos": ["a"]},
+        "correlation_id": "c",
+        "only_these": [1],
     }
 
 
@@ -69,26 +68,46 @@ def _bytes(value: object) -> bytes:
     return json.dumps(value, sort_keys=False).encode("utf-8")
 
 
+class _TypedEnvelopeProbe:
+    def __init__(self) -> None:
+        self.seen: list[object] = []
+
+    async def handle(self, envelope: ModelEventEnvelope[object]) -> None:
+        self.seen.append(envelope.payload)
+
+
+# The three places whose result the selected handler really gets.
+_SITES = ("def_b_input", "event_model", "typed_envelope")
+
+
+def _site(site: str) -> tuple[Any, _Probe | _TypedEnvelopeProbe, bytes]:
+    if site == "typed_envelope":
+        typed = _TypedEnvelopeProbe()
+        expected = _bytes(_extract_dispatch_payload(_body()))
+        return _make_dispatch_callback(typed, None), typed, expected
+    probe = _Probe()
+    model = (
+        None if site == "def_b_input" else ModelHandlerRef(name="Command", module=_THIS)
+    )
+    expected = _bytes(
+        Command.model_validate(_extract_dispatch_payload(_body(), Command))
+    )
+    return _make_dispatch_callback(probe, model), probe, expected
+
+
+@pytest.mark.parametrize("site", _SITES)
 @pytest.mark.parametrize("failure", ["node", "counter", "node_and_counter", "none"])
 @pytest.mark.asyncio
 async def test_outer_field_never_lost_handler_argument_unchanged(
-    failure: str, monkeypatch: pytest.MonkeyPatch
+    failure: str, site: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     handler_class()
     if "node" in failure:
         break_node(monkeypatch)
     install_recorder(monkeypatch, Recorder(fail="counter" in failure))
-    expected = Command.model_validate(_extract_dispatch_payload(_envelope(), Command))
-    probe = _Probe()
-    callback = _make_dispatch_callback(
-        probe, ModelHandlerRef(name="Command", module=_THIS)
-    )
-    await callback(_envelope())
-    assert [_bytes(item) for item in probe.seen] == [_bytes(expected)]
-    assert _extract_dispatch_payload(_envelope(), Command) == {
-        "run_id": "r1",
-        "repos": ["a"],
-    }
+    dispatcher, probe, expected = _site(site)
+    await _deliver(_body(), dispatcher)
+    assert [_bytes(item) for item in probe.seen] == [expected]
 
 
 def test_outer_field_never_lost_selection_gives_no_verdict(

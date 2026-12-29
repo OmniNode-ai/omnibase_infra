@@ -13,6 +13,7 @@ import asyncio
 import json
 import logging
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
@@ -388,7 +389,9 @@ async def test_outer_field_never_lost_raw_projection_writes_no_record(
         ModelEventMessage(
             topic=_TOPIC,
             value=b"{}",
-            headers=ModelEventHeaders(source="probe", event_type="probe"),
+            headers=ModelEventHeaders(
+                source="probe", event_type="probe", timestamp=datetime.now(UTC)
+            ),
         )
     )
     assert recorder.calls == []
