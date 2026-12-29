@@ -19,6 +19,14 @@ evidence_requirements:
   - kind: tests
     description: Run the lifecycle hook discovery tests.
     command: uv run --frozen pytest tests/unit/runtime/auto_wiring/test_omn17446_contract_lifecycle_hooks.py -q --no-cov
+context:
+  ac_binding_provenance:
+    dod-omn17446-start-hook-discovered:
+      - label: AC8
+        criterion_hash: 1924e1e0f91d9908d5224b3e3e0db2c109cdd46c3de095e7a1f9012256b7d9ae
+        proposed_by: lane=q-starthook17446-2310
+        accepted_by: lane=q-rd7089-1035
+        accepted_at: "2026-12-29T10:10:00Z"
 emergency_bypass:
   enabled: false
   justification: ""
