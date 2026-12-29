@@ -18,7 +18,7 @@ one behaviour-proving check on every candidate was refused, and
 Measured on the runner, dispatch dry-run 33997616996, 2026-09-05T23:05:36Z::
 
     [skipped] dod-occ-diff-derived-behavior-proof: PRODUCT_CLONE_NOT_FRESH:
-    the check's cwd names /home/runner/work/omnibase_infra/omnimarket, whose
+    the check's cwd names <product checkout>, whose
     freshness is unknown (HEAD a138c1e4c79a..., upstream <none>, behind None;
     no remote-tracking upstream is configured for HEAD ...). The command was
     NOT executed.
@@ -30,11 +30,15 @@ regression that reintroduces it is caught by the same file that proves the fix.
 
 from __future__ import annotations
 
+import os
+import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 import yaml
+
+from omnibase_core.validators.no_unguarded_git_subprocess import scrub_git_location_env
 
 SCRIPT = (
     Path(__file__).resolve().parents[2]
@@ -50,6 +54,22 @@ def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["git", *args],
         cwd=cwd,
+        env=scrub_git_location_env(),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def _normalise(
+    clone: Path | str, origin: Path, *options: str, trace: Path | None = None
+) -> subprocess.CompletedProcess[str]:
+    env = scrub_git_location_env()
+    if trace is not None:
+        env["GIT_TRACE"] = str(trace)
+    return subprocess.run(
+        [str(SCRIPT), *options, str(clone), str(origin), "dev"],
+        env=env,
         capture_output=True,
         text=True,
         check=False,
@@ -78,7 +98,7 @@ def origin(tmp_path: Path) -> Path:
     remote = tmp_path / "origin.git"
     work = tmp_path / "seed"
     work.mkdir()
-    _git(work, "init", "--quiet", "--initial-branch", "dev")
+    _git(work, "init", "--quiet", "--initial-branch", "dev").check_returncode()
     _git(work, "config", "user.email", "test@example.invalid")
     _git(work, "config", "user.name", "Test")
     (work / "a.txt").write_text("one\n", encoding="utf-8")
@@ -93,11 +113,7 @@ def origin(tmp_path: Path) -> Path:
 
 def _detached_clone(origin: Path, dest: Path) -> Path:
     """Reproduce the shape the sweep produced: a checkout pinned to a SHA."""
-    subprocess.run(
-        ["git", "clone", "--quiet", str(origin), str(dest)],
-        check=True,
-        capture_output=True,
-    )
+    _git(dest.parent, "clone", "--quiet", str(origin), str(dest)).check_returncode()
     head = _git(dest, "rev-parse", "HEAD").stdout.strip()
     _git(dest, "checkout", "--quiet", "--detach", head)
     return dest
@@ -124,20 +140,30 @@ def test_detached_clone_has_no_establishable_freshness(
     assert "HEAD does not point to a branch" in proc.stderr
 
 
-def test_normalise_makes_freshness_establishable_and_current(
-    origin: Path, tmp_path: Path
+@pytest.mark.parametrize(
+    "shape", ["clone", "linked-worktree", "copy-no-origin", "symlink", "trailing-slash"]
+)
+def test_normalise_makes_own_top_folder_fresh(
+    origin: Path, tmp_path: Path, shape: str
 ) -> None:
     """GREEN case: after normalisation the collector's predicate is satisfiable."""
     clone = _detached_clone(origin, tmp_path / "detached")
+    if shape == "linked-worktree":
+        linked = tmp_path / "linked"
+        _git(clone, "worktree", "add", "--detach", str(linked)).check_returncode()
+        clone = linked
+    elif shape == "copy-no-origin":
+        clone = shutil.copytree(clone, tmp_path / "copied")
+        _git(clone, "remote", "remove", "origin").check_returncode()
+    elif shape == "symlink":
+        link = tmp_path / "linked path"
+        link.symlink_to(clone, target_is_directory=True)
+        clone = link
 
-    proc = subprocess.run(
-        [str(SCRIPT), str(clone), str(origin), "dev"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    proc = _normalise(f"{clone}/" if shape == "trailing-slash" else clone, origin)
 
     assert proc.returncode == 0, f"stdout={proc.stdout}\nstderr={proc.stderr}"
+    assert _git(clone, "remote", "get-url", "origin").stdout.strip() == str(origin)
     assert _upstream_resolves(clone), proc.stdout + proc.stderr
     assert _behind_count(clone) == 0
     assert _git(clone, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "dev"
@@ -153,12 +179,7 @@ def test_normalise_fast_forwards_a_clone_that_is_behind(
     _git(clone, "checkout", "--quiet", "--detach", first)
     assert _git(clone, "rev-parse", "HEAD").stdout.strip() == first
 
-    proc = subprocess.run(
-        [str(SCRIPT), str(clone), str(origin), "dev"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    proc = _normalise(clone, origin)
 
     assert proc.returncode == 0, f"stdout={proc.stdout}\nstderr={proc.stderr}"
     assert _behind_count(clone) == 0
@@ -180,12 +201,7 @@ def test_no_move_leaves_a_behind_tree_untouched_and_refuses(
     first = _git(clone, "rev-list", "--max-parents=0", "HEAD").stdout.strip()
     _git(clone, "checkout", "--quiet", "--detach", first)
 
-    proc = subprocess.run(
-        [str(SCRIPT), "--no-move", str(clone), str(origin), "dev"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    proc = _normalise(clone, origin, "--no-move")
 
     assert proc.returncode == 3, f"stdout={proc.stdout}\nstderr={proc.stderr}"
     assert _git(clone, "rev-parse", "HEAD").stdout.strip() == first
@@ -199,12 +215,7 @@ def test_no_move_still_names_a_tree_already_at_the_tip(
     clone = _detached_clone(origin, tmp_path / "gate-current")
     head = _git(clone, "rev-parse", "HEAD").stdout.strip()
 
-    proc = subprocess.run(
-        [str(SCRIPT), "--no-move", str(clone), str(origin), "dev"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    proc = _normalise(clone, origin, "--no-move")
 
     assert proc.returncode == 0, f"stdout={proc.stdout}\nstderr={proc.stderr}"
     assert _git(clone, "rev-parse", "HEAD").stdout.strip() == head
@@ -213,22 +224,80 @@ def test_no_move_still_names_a_tree_already_at_the_tip(
     assert "FRESH" in proc.stdout
 
 
-def test_a_directory_that_is_not_a_repository_is_named_not_crashed(
+@pytest.mark.live_contact("tests/ci/fixtures/omn28730_enclosing_repository.json")
+@pytest.mark.parametrize("has_origin", [True, False])
+def test_enclosing_repository_is_untouched(
+    origin: Path,
     tmp_path: Path,
+    recorded_response: dict[str, object],
+    has_origin: bool,
 ) -> None:
-    """Fail-closed with a named reason; never a traceback the job log swallows."""
-    plain = tmp_path / "not-a-repo"
+    """Own the enclosing checkout even when pytest runs inside a worktree."""
+    parent = _detached_clone(origin, tmp_path / "enclosing")
+    if has_origin:
+        _git(
+            parent, "remote", "set-url", "origin", str(tmp_path / "prior.git")
+        ).check_returncode()
+    else:
+        _git(parent, "remote", "remove", "origin").check_returncode()
+    plain = parent / "not-a-repo"
     plain.mkdir()
+    config = parent / ".git" / "config"
+    before = config.read_bytes()
+    trace = tmp_path / "git.trace"
 
-    proc = subprocess.run(
-        [str(SCRIPT), str(plain), "https://example.invalid/x.git", "dev"],
-        capture_output=True,
-        text=True,
-        check=False,
+    proc = _normalise(plain, origin, "--no-move", trace=trace)
+
+    assert config.read_bytes() == before, "enclosing repository config changed"
+    commands = trace.read_text(encoding="utf-8")
+    assert "rev-parse" in commands
+    mutating_commands = recorded_response["mutating_commands"]
+    assert isinstance(mutating_commands, list) and mutating_commands, (
+        "recorded_response['mutating_commands'] must be a nonempty list"
     )
-
+    for command in mutating_commands:
+        assert command not in commands, f"mutating command found in trace: {command}"
     assert proc.returncode == 1
-    assert "NOT_A_GIT_REPOSITORY" in (proc.stdout + proc.stderr)
+    assert "NOT_A_GIT_REPOSITORY" in proc.stderr
+
+
+def test_bare_repository_has_no_own_top_folder(origin: Path) -> None:
+    config = origin / "config"
+    before = config.read_bytes()
+    proc = _normalise(origin, origin)
+    assert config.read_bytes() == before
+    assert proc.returncode == 1
+    assert "NOT_A_GIT_REPOSITORY" in proc.stderr
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        pytest.param("exit 0", id="empty"),
+        pytest.param('echo "$2"; exit 1', id="failed-with-matching-path"),
+    ],
+)
+def test_own_top_folder_requires_valid_answer(
+    origin: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answer: str
+) -> None:
+    clone = _detached_clone(origin, tmp_path / "detached")
+    real_git = shutil.which("git")
+    assert real_git is not None
+    wrapper = tmp_path / "git"
+    wrapper.write_text(
+        "#!/bin/sh\n"
+        f'if [ "$4" = "--show-toplevel" ]; then {answer}; fi\n'
+        'exec "$REAL_GIT" "$@"\n',
+        encoding="utf-8",
+    )
+    wrapper.chmod(0o755)
+    monkeypatch.setenv("REAL_GIT", real_git)
+    monkeypatch.setenv("PATH", str(tmp_path), prepend=os.pathsep)
+
+    proc = _normalise(clone, origin)
+
+    assert proc.returncode == 1, f"accepted invalid Git root: {proc.stdout}"
+    assert "NOT_A_GIT_REPOSITORY" in proc.stderr
 
 
 # --------------------------------------------------------------------------

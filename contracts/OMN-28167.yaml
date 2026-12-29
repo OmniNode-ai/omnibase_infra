@@ -38,12 +38,20 @@ requirements:
     acceptance:
       - id: "AC38"
         statement: "AC38: isolated: the declared verify runner keeps its temp files in a memory folder with a 4 GB limit and no other runner changes -- falsifier: uv run pytest tests/ci -q on the runner declaration test of this change fails at the merge base and passes on the change"
+  - id: "req-omn28167-mq-second-disk"
+    statement: "The merge-queue runners of a two-disk machine keep their job and temp folders on its second disk."
+    acceptance:
+      - id: "AC903"
+        statement: "AC903: all four runners of the merge-queue pool of the two-disk machine mount work and temp from the second disk, their shared caches stay where they were and no folder aliases the general pool -- falsifier: uv run pytest tests/ci/test_h202_ci_mq_pool_omn19998.py in omnibase_infra fails at the merge base and passes on the change"
   - id: "req-omn28167-runner-volumes"
     statement: "The job folders and tool caches of the h053 runners are declared volumes with a size limit each."
     acceptance:
       - id: "AC134"
         statement: "AC134: isolated: the job folders and tool caches of the h053 CI and merge queue runner containers are declared volumes on the second fast drive, each with a size limit, and the change way recreates one idle runner at a time -- falsifier: uv run pytest tests -q -k runner_volumes_on_second_drive fails at the merge base, where the job folders live in the container layer, and passes on the change"
 evidence_requirements:
+  - kind: "tests"
+    description: "The merge-queue runner folders on the second disk."
+    command: "uv run --frozen pytest tests/ci/test_h202_ci_mq_pool_omn19998.py -q --no-cov -n 0"
   - kind: "tests"
     description: "The job folder and tool cache volumes, their size limits and the post-job trim; the one-at-a-time roll and the drive its build floor is read on."
     command: "uv run --frozen pytest tests/ci/test_runner_volumes_on_second_drive_omn28167.py tests/unit/scripts/test_deploy_runners_secondary_rolling.py tests/integration/handlers/test_runner_image_roll_layer_drive_omn28167.py -q --no-cov -n 0"
@@ -164,6 +172,30 @@ dod_evidence:
       - check_type: command
         check_value: >-
           ssh "$RUNNER_HOST" "docker exec \$(docker ps -q --filter name=verify-runner-1) sh -c 'df -k -t tmpfs \"\$TMPDIR\"'" | grep -qE '^tmpfs +4194304 '
+  - id: "dod-omn28167-mq-second-disk"
+    description: "AC903: work and temp of the four merge-queue runners on the second disk. Fails at the merge base."
+    source: manual
+    binds_ac: [AC903]
+    checks:
+      - check_type: test_passes
+        check_value: "uv run --frozen pytest tests/ci/test_h202_ci_mq_pool_omn19998.py -q --no-cov -n 0"
+        cwd: .
+  - id: "dod-omn28167-hosted-deploy-probe-mq-second-disk"
+    description: "Deploy scope: the pool Compose at the checked-out revision puts all four work folders on the second disk, read from GitHub so the hosted runner can run it. The live runners are read by hand after the roll."
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/docker/docker-compose.runners-h202-ci-mq-runner.yml?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -c -E \"^ +- /scratch/runners/merge-queue/[1-4]/work:\" | grep -qx 4'"
+        cwd: "."
+  - id: "dod-omn28167-integration-proof-mq-second-disk"
+    description: "The four live merge-queue runners work on the second disk. Read over ssh from the host named by RUNNER_HOST; red until those runners are recreated with the new Compose."
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: >-
+          ssh "$RUNNER_HOST" "docker ps -q --filter name=ci-mq-runner | xargs docker inspect --format '{{range .Mounts}}{{println .Source}}{{end}}'" | grep -c '^/scratch/runners/merge-queue/[1-4]/work$' | grep -qx 4
   - id: "dod-omn28167-runner-volumes"
     description: "AC134: each runner's job folder and tool cache are named volumes of its own with a size limit, trimmed when a job ends; the existing roll recreates idle runners one at a time and reads its build floor on the drive that holds the layers. The size limit is checked at job end and is not a filesystem quota. Fails at the merge base."
     source: manual
