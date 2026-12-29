@@ -41,6 +41,8 @@ dod_evidence:
       - label: AC6
         criterion_hash: sha256:ac650cbd6051396e8796ab31320428d1aaa0d89d028b27217afc419b59d157a9
         proposed_by: lane=q-fix7071-0048
+        accepted_by: lane=q-rd7071-0532
+        accepted_at: '2026-12-29T05:48:47Z'
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/scripts/ci/test_lab_pass_receipt.py -k late_arriving_receipt_rerun -q -n 0 --no-cov -p no:cacheprovider
