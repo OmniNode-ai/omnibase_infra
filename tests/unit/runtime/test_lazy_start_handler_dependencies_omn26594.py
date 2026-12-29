@@ -30,10 +30,14 @@ from omnibase_infra.event_bus.model_topic_readiness_config import (
     ModelTopicReadinessConfig,
 )
 from omnibase_infra.handlers import handler_lazy_start_ingress as ingress_module
+from omnibase_infra.handlers.contract_result_appliers import (
+    StartupWiringInputs,
+)
 from omnibase_infra.handlers.handler_lazy_start_ingress import HandlerLazyStartIngress
 from omnibase_infra.handlers.lazy_start_boot_split import (
     StoreLazyStartDormant,
-    StoreLazyStartHandlerDependencies,
+    StoreLazyStartStartupInputs,
+    boot_wiring_inputs,
 )
 from omnibase_infra.handlers.lazy_start_runtime_transaction import (
     LazyStartRuntimeTransaction,
@@ -76,7 +80,7 @@ def _transaction(
         None,
         ModelONEXContainer(),
         ModelTopicReadinessConfig(),
-        handler_dependencies=dependencies,
+        startup_inputs=StartupWiringInputs(explicit_dependencies=dependencies),
     )
 
 
@@ -118,24 +122,27 @@ async def test_build_without_the_dependency_map_refuses_the_contract_in_strict_w
         await transaction.build(NAME)
 
 
-def test_the_kernels_dependency_builder_records_its_map_for_the_dormant_contracts() -> (
-    None
-):
+def test_the_kernels_dependency_map_is_recorded_for_the_dormant_contracts() -> None:
     built = _build_runtime_handler_dependencies(MagicMock(name="postgres_pool"))
-
     assert built is not None
-    assert StoreLazyStartHandlerDependencies.dependencies() is built
+
+    boot_wiring_inputs(StartupWiringInputs(explicit_dependencies=built))
+
+    recorded = StoreLazyStartStartupInputs.inputs()
+    assert recorded is not None
+    assert recorded.explicit_dependencies is built
     assert "HandlerPostgresRuntimeManifestInsert" in built
 
 
 def test_the_dormant_store_keeps_the_map_the_kernel_recorded_and_clears_it() -> None:
     dependencies: dict[str, dict[str, object]] = {"HandlerX": {"pool": object()}}
 
-    StoreLazyStartHandlerDependencies.record(dependencies)
+    inputs = StartupWiringInputs(explicit_dependencies=dependencies)
+    StoreLazyStartStartupInputs.record(inputs)
 
-    assert StoreLazyStartHandlerDependencies.dependencies() is dependencies
+    assert StoreLazyStartStartupInputs.inputs() is inputs
     StoreLazyStartDormant.clear()
-    assert StoreLazyStartHandlerDependencies.dependencies() is None
+    assert StoreLazyStartStartupInputs.inputs() is None
 
 
 @pytest.mark.asyncio
@@ -146,7 +153,9 @@ async def test_the_ingress_builds_its_transaction_with_the_recorded_dependencies
     StoreLazyStartDormant.record(
         ModelLazyStartPolicy(ingress_contract="node_ingress_fixture"), (), None, ()
     )
-    StoreLazyStartHandlerDependencies.record(dependencies)
+    StoreLazyStartStartupInputs.record(
+        StartupWiringInputs(explicit_dependencies=dependencies)
+    )
     built: dict[str, Any] = {}
 
     class _Capturing:
@@ -162,4 +171,4 @@ async def test_the_ingress_builds_its_transaction_with_the_recorded_dependencies
 
     HandlerLazyStartIngress(container)
 
-    assert built.get("handler_dependencies") is dependencies
+    assert built["startup_inputs"].explicit_dependencies is dependencies

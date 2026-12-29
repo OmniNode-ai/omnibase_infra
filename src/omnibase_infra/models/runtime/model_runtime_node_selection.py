@@ -53,6 +53,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 ENV_RUNTIME_NODE_SELECTION = "ONEX_RUNTIME_NODE_SELECTION"
+# The kernel config loader already reads this as the deployment's consumer group.
+ENV_RUNTIME_GROUP_ID = "ONEX_GROUP_ID"
 DELEGATION_ORCHESTRATOR_CONTRACT = "node_delegation_orchestrator"
 
 
@@ -66,6 +68,16 @@ class ModelRuntimeNodeSelection(BaseModel):
         description=(
             "Contract names the deployment loads, in declared order, deduplicated. "
             "Empty means no selection: every discovered contract is eligible."
+        ),
+    )
+
+    declared_group: str = Field(
+        default="",
+        description=(
+            "The group id the deployment declares for this process "
+            "(``ONEX_GROUP_ID``); empty when it declares none. It names the "
+            "kernel consumer groups of a process bound by selection, so it must "
+            "differ between processes that select different contracts."
         ),
     )
 
@@ -102,6 +114,7 @@ class ModelRuntimeNodeSelection(BaseModel):
         env_excluded = parse_contract_name_list(source.get(ENV_RUNTIME_NODE_EXCLUSION))
         return cls(
             contracts=parse_contract_name_list(source.get(ENV_RUNTIME_NODE_SELECTION)),
+            declared_group=source.get(ENV_RUNTIME_GROUP_ID, "").strip(),
             excluded=env_excluded,
             declared_excluded=tuple(
                 name
@@ -182,8 +195,18 @@ class ModelRuntimeNodeSelection(BaseModel):
         (OMN-18087). Unselected is the main runtime: its name is unchanged and its
         committed offsets stay valid. The selected contract's own group is derived
         from its package and contract name, not from this value.
+
+        The name must not follow the selected contracts when the deployment has a
+        name of its own: a selection that gains or loses one contract would rename
+        every kernel group, leaving the old groups on the broker with no member and
+        a lag that only grows, and starting the new ones at the latest offset. So a
+        selected process that declares ``declared_group`` is named by it. One
+        that declares none is still named by its contracts, the only thing that
+        tells it apart from another selected process.
         """
         name = service or "onex-kernel"
+        if self.contracts and self.declared_group:
+            return f"{name}-{self.declared_group}"
         return "-".join((name, *self.contracts))
 
     def kernel_identity(
