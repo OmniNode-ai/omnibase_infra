@@ -3,7 +3,15 @@ ticket_id: OMN-24239
 title: Host processes read their settings from the settings store at start, so no lab or runtime host env file holds them
 summary: >-
   Operator rulings 2026-12-08T13:10:12Z and 13:15:15Z move every env file on a lab or runtime host into the settings store; a host keeps only the store address and its machine identity. The remaining readers in this repository read at start: a standard-library store reader in node_setup_local_provision_effect prints export lines for named settings with the host's bootstrap identity; the lab dev deploy agent reads the names the provision contract declares (the /mcp allow-lists) from the store for the dev and stability lanes; the pool slot, runner-monitor.sh, deploy-runners.sh remote compose commands and the dev-member standby bring-up read theirs through the reader.
-delivers: [AC29]
+delivers: [AC51]
+context:
+  ac_binding_provenance:
+    dod-omn24239-reporter-retired-copy:
+      - label: AC51
+        criterion_hash: 20f20fc37d32709f052efc2e898e637191dd2ebcb9a417a734eee7c4874732fa
+        proposed_by: lane=q-fw-reporter-2245
+        accepted_by: lane=q-rd7044d-0005
+        accepted_at: '2026-12-28T06:09:13Z'
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -74,6 +82,11 @@ requirements:
     acceptance:
       - id: AC29
         statement: "AC29: isolated: every Compose command of the main runner fleet file, from the installer and from the runner monitor, takes the names that file and its overrides interpolate (the deploy runner's clone tree path and operator file path, the package index, and the four names of the probe's store identity) from the settings store under a declared store key for each, and refuses naming the missing name when the store cannot answer, so no verify runner starts with an empty store identity -- falsifier: uv run --frozen pytest tests/unit/handlers/test_runner_fleet_settings_from_store_omn24239.py -n 0 --no-cov -q fails at the merge base"
+  - id: req-omn24239-reporter-retired-copy
+    statement: The host report does not alert for a lane stopped on purpose.
+    acceptance:
+      - id: AC51
+        statement: "AC51: isolated: the host report raises no alert for the retired Docker stability copy, neither for its health ports nor for its stopped containers, with the retired names read from declared configuration -- falsifier: uv run pytest tests/unit/scripts/test_omninode_system_slack_report.py -q -k retired_copy fails at the merge base and passes on the change"
 evidence_requirements:
   - kind: tests
     description: The host store reader and the deploy agent store settings.
@@ -259,4 +272,23 @@ dod_evidence:
         cwd: .
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/handlers/test_runner_store_prefix_by_address_omn24239.py -n 0 --no-cov -q
+        cwd: .
+  - id: dod-omn24239-reporter-retired-copy
+    description: 'The host report skips the runtime port of a lane the lane manifest declares retired, does not report the non-zero exits of that compose project, and no longer probes the retired copy projection port. Tests drive the real script with invented project names, one of them in the installed layout, where no report unit names a config root and the manifest is read under the root the census owner lane-census unit declares. Declaring the retired lane in the private lane manifest is a separate change and is not covered.'
+    source: manual
+    binds_ac: [AC51]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/scripts/test_omninode_system_slack_report.py -n 0 --no-cov -q -k retired_copy
+        cwd: .
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/scripts/test_slack_report_retired_copy_installed_layout_omn24239.py -n 0 --no-cov -q
+        cwd: .
+  - id: dod-omn24239-integration-proof-retired
+    description: 'Post-deploy probe: the newest report log on h201 carries the dev runtime row and no projection-api row for the retired copy. The host holds the change only after it merges and the maintenance sync installs it, so a pull request runner cannot pass it; only the local Done gate runs it.'
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: ssh h201 'f=$(ls -t /data/maintenance/logs/omninode-system-slack-report-*.log | head -n1) && grep -q runtime-dev- "$f" && ! grep -q projection-api-13002 "$f"'
         cwd: .

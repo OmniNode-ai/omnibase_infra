@@ -5,7 +5,9 @@ ticket_id: "OMN-26925"
 title: "Commit hooks on a loaded lab host run to completion instead of being killed and restarted at the 480 s budget"
 summary: >-
   The omnibase_infra slice found while measuring a one-file commit on a loaded lab host: two whole-repository scans leave the push stage for the strict CI job that runs the same module and baseline, two hooks run only for the files they read, a new worktree starts the type check from the clone's last passing cache, and the contract id gate reads contracts with libyaml. The hook-preflight detach (AC1, AC2) is a change in another repository and is not delivered here.
-delivers: [AC3]
+
+  The runtime image also supplies the pinned pre-commit command for ticket checks.
+delivers: [AC9]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -15,6 +17,11 @@ requirements:
     acceptance:
       - id: "AC3"
         statement: "AC3: on a loaded lab host a lane's commit completes once the hook finishes -- falsifier: a lane on a lab host at load above 40 still loops on the same hook"
+  - id: "req-omn26925-runtime-pre-commit"
+    statement: "Ticket checks can invoke pre-commit by name as the runtime user."
+    acceptance:
+      - id: "AC9"
+        statement: "AC9: isolated: the runtime stage of docker/Dockerfile.runtime has a pinned pre-commit, 4.3 or later and below 5, on PATH, so the checks of a ticket that start it run in the verifier image -- falsifier: uv run pytest tests/integration/test_runtime_image_has_pre_commit_omn26925.py -q fails at the merge base and passes on the change"
 evidence_requirements: []
 context:
   ac_binding_provenance:
@@ -22,6 +29,12 @@ context:
       - label: AC3
         criterion_hash: 47d476c60e06bf2724b73047d0276c027b8807c8962601aa110162c5897f8b33
         proposed_by: lane=q-infrahookscope-0320c
+    dod-omn26925-runtime-pre-commit:
+      - label: AC9
+        criterion_hash: 757c108fdb79a60af221efeef31ee0f7c1278f7fa380b1c4c95c4e286f03815e
+        proposed_by: lane=q-precommit26925-0556
+        accepted_by: lane=q-rd7093-0702-r1
+        accepted_at: "2026-12-29T07:39:00Z"
 emergency_bypass:
   enabled: false
   justification: ""
@@ -36,3 +49,24 @@ dod_evidence:
       - check_type: "test_passes"
         check_value: "uv run --frozen pytest tests/ci/test_commit_hook_scope_omn26925.py -q -n 0 --no-cov -p no:randomly"
         cwd: "."
+  - id: dod-omn26925-runtime-pre-commit
+    description: The runtime stage pins pre-commit in the required range and runs it as the runtime user during the build.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC9]
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/integration/test_runtime_image_has_pre_commit_omn26925.py -q
+        cwd: .
+  - id: dod-omn26925-deploy-pre-commit
+    description: The package registry serves the locked wheel for the pre-commit version the image installs.
+    source: manual
+    execution_scope: hosted_and_local
+    checks:
+      - check_type: command
+        check_value: |-
+          version=$(sed -n 's/^    uv tool install --no-cache pre-commit==\([0-9.]*\)$/\1/p' docker/Dockerfile.runtime) &&
+          test -n "$version" &&
+          wheel=$(awk -F'"' -v name="/pre_commit-$version-" 'index($2, name) && $2 ~ /\.whl$/ {print $2}' uv.lock) &&
+          curl --fail --silent --show-error --head --proto '=https' --output /dev/null "$wheel"
+        cwd: .

@@ -7,14 +7,11 @@ use by orchestrators and runtime hosts. Services provide clean interfaces
 for common operations and encapsulate complexity.
 
 Exports:
-    DEFAULT_SELECTION_KEY: Default key for round-robin state tracking
     EnumSelectionStrategy: Selection strategies for capability-based discovery
     ModelTimeoutEmissionConfig: Configuration for timeout emitter
     ModelTimeoutEmissionResult: Result model for timeout emission processing
     ModelTimeoutQueryResult: Result model for timeout queries
-    ServiceCapabilityQuery: Query nodes by capability, not by name
     ServiceContractPublisher: Publish contracts to Kafka for dynamic discovery
-    ServiceNodeSelector: Select nodes from candidates using various strategies
     ServiceSnapshot: Generic snapshot service for point-in-time state capture
     ServiceTimeoutEmitter: Emitter for timeout events with markers
     ServiceTimeoutScanner: Scanner for querying overdue registration entities
@@ -50,16 +47,11 @@ if TYPE_CHECKING:
         SourceContractPackage,
     )
     from omnibase_infra.services.corpus_capture import CorpusCapture
-    from omnibase_infra.services.service_capability_query import ServiceCapabilityQuery
     from omnibase_infra.services.service_circuit_breaker_event_publisher import (
         CircuitBreakerEventPublisher,
     )
     from omnibase_infra.services.service_llm_endpoint_health import (
         ServiceLlmEndpointHealth,
-    )
-    from omnibase_infra.services.service_node_selector import (
-        DEFAULT_SELECTION_KEY,
-        ServiceNodeSelector,
     )
     from omnibase_infra.services.service_timeout_emitter import (
         ModelTimeoutEmissionConfig,
@@ -71,18 +63,6 @@ if TYPE_CHECKING:
         ServiceTimeoutScanner,
     )
     from omnibase_infra.services.service_topic_catalog import ServiceTopicCatalog
-
-    # Session services (moved from omniclaude in OMN-1526)
-    from omnibase_infra.services.session import (
-        ConfigSessionConsumer,
-        ConfigSessionStorage,
-        ConsumerMetrics,
-        EnumCircuitState,
-        ProtocolSessionAggregator,
-        SessionEventConsumer,
-        SessionSnapshotStore,
-        SessionStoreNotInitializedError,
-    )
     from omnibase_infra.services.snapshot import (
         ServiceSnapshot,
         StoreSnapshotInMemory,
@@ -96,15 +76,10 @@ if TYPE_CHECKING:
 # OMN-19444: Lazy imports keep `onex <cmd> --help` fast.
 _LAZY_EXPORTS: dict[str, str] = {
     "CircuitBreakerEventPublisher": "omnibase_infra.services.service_circuit_breaker_event_publisher",
-    "ConfigSessionConsumer": "omnibase_infra.services.session",
-    "ConfigSessionStorage": "omnibase_infra.services.session",
-    "ConsumerMetrics": "omnibase_infra.services.session",
     "ContractPublisherError": "omnibase_infra.services.contract_publisher",
     "ContractPublishingInfraError": "omnibase_infra.services.contract_publisher",
     "ContractSourceNotConfiguredError": "omnibase_infra.services.contract_publisher",
     "CorpusCapture": "omnibase_infra.services.corpus_capture",
-    "DEFAULT_SELECTION_KEY": "omnibase_infra.services.service_node_selector",
-    "EnumCircuitState": "omnibase_infra.services.session",
     "EnumSelectionStrategy": "omnibase_infra.enums",
     "ModelContractError": "omnibase_infra.services.contract_publisher",
     "ModelContractPublisherConfig": "omnibase_infra.services.contract_publisher",
@@ -117,18 +92,12 @@ _LAZY_EXPORTS: dict[str, str] = {
     "ModelTimeoutQueryResult": "omnibase_infra.services.service_timeout_scanner",
     "NoContractsFoundError": "omnibase_infra.services.contract_publisher",
     "ProtocolContractPublisherSource": "omnibase_infra.services.contract_publisher",
-    "ProtocolSessionAggregator": "omnibase_infra.services.session",
-    "ServiceCapabilityQuery": "omnibase_infra.services.service_capability_query",
     "ServiceContractPublisher": "omnibase_infra.services.contract_publisher",
     "ServiceLlmEndpointHealth": "omnibase_infra.services.service_llm_endpoint_health",
-    "ServiceNodeSelector": "omnibase_infra.services.service_node_selector",
     "ServiceSnapshot": "omnibase_infra.services.snapshot",
     "ServiceTimeoutEmitter": "omnibase_infra.services.service_timeout_emitter",
     "ServiceTimeoutScanner": "omnibase_infra.services.service_timeout_scanner",
     "ServiceTopicCatalog": "omnibase_infra.services.service_topic_catalog",
-    "SessionEventConsumer": "omnibase_infra.services.session",
-    "SessionSnapshotStore": "omnibase_infra.services.session",
-    "SessionStoreNotInitializedError": "omnibase_infra.services.session",
     "SourceContractComposite": "omnibase_infra.services.contract_publisher",
     "SourceContractFilesystem": "omnibase_infra.services.contract_publisher",
     "SourceContractPackage": "omnibase_infra.services.contract_publisher",
@@ -148,14 +117,11 @@ _LAZY_ALIASES: dict[str, tuple[str, str]] = {
 }
 
 __all__ = [
-    "DEFAULT_SELECTION_KEY",
     "EnumSelectionStrategy",
     "ModelTimeoutEmissionConfig",
     "ModelTimeoutEmissionResult",
     "ModelTimeoutQueryResult",
-    "ServiceCapabilityQuery",
     "CorpusCapture",
-    "ServiceNodeSelector",
     "ServiceSnapshot",
     "ServiceTimeoutEmitter",
     "ServiceTimeoutScanner",
@@ -163,15 +129,6 @@ __all__ = [
     "StoreSnapshotPostgres",
     "TimeoutEmitter",
     "TimeoutScanner",
-    # Session services (OMN-1526)
-    "ConfigSessionConsumer",
-    "ConfigSessionStorage",
-    "ConsumerMetrics",
-    "EnumCircuitState",
-    "ProtocolSessionAggregator",
-    "SessionEventConsumer",
-    "SessionSnapshotStore",
-    "SessionStoreNotInitializedError",
     # LLM endpoint health checker (OMN-2255)
     "ServiceLlmEndpointHealth",
     # Topic catalog service (OMN-2311)

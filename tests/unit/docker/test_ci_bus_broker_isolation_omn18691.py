@@ -402,7 +402,8 @@ def test_ci_bus_topics_are_exactly_the_ci_bus_set(ci_bus: dict[str, Any]) -> Non
     lab-work units, host capacity, focused test runs and push validation (OMN-20213),
     and two more carry merge events and each host's canonical-clone refresh receipt
     (OMN-20496). OMN-20604 adds the lab job supervisor's submitted command topic,
-    and OMN-20682 adds the operator-host PR watcher's four topics, for eighteen
+    and OMN-20682 adds the operator-host PR watcher's four topics. OMN-28702 adds
+    the topic on which a host says that it took a unit of work, for nineteen
     lab topics in total.
     """
     expected = {
@@ -414,6 +415,7 @@ def test_ci_bus_topics_are_exactly_the_ci_bus_set(ci_bus: dict[str, Any]) -> Non
         "onex.cmd.omnimarket.lab-work-unit-requested.v1",  # onex-topic-allow: OMN-20213
         "onex.evt.omnimarket.lab-work-unit-completed.v1",  # onex-topic-allow: OMN-20213
         "onex.evt.omnimarket.lab-work-unit-failed.v1",  # onex-topic-allow: OMN-20213
+        "onex.evt.omnimarket.lab-work-unit-taken.v1",  # onex-topic-allow: OMN-28702
         "onex.evt.omnimarket.lab-host-capacity-advertised.v1",  # onex-topic-allow: OMN-20213
         "onex.cmd.omnimarket.focused-test-run-requested.v1",  # onex-topic-allow: OMN-20213
         "onex.evt.omnimarket.focused-test-run-completed.v1",  # onex-topic-allow: OMN-20213
@@ -455,6 +457,16 @@ def test_ci_bus_topics_are_exactly_the_ci_bus_set(ci_bus: dict[str, Any]) -> Non
     )
 
 
+def _lab_topics(command: str) -> list[str]:
+    """Every name in LAB_TOPICS after all assignments of the step (OMN-28702)."""
+    names: list[str] = []
+    for value in re.findall(r'(?<![A-Z_])LAB_TOPICS="([^"]+)"', command):
+        previous, names = names, []
+        for word in value.split():
+            names += previous if word == "$$LAB_TOPICS" else [word]
+    return names
+
+
 def test_ci_bus_labwork_principal_is_scoped_not_superuser(
     ci_bus: dict[str, Any],
 ) -> None:
@@ -483,10 +495,9 @@ def test_ci_bus_labwork_principal_is_scoped_not_superuser(
     assert service["depends_on"]["ci-bus-sasl-enable"] == {
         "condition": "service_completed_successfully"
     }
-    lab_topics = re.search(r'LAB_TOPICS="([^"]+)"', command)
-    assert lab_topics is not None, "the lab-work ACL grant set must be explicit"
-    granted = lab_topics.group(1).split()
-    assert len(granted) == 18
+    granted = _lab_topics(command)
+    assert granted, "the lab-work ACL grant set must be explicit"
+    assert len(granted) == 19
     # OMN-22555: the redeploy node's receipt topic is granted by its own variable, same loop.
     redeploy_granted = re.search(r'REDEPLOY_TOPICS="([^"]+)"', command)
     assert redeploy_granted is not None
@@ -528,24 +539,22 @@ def test_ci_bus_labwork_grants_the_pr_watcher_group_and_counts_match(
     ]
     assert "for g in $$GROUP_PREFIXES $$NODE_GROUP_PREFIXES; do" in command
 
-    words = {18: "eighteen", 24: "twenty-four"}
-    lab_topics = re.search(r'LAB_TOPICS="([^"]+)"', command)
-    assert lab_topics is not None
-    granted = lab_topics.group(1).split()
+    words = {19: "nineteen", 25: "twenty-five"}
+    granted = _lab_topics(command)
+    assert len(granted) == 19
     assert f"ACL readback confirms all {words[len(granted)]} pool topics" in command
 
     ci_topics = re.search(r'CI_TOPICS="([^"]+)"', topics_command)
-    lab = re.search(r'LAB_TOPICS="([^"]+)"', topics_command)
+    created = _lab_topics(topics_command)
     assert ci_topics is not None
-    assert lab is not None
+    # OMN-28702: a topic in one step only is either never created or never granted.
+    assert created == granted, "the two LAB_TOPICS lists differ"
     redeploy = re.search(r'REDEPLOY_TOPICS="([^"]+)"', topics_command)
     assert redeploy is not None
     total = (
-        len(ci_topics.group(1).split())
-        + len(lab.group(1).split())
-        + len(redeploy.group(1).split())
+        len(ci_topics.group(1).split()) + len(created) + len(redeploy.group(1).split())
     )
-    assert total == 24
+    assert total == 25
     assert f"readback confirms all {words[total]} topics exist" in topics_command
 
 
