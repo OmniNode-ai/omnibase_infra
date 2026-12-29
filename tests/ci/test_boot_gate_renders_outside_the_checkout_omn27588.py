@@ -34,7 +34,8 @@ here = pathlib.Path(__file__).resolve().parent
 recorded = json.loads((here / "recording.json").read_text())
 assert sys.argv[1:] == recorded["renderer_arguments"], sys.argv
 for parent in here.parents:
-    if (parent / ".git").exists():
+    marker = parent / ".git"
+    if marker.is_file() or (marker / "HEAD").is_file():
         refusal = recorded["in_a_checkout"]
         sys.stderr.write(refusal["stderr"].replace("{checkout}", str(parent)))
         sys.exit(refusal["exit_code"])
@@ -96,6 +97,8 @@ def workspace(tmp_path: Path) -> Path:
     _git(repo, "add", ".")
     _git(repo, "commit", "-q", "--no-gpg-sign", "-m", "stand-ins")
     (workspace / "omnibase_infra").symlink_to(ROOT)
+    # lab hosts hold an empty .git folder in the temp folder (OMN-27588 AC13).
+    (tmp_path / ".git").mkdir()
     (tmp_path / "temp").mkdir()
     (tmp_path / "bin").mkdir()
     (tmp_path / "bin/kubectl").write_text(KUBECTL)
