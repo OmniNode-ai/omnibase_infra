@@ -1038,6 +1038,13 @@ COPY --chown=omniinfra:omniinfra \
 # builds on the large runtime image.
 RUN install -d -o omniinfra -g omniinfra /app/logs /app/data /app/tmp
 
+# OMN-26322: compile every source the kernel imports, here, after the venv and
+# /app/src are in the stage. Without .pyc files each handler module is compiled on
+# the event loop when wiring first imports it, and PYTHONDONTWRITEBYTECODE=1 means
+# none are written later (compileall writes them regardless). The exit code fails
+# the build. aenum/_py2.py is the Python 2 half of aenum, which no Python 3 parses.
+RUN /app/.venv/bin/python -m compileall -q -j 4 -x "/aenum/_py2\.py$" /app/.venv/lib/python3.12/site-packages /app/src
+
 # Start as root only for entrypoint volume bootstrap. The entrypoint repairs
 # mounted runtime volumes, then re-execs itself as omniinfra before schema
 # stamping, Bifrost render, or runtime launch.

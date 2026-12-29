@@ -3,6 +3,7 @@ ticket_id: OMN-26322
 title: The omnibase_infra runtime kernel startup holds the asyncio loop under one second per call at cpus 1, so the dev runtime serves /health inside its compose start period
 summary: >-
   A lab reproduction of the kernel on one CPU measured two calls that held the event loop for over one second before /health was served on the omnibase_infra#6133 head: boot step 0 (the package inventory read that imports every node entry point and hashes every contract, then the fold of every announcement on the in-memory bus) the topic provisioner's constructor (which reads every installed contract to build the topic specs) and the topic startup validator's contract-topic scan. The inventory read, the provisioner construction and the validator scan now run on a worker thread through asyncio.to_thread, audited as thread safe, and the fold gives the loop one turn per announcement through yield_each. Errors raised in that work reach the caller as the same error object. The health gate, the boot guard, the compose wait and the compose start period are not changed.
+delivers: [AC7]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -22,6 +23,8 @@ requirements:
         statement: "AC5: a regression test built from the recorded reproduction data (fixture path named in the PR) fails on the broken code and passes on the fix -- falsifier: uv run pytest tests -q -k startup_loop_hold_under_one_second"
       - id: AC6
         statement: "AC6: the lane STATUS row names the measured holds before and after, the pushed branch of each PR and the path of its ready PR body -- falsifier: grep of the rolling work ledger for lane=devboot3-1250 shows no STATUS row with the holds before and after and each branch name"
+      - id: AC7
+        statement: "AC7: isolated: handler sources are compiled when the image is built, so the start-up compile does not hold the event loop past 2 seconds -- falsifier: uv run pytest tests/ci/test_image_compiles_handler_sources_omn26322.py -q fails at the merge base, where neither Dockerfile has a compile step, and passes on the change"
 evidence_requirements:
   - kind: tests
     description: The startup_loop_hold_under_one_second and startup_wiring_error_fails_startup regressions built from the recorded one-CPU reproduction.
@@ -88,4 +91,12 @@ dod_evidence:
         cwd: .
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/runtime/test_startup_loop_hold_omn26322.py -k startup_loop_hold_under_one_second_topic_provisioner -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn26322-ac7-image-compiles-handlers
+    description: "The runtime stage of docker/Dockerfile.runtime compiles /app/src and the venv site-packages after both are copied in; the Dockerfile's own command, run on stand-in trees with PYTHONDONTWRITEBYTECODE=1, writes the .pyc files and exits non-zero on a broken handler."
+    source: manual
+    binds_ac: [AC7]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_image_compiles_handler_sources_omn26322.py -q --no-cov -n 0 -p no:randomly
         cwd: .
