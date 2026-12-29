@@ -48,6 +48,7 @@ JOB_TARGET_SUFFIXES = (
     "/.cache/omni/ci-envs",
     "/.npm",
     "/.cache/uv",
+    "/.cache/terraform-plugins",  # OMN-24054
 )
 # OMN-27865: a runner owns its workspace and TMPDIR; every cache is one shared copy under `<root>/shared-cache/`
 PER_RUNNER_SUFFIXES = ("/actions-runner/_work", f"/{SCRATCH}")

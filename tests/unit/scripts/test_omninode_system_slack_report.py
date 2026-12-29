@@ -35,6 +35,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
@@ -264,7 +265,11 @@ if a[0]=="ps" and "status=created" in argline:
     for c in spec["containers"]:
         if c["status"].lower().startswith("created"): print(c["name"])
 elif a[0]=="ps" and "-a" in a:
-    for n,s in ps_all(): print(f"{{n}}\\t{{s}}")
+    for c in spec["containers"]:
+        row=c["name"] + "\\t" + c["status"]
+        if "compose.project" in argline:
+            row+="\\t" + (c.get("labels") or {{}}).get("com.docker.compose.project","")
+        print(row)
 elif a[0]=="ps" and ".Ports" in " ".join(a):
     for c in running(): print(c["name"] + "\\t" + c.get("ports",""))
 elif a[0]=="ps" and "health=starting" in " ".join(a):
@@ -367,6 +372,7 @@ def _run(
             "OMNINODE_ALERT_LOG_DIR": str(tmp_path / "logs"),
             "OMNINODE_ALERT_LOCK_FILE": str(tmp_path / "lock"),
             "OMNINODE_INFRA_REPO_ROOT": str(REPO_ROOT),
+            "OMNINODE_CENSUS_MANIFEST": str(tmp_path / "no-lane-manifest.yaml"),
             "OMNINODE_RUNTIME_POLICY_ENV": str(RUNTIME_POLICY_ENV),
             "SLACK_BOT_TOKEN": "test-token",
             "SLACK_CHANNEL_ID": "C-TEST",
@@ -1836,6 +1842,7 @@ def _run_alert(
         {
             "OMNINODE_ALERT_ENV_FILE": str(tmp_path / "absent.env"),
             "OMNINODE_INFRA_REPO_ROOT": str(REPO_ROOT),
+            "OMNINODE_CENSUS_MANIFEST": str(tmp_path / "no-lane-manifest.yaml"),
             "OMNINODE_RUNTIME_POLICY_ENV": str(RUNTIME_POLICY_ENV),
             "SLACK_BOT_TOKEN": "test-token",
             "SLACK_CHANNEL_ID": "C-TEST",
@@ -1956,6 +1963,9 @@ class _AlertTicker:
             {
                 "OMNINODE_ALERT_ENV_FILE": str(self.tmp_path / "absent.env"),
                 "OMNINODE_INFRA_REPO_ROOT": str(REPO_ROOT),
+                "OMNINODE_CENSUS_MANIFEST": str(
+                    self.tmp_path / "no-lane-manifest.yaml"
+                ),
                 "OMNINODE_RUNTIME_POLICY_ENV": str(RUNTIME_POLICY_ENV),
                 "SLACK_BOT_TOKEN": "test-token",
                 "SLACK_CHANNEL_ID": "C-TEST",
@@ -2832,3 +2842,63 @@ def test_missing_reader_token_file_is_a_warning(
     )
     assert "WARNING `read-identity`" in report, report
     assert "missing, unreadable or empty" in report, report
+
+
+def _retired_copy_report(tmp_path: Path, *, retired: bool) -> tuple[str, str]:
+    """Run the reporter against a stopped copy; return (report, its lane label)."""
+    # The lane label must be one the reporter probes, so it is taken from the
+    # reporter's own table; every project and container name is invented.
+    lane = sorted(PROBED_LANE_PORT_KEYS)[-1]
+    manifest = tmp_path / "lane-manifest.yaml"
+    declaration = {
+        "compose_project": "fx-old-copy",
+        **({"retired": True} if retired else {}),
+    }
+    manifest.write_text(json.dumps({"lanes": {lane: declaration}}))
+    http = {
+        _policy_port(key): (200, HEALTHY_BODY)
+        for name, key in PROBED_LANE_PORT_KEYS.items()
+        if name != lane
+    }
+    containers = [
+        {
+            "name": f"{project}-svc",
+            "status": "Exited (137) 2 hours ago",
+            "labels": {"com.docker.compose.project": project},
+        }
+        for project in ("fx-old-copy", "fx-live-stack")
+    ]
+    bin_dir = _make_stub_bin(
+        tmp_path, http=http, docker_state={"containers": containers}
+    )
+    report = _run(
+        FIXED_SCRIPT,
+        tmp_path,
+        bin_dir,
+        extra_env={
+            "OMNINODE_CENSUS_MANIFEST": str(manifest),
+            "OMNINODE_CENSUS_PYTHON": sys.executable,
+        },
+    )
+    return report, lane
+
+
+def test_retired_copy_raises_no_port_or_container_alert(tmp_path: Path) -> None:
+    report, lane = _retired_copy_report(tmp_path, retired=True)
+
+    assert f"runtime-{lane}-" not in report
+    assert "projection-api-" not in report
+    assert "fx-old-copy-svc" not in report
+    # Positive control: what is not declared retired still alerts.
+    assert "exited_nonzero=fx-live-stack-svc " in report
+    others = [name for name in PROBED_LANE_PORT_KEYS if name != lane]
+    assert others and all(f"runtime-{name}-" in report for name in others)
+
+
+def test_retired_copy_still_alerts_until_it_is_declared_retired(
+    tmp_path: Path,
+) -> None:
+    report, lane = _retired_copy_report(tmp_path, retired=False)
+
+    assert f"runtime-{lane}-" in report
+    assert "fx-old-copy-svc" in report

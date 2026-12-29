@@ -4,7 +4,7 @@
 
 A merge_group job of a private repository asks for ``[self-hosted, omnibase-ci-mq]``. The runners that carried the label
 lived on a host now in repair and the fleet declared none, so each job waited 14 to 60 minutes. This file holds what the
-declaration must keep true: four runners per host, the reserved label alone (so no pull-request job can take them), a
+declaration must keep true: four runners per compose file (OMN-28604 declares the h053 pool at zero), the reserved label alone (so no pull-request job can take them), a
 runner and scratch name of their own, and no change to the ``action`` count the router's floor reads.
 """
 
@@ -29,6 +29,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 DOCKER = REPO_ROOT / "docker"
 FLEET = REPO_ROOT / "config" / "runner_fleet.yaml"
 COUNT = 4
+# OMN-28604: the runners the fleet declares for each pool. h053 is the slow host and is declared none.
+DECLARED = {"h051": COUNT, "h053": 0}
 # OMN-19998: the h202 pool is declared and held to its own rules in test_h202_ci_mq_pool_omn19998.py.
 H202_MQ = "h202-ci-mq-runner"
 RESERVED = {"self-hosted", "omnibase-ci-mq", "linux", "x64", "arch-amd64"}
@@ -123,6 +125,8 @@ IN_MEMORY_TARGETS = {
 # The only mounts, besides the tmpfs ones, a memory-host runner may have: the socket, its own hooks, the pause directory, the credentials, the
 # host table and the timezone database. None is a job directory or a cache.
 ALLOWED_BIND_TARGETS = {
+    # OMN-24054: the pool's one terraform plugin cache, on the NVMe: a package cache bound to disk, never the data disk.
+    f"{RUNNER_HOME}/.cache/terraform-plugins",
     "/var/run/docker.sock",
     "/opt/onex-runner-hooks",
     f"{RUNNER_HOME}/.onex-disk-admission-pause",
@@ -325,12 +329,12 @@ def test_the_memory_limit_covers_the_tmpfs_working_set_it_is_charged_for(
         assert _bytes(service["memswap_limit"]) == limit, name
 
 
-def test_the_fleet_declares_four_merge_queue_runners_on_each_host() -> None:
+def test_the_fleet_declares_the_merge_queue_runners_of_each_host() -> None:
     config = load_runner_fleet_config(FLEET)
     for host_name, (_, prefix, _) in POOLS.items():
         host = config.host_of_runner(f"{prefix}-{COUNT}")
         assert host is not None and host.host == host_name
-        assert host.declared_count("merge-queue") == COUNT
+        assert host.declared_count("merge-queue") == DECLARED[host_name]
     document = yaml.safe_load(FLEET.read_text(encoding="utf-8"))
     declared = [
         pool
@@ -349,18 +353,18 @@ def test_the_merge_queue_pools_move_no_other_class_count() -> None:
     config = load_runner_fleet_config(FLEET)
     for host_name, (_, _, action) in POOLS.items():
         host = next(h for h in config.hosts if h.host == host_name)
-        assert host.declared_count("merge-queue") == COUNT
+        assert host.declared_count("merge-queue") == DECLARED[host_name]
         assert host.declared_count("action") == action
         assert host.declared_count("verify") == 0
 
 
 def _merge_queue_hosts(document: dict[str, Any]) -> set[str]:
-    """The hosts of the OMN-22123 declaration that carry a pool of the ``merge-queue`` class (not the OMN-19998 h202 pool)."""
+    """The hosts that are declared at least one runner of the ``merge-queue`` class; a pool at zero counts no host."""
     return {
         str(row["host"])
         for row in document["hosts"]
         for pool in row.get("pools", [])
-        if "merge-queue" in pool["classes"] and pool["runner_name_prefix"] != H202_MQ
+        if "merge-queue" in pool["classes"] and pool["expected_count"] > 0
     }
 
 
@@ -369,11 +373,20 @@ def _assert_spans_two_hosts(document: dict[str, Any]) -> None:
     assert len(hosts) >= 2, f"merge-queue runners resolve to {sorted(hosts)}"
 
 
+def _h202_host(document: dict[str, Any]) -> str:
+    return next(
+        str(row["host"])
+        for row in document["hosts"]
+        for pool in row.get("pools", [])
+        if pool["runner_name_prefix"] == H202_MQ
+    )
+
+
 def test_the_merge_queue_runners_are_declared_on_at_least_two_hosts() -> None:
     """OMN-23387 AC1: every merge-queue runner of a private repository sat on h053 on 2026-11-09; the declaration spans two hosts."""
     document = yaml.safe_load(FLEET.read_text(encoding="utf-8"))
     _assert_spans_two_hosts(document)
-    assert _merge_queue_hosts(document) == set(POOLS)
+    assert _merge_queue_hosts(document) == {"h051", _h202_host(document)}
 
 
 def test_a_merge_queue_declaration_on_one_host_is_refused() -> None:
@@ -384,7 +397,8 @@ def test_a_merge_queue_declaration_on_one_host_is_refused() -> None:
             row["pools"] = [
                 p for p in row["pools"] if "merge-queue" not in p["classes"]
             ]
-    with pytest.raises(AssertionError, match=r"resolve to \['h053'\]"):
+    one_host = re.escape(f"resolve to ['{_h202_host(document)}']")
+    with pytest.raises(AssertionError, match=one_host):
         _assert_spans_two_hosts(document)
 
 

@@ -58,6 +58,14 @@ dod_evidence:
       - check_type: command
         check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/runtime/handler_bootstrap_source.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"if ModelHandlerActivation.from_contract(contract).skips(handler_type):\" >/dev/null'"
         cwd: "."
+  - id: dod-omn18975-fallback-discovery-test
+    description: "The runtime host fallback tests: with a database URL the db handler registers, without one it is skipped."
+    source: manual
+    binds_ac: [AC6]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/runtime/test_runtime_host_handler_discovery.py -q --no-cov -n 0 -k TestRuntimeHostProcessFallback
+        cwd: .
 emergency_bypass:
   enabled: false
   justification: ""

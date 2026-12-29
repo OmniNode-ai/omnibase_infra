@@ -265,6 +265,26 @@ async def test_a_repeating_write_path_refusal_wedges_then_releases() -> None:
 
 
 @pytest.mark.asyncio
+async def test_the_chain_renders_one_traceback_per_wedged_record(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """OMN-28747: redeliveries of one refusal do not repeat its stack."""
+    caplog.set_level("ERROR", logger=event_bus_kafka_module.__name__)
+    config = ModelKafkaEventBusConfig(bootstrap_servers="localhost:9092")
+    bound = config.projection_withhold_max_redeliveries
+
+    await _run_chain(_RefusingHandler(), deliveries=bound + 1, config=config)
+
+    withheld = [
+        r
+        for r in caplog.records
+        if "projection_not_materialized_offset_withheld" in r.getMessage()
+    ]
+    assert len(withheld) == bound + 1
+    assert [bool(r.exc_info) for r in withheld] == [True] + [False] * bound
+
+
+@pytest.mark.asyncio
 async def test_below_the_bound_the_chain_only_withholds() -> None:
     """Negative control: a write-path failure is still owed a row.
 

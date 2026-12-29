@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: "1.0.0"
+ticket_id: OMN-28647
+title: How consumer attachment is graded, written down as one set of checks against the current code
+summary: A shared check class takes the grading as a parameter, so that a node can later be put behind the same checks. Tests only; nothing under src changes. The criterion on a recorded health answer of a running runtime stays open.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+delivers:
+  - AC1
+requirements:
+  - id: req-omn28647-shared-checks
+    statement: One shared check class states how consumer attachment is graded and passes on the current code.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: one shared check class, with the grading passed in as a parameter, states that one group that is not ready is CRITICAL, that a stall inside its window is named but no fault, that a transport that cannot answer is stated and not failed, that a failed read is DEGRADED and never HEALTHY, that the worst grade wins and that a contract waiting for its first record is never missing, and it passes on the old code -- falsifier: uv run pytest tests/unit/runtime/health/test_consumer_attach_verdict_checks.py -q -k old_code fails'
+evidence_requirements:
+  - kind: tests
+    description: Each shared check goes red on its planted fault.
+    command: uv run --frozen pytest tests/unit/runtime/health/test_consumer_attach_verdict_checks.py -q -k planted_fault -n 0 --no-cov -p no:cacheprovider
+dod_evidence:
+  - id: dod-omn28647-old-code
+    description: The shared checks pass on the current code. The test file does not exist at the merge base, so the same command fails there.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/health/test_consumer_attach_verdict_checks.py -q -k old_code -n 0 --no-cov -p no:cacheprovider
+        cwd: .

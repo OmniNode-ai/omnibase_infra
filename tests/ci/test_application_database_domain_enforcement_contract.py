@@ -619,3 +619,37 @@ def test_contract_derived_table_grant_gate_is_wired_and_strict() -> None:
         encoding="utf-8"
     )
     assert '"Application Database Domain Enforcement (OMN-15361)"' in gate_module
+
+
+_PIN_SQL_STEP = "Prove changed SQL ownership also holds at the committed pin"
+_PIN_MANIFEST = (
+    ".proof-dependencies/omnimarket-pin/scripts/application-relation-ownership.yaml"
+)
+
+
+def test_trailered_sql_ownership_is_also_judged_at_the_committed_pin() -> None:
+    """OMN-28369 AC6: a migration without a pinned owner is refused on its own PR.
+
+    omnibase_infra#7025 passed because its trailers named an unmerged omnimarket
+    tree that declared the sequence. The scheduled run on ``dev`` has no trailers,
+    reads the committed pin, and refused the merged file.
+    """
+    workflow = yaml.safe_load(_CI_WORKFLOW.read_text(encoding="utf-8"))
+    steps = workflow["jobs"]["application-database-domain-enforcement"]["steps"]
+    names = [str(step.get("name", "")) for step in steps]
+    matches = [step for step in steps if _PIN_SQL_STEP in str(step.get("name", ""))]
+
+    assert len(matches) == 1, names
+    step = matches[0]
+    # Trailered runs only: without trailers the trusted step already reads the pin.
+    assert step["if"] == "steps.resolve-omnimarket-ref.outputs.ref != 'dev'"
+    script = step["run"]
+    assert "scripts/ci/check_application_database_sql.py" in script
+    assert f"--ownership-manifest {_PIN_MANIFEST}" in script
+    # The trailer-resolved tree must not be able to supply the missing owner.
+    assert ".proof-dependencies/omnimarket/" not in script
+    assert "--pull-request-merge-ref" in script
+    assert "continue-on-error" not in step
+    assert names.index(step["name"]) > names.index(
+        "Checkout omnimarket at the committed pin (push-side mirror)"
+    )

@@ -277,6 +277,7 @@ def test_flow_delta_wire_field_set_is_pinned() -> None:
         "messages_out",
         "messages_dlq",
         "handler_errors",
+        "refused_writes",
         "declares_output",
     }
 

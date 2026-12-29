@@ -1,0 +1,28 @@
+{
+  "_provenance": {
+    "source": "kubectl v1.37.4 `patch --local`, run on the manifests repository's onex-api Deployment at 6b0ee8bbf60a55c2404f5b760755a2d38f3813c9 with the patch below; only the container fields are recorded.",
+    "captured_utc": "2026-12-27T16:39:48Z"
+  },
+  "patch": {
+    "spec": {
+      "template": {
+        "spec": {
+          "containers": [
+            {
+              "name": "onex-api",
+              "image": "onex-api:boot-gate-1",
+              "imagePullPolicy": "Never"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "containers_after": [
+    {
+      "name": "onex-api",
+      "image": "onex-api:boot-gate-1",
+      "imagePullPolicy": "Never"
+    }
+  ]
+}

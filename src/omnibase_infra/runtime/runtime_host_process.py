@@ -106,6 +106,11 @@ from omnibase_infra.gateway import (
     load_private_key_from_pem,
     load_public_key_from_pem,
 )
+from omnibase_infra.handlers.contract_result_appliers import StartupWiringInputs
+from omnibase_infra.handlers.contract_sent_wiring import (
+    materialize_through_startup_wiring,
+    takes_startup_wiring,
+)
 from omnibase_infra.models import ModelNodeIdentity
 from omnibase_infra.models.dispatch.model_dispatch_result import ModelDispatchResult
 from omnibase_infra.models.model_contract_hotload_config import (
@@ -881,6 +886,7 @@ class RuntimeHostProcess:
         plugin_loader_factory: Callable[..., ProtocolHandlerPluginLoader] | None = None,
         handler_pool_factory: Callable[..., HandlerPool] | None = None,
         introspection_startup: HandlerRuntimeIntrospectionStartup | None = None,
+        sent_wiring_inputs: StartupWiringInputs | None = None,
     ) -> None:
         """Initialize the runtime host process.
 
@@ -1024,6 +1030,7 @@ class RuntimeHostProcess:
         self._plugin_loader_factory = plugin_loader_factory
         self._handler_pool_factory = handler_pool_factory
         self._introspection_startup = introspection_startup
+        self._sent_wiring_inputs = sent_wiring_inputs
 
         # Store container reference for dependency resolution
         self._container: ModelONEXContainer | None = container
@@ -3604,11 +3611,7 @@ class RuntimeHostProcess:
             [outside lock] publish CAPABILITY_CHANGE (best-effort) ->
             release in-flight reservation.
 
-        Failure at any step before registration means the handler never enters
-        ``_handlers`` and no CAPABILITY_CHANGE announcement is made.
-
-        This method is best-effort: all exceptions are caught and logged at
-        WARNING level. The runtime is never crashed by live materialization.
+        Best-effort: a failure leaves ``_handlers`` alone and is logged as a warning.
 
         Args:
             node_name: Unique identifier for the handler being materialized.
@@ -3616,65 +3619,27 @@ class RuntimeHostProcess:
             correlation_id: Correlation ID for distributed tracing.
 
         Returns:
-            True if the handler was successfully materialized (or was already
-            registered), False on any failure.
+            True if materialized or already registered, False on any failure.
 
         .. versionadded:: 0.9.0
             Added as part of OMN-1989 live contract materialization.
         """
         try:
-            # Typed database projections use the same contract-driven wiring path
-            # as cold boot. The historical registry-only path below cannot inject
-            # projection database adapters and would therefore register a handler
-            # that is present but unusable. Both baseline and post-freeze callbacks
-            # reach this method only after KafkaContractSource has cached the exact
-            # descriptor, so delegate the whole transaction back to that source.
-            contract_config = descriptor.contract_config or {}
-            if contract_config.get("db_io") is not None:
-                source = getattr(self, "_kafka_contract_source", None)
-                dispatch_engine = getattr(self, "_dispatch_engine", None)
-                if source is None or dispatch_engine is None:
-                    logger.warning(
-                        "Cannot materialize db_io contract without Kafka source and "
-                        "dispatch engine",
-                        extra={
-                            "node_name": node_name,
-                            "correlation_id": str(correlation_id),
-                        },
-                    )
-                    return False
-
-                from omnibase_infra.runtime.enums.enum_materialization_status import (
-                    EnumMaterializationStatus,
-                )
-
-                materialization = await source.materialize_cached_contract(
+            # A contract that routes subscribed topics, or projects into a database,
+            # takes the wiring start-up uses. The registry-only path below never
+            # reaches the dispatch engine. The source holds the cached descriptor.
+            if takes_startup_wiring(descriptor.contract_config or {}):
+                return await materialize_through_startup_wiring(
                     node_name=node_name,
-                    dispatch_engine=dispatch_engine,
+                    contract_config=descriptor.contract_config or {},
+                    source=getattr(self, "_kafka_contract_source", None),
+                    dispatch_engine=getattr(self, "_dispatch_engine", None),
                     event_bus=getattr(self, "_event_bus", None),
-                    environment=source.environment,
                     container=getattr(self, "_container", None),
                     topology=getattr(self, "_deployment_topology", None),
+                    startup_inputs=getattr(self, "_sent_wiring_inputs", None),
+                    correlation_id=correlation_id,
                 )
-                accepted = materialization.status in {
-                    EnumMaterializationStatus.MATERIALIZED,
-                    EnumMaterializationStatus.ALREADY_MATERIALIZED,
-                }
-                if not accepted:
-                    logger.warning(
-                        "Typed db_io contract materialization rejected",
-                        extra={
-                            "node_name": node_name,
-                            "status": materialization.status.value,
-                            "reason": (
-                                materialization.reason.value
-                                if materialization.reason is not None
-                                else None
-                            ),
-                            "correlation_id": str(correlation_id),
-                        },
-                    )
-                return accepted
 
             # Step 1: Early-return if no handler_class
             if descriptor.handler_class is None:

@@ -98,7 +98,10 @@ if TYPE_CHECKING:
     from omnibase_infra.event_bus.model_topic_readiness_config import (
         ModelTopicReadinessConfig,
     )
-    from omnibase_infra.protocols import ProtocolEventBusLike
+    from omnibase_infra.protocols import (
+        ProtocolDispatchResultApplier,
+        ProtocolEventBusLike,
+    )
     from omnibase_infra.protocols.protocol_runtime_log_producer import (
         ProtocolRuntimeLogProducer,
     )
@@ -149,6 +152,10 @@ from omnibase_infra.handlers import handler_kafka_topic_demand_source as dsrc
 from omnibase_infra.handlers import lazy_start_boot_split as lazy
 from omnibase_infra.handlers import topic_migration_dependencies as tmd
 from omnibase_infra.handlers.boot_topic_provisioning import auto_create_missing_topics
+from omnibase_infra.handlers.contract_result_appliers import (
+    ResultApplierDerivation,
+    StartupWiringInputs,
+)
 from omnibase_infra.handlers.deregistered_topic import provision_deregistered_topic
 from omnibase_infra.handlers.event_bus_recovering import EventBusRecovering
 from omnibase_infra.handlers.handler_package_announcer import (
@@ -1016,10 +1023,7 @@ def _build_runtime_handler_dependencies(
         if webhook_dependencies is not None:
             dependencies["HandlerGitHubWebhookIngress"] = webhook_dependencies
 
-    if not dependencies:
-        return None
-    # OMN-26594: a dormant contract wires its handler with this same map.
-    return lazy.boot_handler_dependencies(dependencies)
+    return dependencies or None
 
 
 # The logical secret name the lane's rendered resolver config maps to the GitHub
@@ -3179,7 +3183,8 @@ async def bootstrap() -> int:
         # could modify the engine while an early plugin's consumer is already
         # dispatching messages through it.
         plugin_activation_start = time.time()
-        auto_wiring_result_appliers = {}
+        sent_wiring_inputs: StartupWiringInputs | None = None
+        auto_wiring_result_appliers: dict[str, ProtocolDispatchResultApplier] = {}
         # OMN-15468: contracts whose applier below is a PRE-MANIFEST fallback,
         # built before the discovery manifest exists and therefore without the
         # contract's ``published_events`` map. The manifest-derived loop further
@@ -3797,218 +3802,37 @@ async def bootstrap() -> int:
                 # The remaining gates are the honest ones: a declared publish topic
                 # and a non-empty ``published_events`` map — i.e. the contract
                 # itself stating that a returned model belongs on the bus.
+                from omnibase_infra.runtime.auto_wiring.handler_wiring import (
+                    _import_handler_class,
+                    _is_raw_event_projection_contract,
+                )
+
+                applier_derivation: ResultApplierDerivation | None = None
                 if event_bus is not None:
-                    from omnibase_infra.runtime.event_bus_subcontract_wiring import (
-                        load_published_events_map,
+                    applier_derivation = ResultApplierDerivation(
+                        event_bus=event_bus,
+                        container=container,
+                        database_dsn=build_loop_dsn,
+                        output_topic=config.output_topic,
+                        correlation_id=correlation_id,
+                        is_raw_event_projection=_is_raw_event_projection_contract,
+                        build_effect_handler=lambda ref: _import_handler_class(
+                            ref.module, ref.name
+                        )(container, build_loop_dsn),
                     )
-                    from omnibase_infra.runtime.service_dispatch_result_applier import (
-                        build_contract_result_applier,
+                    applier_derivation.from_published_events(
+                        filtered_manifest.contracts,
+                        auto_wiring_result_appliers,
+                        premanifest_placeholder_appliers,
                     )
-
-                    for _contract in filtered_manifest.contracts:
-                        if (
-                            _contract.name in auto_wiring_result_appliers
-                            and _contract.name not in premanifest_placeholder_appliers
-                        ):
-                            # A purpose-built registration takes precedence.
-                            continue
-                        if (
-                            _contract.event_bus is None
-                            or not _contract.event_bus.publish_topics
-                        ):
-                            continue
-                        _pe_map = load_published_events_map(
-                            Path(_contract.contract_path),
-                            logger,
-                        )
-                        if not _pe_map:
-                            continue
-                        _topics = tuple(_contract.event_bus.publish_topics)
-                        _upgraded = _contract.name in premanifest_placeholder_appliers
-                        # OMN-15468: built through the ONE contract-derived
-                        # factory, so this applier carries BOTH the
-                        # published_events map (class-based routing to a
-                        # declared `…Failed` topic) and the contract's declared
-                        # failure terminal (the payload-verdict guard's
-                        # re-route destination) — the two inputs the
-                        # hand-rolled construction here used to omit.
-                        auto_wiring_result_appliers[_contract.name] = (
-                            build_contract_result_applier(
-                                event_bus=event_bus,
-                                contract_path=Path(_contract.contract_path),
-                                publish_topics=_topics,
-                                output_topic=_topics[0],
-                                output_topic_map=_pe_map,
-                                allowed_output_topics=_topics,
-                            )
-                        )
-                        premanifest_placeholder_appliers.discard(_contract.name)
-                        logger.info(
-                            "Auto-wiring result applier %s from published_events "
-                            "(contract=%s, node_type=%s, topics=%s, correlation_id=%s)",
-                            (
-                                "UPGRADED from pre-manifest fallback"
-                                if _upgraded
-                                else "registered"
-                            ),
-                            _contract.name,
-                            _contract.node_type,
-                            _topics,
-                            correlation_id,
-                        )
-
-                    # OMN-14516: DERIVE result appliers for audit/projection
-                    # consumers that emit intents to a durable write effect. This
-                    # is the generic replacement for the DELETED per-node by-NAME
-                    # result-applier allowlist. Any COMPUTE contract declaring
-                    # consumer_purpose=audit|projection AND an
-                    # ``intent_consumption.intent_routing_table`` gets a
-                    # DispatchResultApplier with an IntentExecutor derived FROM THE
-                    # CONTRACT: for each ``intent_type -> effect_node`` entry, the
-                    # effect handler is resolved from the effect node's OWN contract
-                    # (matched by ``operation == intent_type``), wrapped in the
-                    # single generic IntentEffectDispatchBridge, and registered under
-                    # intent_type. No name lookup, no bespoke per-node class.
-                    #
-                    # A consumer with a routing table but no DB DSN, or whose effect
-                    # node/handler cannot be resolved, is left UNWIRED so
-                    # handler_wiring FAILS it (fail-closed, OMN-14530) rather than
-                    # letting it consume offsets and silently drop every intent —
-                    # the exact failure that kept event_ledger empty (OMN-14516).
-                    if build_loop_dsn:
-                        from omnibase_infra.runtime.auto_wiring.handler_wiring import (
-                            _import_handler_class,
-                            _is_raw_event_projection_contract,
-                        )
-                        from omnibase_infra.runtime.intent_effects import (
-                            IntentEffectDispatchBridge,
-                        )
-                        from omnibase_infra.runtime.service_dispatch_result_applier import (
-                            build_static_result_applier,
-                        )
-                        from omnibase_infra.runtime.service_intent_executor import (
-                            IntentExecutor,
-                        )
-                        from omnibase_infra.runtime.service_intent_routing_loader import (
-                            load_intent_routing_table,
-                        )
-
-                        # OMN-14517: resolve effect-node targets from the FULL
-                        # discovery manifest, not the runtime-profile-filtered
-                        # one. `filtered_manifest` only contains contracts OWNED
-                        # by this process's runtime_profile (main/effects/...),
-                        # but an audit/projection consumer's intent_routing_table
-                        # may legitimately name an effect node that lives in a
-                        # DIFFERENT profile (e.g. node_validation_ledger_write_effect
-                        # declares runtime_profiles: [effects] so it also runs
-                        # as its own standalone command consumer there). This
-                        # derivation only needs the effect contract's STATIC
-                        # handler_routing metadata to import + construct its
-                        # handler in-process -- it does not claim ownership of
-                        # that contract's Kafka subscription, so profile
-                        # ownership is the wrong filter to apply here. Using the
-                        # profile-filtered manifest for this lookup made a
-                        # correctly-declared cross-profile route look "absent
-                        # from the manifest" and crashed cold boot with
-                        # ONEX_CORE_081 (confirmed live on a genuinely cold
-                        # `--profile runtime` bring-up; masked on warm restarts
-                        # that recreate only a targeted service subset).
-                        _effect_lookup_manifest = (
-                            auto_wiring_manifest_discovered or filtered_manifest
-                        )
-                        _contracts_by_name = {
-                            _c.name: _c for _c in _effect_lookup_manifest.contracts
-                        }
-                        for _contract in filtered_manifest.contracts:
-                            if _contract.name in auto_wiring_result_appliers:
-                                continue
-                            if not _is_raw_event_projection_contract(_contract):
-                                continue
-                            _routing = load_intent_routing_table(
-                                Path(_contract.contract_path),
-                                logger_override=logger,
-                            )
-                            if not _routing:
-                                # Audit/projection consumer with no declared effect
-                                # path — intentionally left unwired so handler_wiring
-                                # FAILS it (fail-closed) instead of silently skipping.
-                                continue
-                            _executor = IntentExecutor(container=container)
-                            for _intent_type, _effect_node in _routing.items():
-                                _effect_contract = _contracts_by_name.get(_effect_node)
-                                if (
-                                    _effect_contract is None
-                                    or _effect_contract.handler_routing is None
-                                ):
-                                    raise RuntimeHostError(
-                                        f"intent_routing_table on {_contract.name!r} "
-                                        f"routes {_intent_type!r} to effect node "
-                                        f"{_effect_node!r}, which is absent from the "
-                                        f"manifest or declares no handler_routing — "
-                                        f"cannot derive its result applier."
-                                    )
-                                _handler_ref = next(
-                                    (
-                                        _e.handler
-                                        for _e in _effect_contract.handler_routing.handlers
-                                        if _e.operation == _intent_type
-                                    ),
-                                    None,
-                                )
-                                if _handler_ref is None and (
-                                    len(_effect_contract.handler_routing.handlers) == 1
-                                ):
-                                    _handler_ref = (
-                                        _effect_contract.handler_routing.handlers[
-                                            0
-                                        ].handler
-                                    )
-                                if _handler_ref is None:
-                                    raise RuntimeHostError(
-                                        f"effect node {_effect_node!r} exposes no "
-                                        f"handler whose operation matches intent_type "
-                                        f"{_intent_type!r} (declared by "
-                                        f"{_contract.name!r}) — cannot derive applier."
-                                    )
-                                _effect_cls = _import_handler_class(
-                                    _handler_ref.module, _handler_ref.name
-                                )
-                                _effect_handler = _effect_cls(container, build_loop_dsn)
-                                await _effect_handler.initialize({})
-                                _executor.register_handler(
-                                    _intent_type,
-                                    IntentEffectDispatchBridge(_effect_handler),
-                                )
-                            auto_wiring_result_appliers[_contract.name] = (
-                                build_static_result_applier(
-                                    event_bus=event_bus,
-                                    output_topic=config.output_topic,
-                                    intent_executor=_executor,
-                                    # OMN-15468: an audit/projection consumer's
-                                    # applier delivers INTENTS to a durable write
-                                    # effect; its ``output_topic`` is the runtime
-                                    # config's generic output topic, not a
-                                    # contract terminal. There is no failure
-                                    # terminal to re-route a verdict to, stated
-                                    # here rather than defaulted.
-                                    failure_terminal_topics=(),
-                                )
-                            )
-                            logger.info(
-                                "Derived result applier for audit/projection consumer "
-                                "(contract=%s, intents=%s, correlation_id=%s)",
-                                _contract.name,
-                                sorted(_routing),
-                                correlation_id,
-                            )
-                    else:
-                        logger.warning(
-                            "OMNIBASE_INFRA_DB_URL is not set — audit/projection "
-                            "result appliers cannot be derived; any consumer "
-                            "declaring an intent_routing_table will FAIL wiring "
-                            "(fail-closed) (correlation_id=%s)",
-                            correlation_id,
-                        )
+                    effect_lookup = (
+                        auto_wiring_manifest_discovered or filtered_manifest
+                    ).contracts
+                    await applier_derivation.from_intent_routing(
+                        filtered_manifest.contracts,
+                        auto_wiring_result_appliers,
+                        effect_lookup,
+                    )
 
                 # OMN-18111: build the dlq_replay_history writer BEFORE the
                 # dependency map that has to carry it. Only when Kafka is in
@@ -4056,6 +3880,19 @@ async def bootstrap() -> int:
                     topology=deployment_topology,
                     wiring=handler_wiring,
                     demand_source_factory=dsrc.HandlerKafkaTopicDemandSource,
+                )
+
+                # A dormant contract wires with these same objects (OMN-21592).
+                sent_wiring_inputs = lazy.boot_wiring_inputs(
+                    StartupWiringInputs(
+                        result_appliers=auto_wiring_result_appliers,
+                        explicit_dependencies=runtime_handler_dependencies,
+                        derivation=applier_derivation,
+                        placeholders=frozenset(premanifest_placeholder_appliers),
+                        effect_contracts=(
+                            auto_wiring_manifest_discovered or filtered_manifest
+                        ).contracts,
+                    )
                 )
 
                 # 5. Wire handlers into dispatch engine
@@ -4327,6 +4164,7 @@ async def bootstrap() -> int:
             plugin_loader_factory=HandlerPluginLoader,
             handler_pool_factory=HandlerPool,
             introspection_startup=_Startup(),
+            sent_wiring_inputs=sent_wiring_inputs,
             # OMN-6334: Pass contract-driven runtime config so RuntimeHostProcess
             # uses contract values instead of DEFAULT_* constants.
             runtime_node_graph_config=node_graph_config,
@@ -5110,9 +4948,9 @@ async def bootstrap() -> int:
         # contract subscribed to it never fired. Only the main role publishes,
         # and only on a lane whose overlay sets ONEX_RUNTIME_SCHEDULER_ENABLED.
         runtime_tick_scheduler = await start_lane_runtime_scheduler(
-            event_bus,
-            resolve_runtime_profile_name(),
+            event_bus, resolve_runtime_profile_name()
         )
+        health_server.tick_scheduler = runtime_tick_scheduler
 
         # Calculate total bootstrap time
         bootstrap_duration = time.time() - bootstrap_start_time

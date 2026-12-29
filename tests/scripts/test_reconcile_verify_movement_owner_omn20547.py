@@ -74,7 +74,6 @@ def _refusal(
     reader_command: bool = True,
 ) -> subprocess.CompletedProcess[str]:
     env = dict(os.environ)
-    env.pop("ONEX_LEDGER_PATH", None)
     env.update(reader.env())
     if not reader_command:
         env.pop("ONEX_LEDGER_READER_COMMAND")
@@ -101,7 +100,7 @@ def _refusal(
 
 
 def _file_ledger(tmp_path: Path) -> Path:
-    path = tmp_path / "ROLLING_WORK_LEDGER.md"
+    path = tmp_path / "stale-record.md"
     path.write_text(
         f"2026-09-24T10:00:00Z | CLAIM | lane=file-lane | {REPO} {DIRTY}\n",
         encoding="utf-8",

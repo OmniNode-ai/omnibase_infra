@@ -1,3 +1,50 @@
+## v0.38.115 (2026-12-29)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.115 by the scheduled release train.
+- 4 release-relevant commit(s) merged since v0.38.114.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.114
+- chore: delete the unused session, query, selector and cleanup services (#7065)
+- fix: a dormant audit or projection consumer starts with its result applier (#7078)
+- fix: a selection change no longer renames a member's kernel consumer groups (#7060)
+- fix: the receipt replay reads the run number the answer carries (#7061)
+
+## v0.38.114 (2026-12-28)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.114 by the scheduled release train.
+- 6 release-relevant commit(s) merged since v0.38.113.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.113
+- fix: a projection write the database refuses is counted, and health names the projection (#7017)
+- fix: log in again after a refused store read and keep the attach (#7073)
+- fix: bound the whole publish attempt and keep the newer producer (#7042)
+- fix: build the omnimarket layer from the pinned tree and refuse an image that holds another commit (#7052)
+- fix: give the required_contexts sequence its pinned owner and refuse unpinned ones (#7051)
+- fix: vendor the code job count table migrations (#7043)
+
+## v0.38.113 (2026-12-27)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.113 by the scheduled release train.
+- 10 release-relevant commit(s) merged since v0.38.112.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.112
+- fix: a sent contract without a database loads through the start-up wiring (#7035)
+- chore: vendor the applied-places column of the runtime-error fingerprint table (#7037)
+- fix: the next delegate run closes a receipt its killed client left in flight (#7023)
+- refactor: the runtime host takes its loader, pool factory and startup handler from its caller (#7028)
+- chore: vendor the required_contexts create migration (#7025)
+- feat: declare the lab-kube runner label in the fleet inventory (#7016)
+- feat: state tables and runtime grants for the lab fill and the function-writing workflow (#7007)
+- fix: a reply timeout reason names the seconds the caller waited (#7014)
+- fix: restart an idle Kafka listener at a stored idle bound (#7013)
+- chore: vendor the Claude budget counter migrations (#7006)
+
 ## v0.38.112 (2026-12-26)
 
 ### Release

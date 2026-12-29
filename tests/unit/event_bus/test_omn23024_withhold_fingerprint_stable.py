@@ -25,8 +25,10 @@ from unittest.mock import AsyncMock
 import pytest
 
 from omnibase_infra.errors import ProjectionNotMaterializedError
-from omnibase_infra.event_bus.event_bus_kafka import EventBusKafka
 from omnibase_infra.event_bus.models.config import ModelKafkaEventBusConfig
+from omnibase_infra.handlers.projection_failure_fingerprint import (
+    projection_failure_fingerprint,
+)
 from tests.unit.event_bus.test_omn17379_projection_wedge_bounded import (
     TEST_OFFSET,
     _redeliver,
@@ -127,17 +129,17 @@ class TestARefusalThatReallyChangedStillResets:
 
 class TestTheFingerprintItself:
     def test_age_only_differences_share_a_fingerprint(self) -> None:
-        fingerprint = EventBusKafka._projection_failure_fingerprint
+        fingerprint = projection_failure_fingerprint
         assert fingerprint(_unknown_tenant(age=4000)) == fingerprint(
             _unknown_tenant(age=4377)
         )
 
     def test_a_different_tenant_has_a_different_fingerprint(self) -> None:
-        fingerprint = EventBusKafka._projection_failure_fingerprint
+        fingerprint = projection_failure_fingerprint
         assert fingerprint(_unknown_tenant(age=4000, tenant="a")) != fingerprint(
             _unknown_tenant(age=4000, tenant="b")
         )
 
     def test_a_different_exception_type_has_a_different_fingerprint(self) -> None:
-        fingerprint = EventBusKafka._projection_failure_fingerprint
+        fingerprint = projection_failure_fingerprint
         assert fingerprint(ValueError("x")) != fingerprint(RuntimeError("x"))

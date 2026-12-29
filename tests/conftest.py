@@ -70,12 +70,15 @@ import logging
 import os
 import subprocess
 from collections.abc import AsyncGenerator, Mapping
+from importlib.util import find_spec
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from dotenv import load_dotenv
+
+from tests.helpers.retired_work_record import PATH_VARIABLE
 
 
 def _strip_inherited_git_environment() -> None:
@@ -181,20 +184,17 @@ _LEDGER_BUS_ENV = (
 
 
 @pytest.fixture(autouse=True)
-def _ledger_isolation(
-    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Give each test a scratch ledger and no route to the real one (OMN-19513).
+def _ledger_isolation(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give each test no route to the real ledger (OMN-19513).
 
     The write path's own guard (``handler_ledger_write_guard``) refuses a test's write to the
-    canonical ledger whatever this fixture does; this is the second layer, so a test that forgets
-    still lands in a scratch file. The suite-wide broker variables stay: integration tests need
-    them, and the guard judges the topic itself.
+    canonical ledger whatever this fixture does; this is the second layer: the shell's bus
+    route and record path are removed, so a test that forgets has nowhere to write. A test
+    that needs a bus uses the in-memory ``event_bus`` fixture. The suite-wide broker variables
+    stay: integration tests need them, and the guard judges the topic itself.
     """
-    for name in _LEDGER_BUS_ENV:
+    for name in (*_LEDGER_BUS_ENV, PATH_VARIABLE):
         monkeypatch.delenv(name, raising=False)
-    scratch = tmp_path_factory.mktemp("ledger_isolation")
-    monkeypatch.setenv("ONEX_LEDGER_PATH", str(scratch / "ROLLING_WORK_LEDGER.md"))
     monkeypatch.setenv("ONEX_TEST_CONTEXT", "pytest")
 
 
@@ -205,6 +205,11 @@ def _delegate_runs_in_the_test_process(monkeypatch: pytest.MonkeyPatch) -> None:
     A program's call runs in a process of its own, which no monkeypatch reaches. A test that
     starts the command as a real process gets that behaviour.
     """
+    # Absent in a tree older than the module, such as the dod-verify control at an
+    # already-merged fix, which runs this file over that tree's product code.
+    if not find_spec("omnibase_infra.handlers.store_delegate_run_control"):
+        return
+
     from omnibase_infra.handlers import store_delegate_run_control
 
     monkeypatch.setattr(
@@ -217,8 +222,12 @@ def _contract_topic_scans_start_empty() -> None:
     """A test never reads a contract-topic scan another test stored (OMN-22607).
 
     ``ModelContractTopicScan`` keeps a scan for the whole process; tests patch what a
-    scan reads, so each starts with none stored.
+    scan reads, so each starts with none stored. A tree older than the model stores
+    no scan, so there is nothing to clear there.
     """
+    if not find_spec("omnibase_infra.models.event_bus.model_contract_topic_scan"):
+        return
+
     from omnibase_infra.models.event_bus.model_contract_topic_scan import (
         ModelContractTopicScan,
     )

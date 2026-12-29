@@ -104,7 +104,7 @@ import random
 import socket
 import threading
 import time
-from collections import OrderedDict, defaultdict
+from collections import Counter, OrderedDict, defaultdict
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from functools import partial
@@ -178,6 +178,7 @@ from omnibase_infra.event_bus.lane_client_transport_binding import (
 from omnibase_infra.event_bus.mixin_kafka_broadcast import MixinKafkaBroadcast
 from omnibase_infra.event_bus.mixin_kafka_dlq import MixinKafkaDlq
 from omnibase_infra.event_bus.models import (
+    ModelDlqEvent,
     ModelEventBusReadiness,
     ModelEventHeaders,
     ModelEventMessage,
@@ -238,6 +239,9 @@ from omnibase_infra.models.event_bus.model_orphan_group_departure import (
 )
 from omnibase_infra.models.event_bus.model_orphaned_dispatch import (
     ModelOrphanedDispatch,
+)
+from omnibase_infra.models.event_bus.model_publish_failure_limit_setting import (
+    ModelPublishFailureLimitSetting,
 )
 from omnibase_infra.models.event_bus.model_resumed_delivery_counts import (
     ModelResumedDeliveryCounts,
@@ -557,6 +561,10 @@ class EventBusKafka(
         # handle can drain exactly its own in-flight callback.
         self._live_dispatches: dict[asyncio.Future[None], str] = {}
         self._shutdown_drain = ModelShutdownDrain()
+        # OMN-28731: failed sends by topic and kind, and each topic's run of them.
+        self._failed_sends: defaultdict[str, Counter[str]] = defaultdict(Counter)
+        self._send_failure_runs: Counter[str] = Counter()
+        self._publish_failure_limit = ModelPublishFailureLimitSetting()
         # OMN-21229: subscriptions whose handle has paused; a consumer whose
         # every subscription is paused stops fetching and releases its batch.
         self._paused_subscriptions: set[str] = set()
@@ -612,6 +620,7 @@ class EventBusKafka(
 
         # Producer lock for independent producer access (avoids deadlock with main lock)
         self._producer_lock = asyncio.Lock()
+        self._discarded_producer_stops: set[asyncio.Task[None]] = set()
         self._transactional_producers: list[KafkaTransactionalProducer] = []
         # OMN-18925: how many connect attempts the last successful start()
         # needed. A broker that answers first time and one that answers on
@@ -882,6 +891,9 @@ class EventBusKafka(
         # OMN-27109: the settings store's drain bound, before any record is taken.
         self._config = await self._shutdown_drain.load(self._config)
         await self._parked_bound.load()
+        self._publish_failure_limit = (
+            await ModelPublishFailureLimitSetting.read() or self._publish_failure_limit
+        )
 
         async with self._lock:
             if self._started:
@@ -950,60 +962,11 @@ class EventBusKafka(
                     },
                 )
 
-            except TimeoutError as e:
-                # Clean up producer on failure to prevent resource leak (thread-safe)
-                async with self._producer_lock:
-                    if self._producer is not None:
-                        try:
-                            await self._producer.stop()
-                        except Exception as cleanup_err:  # noqa: BLE001 — boundary: logs warning and degrades
-                            logger.warning(
-                                "Cleanup failed for Kafka producer stop: %s",
-                                cleanup_err,
-                                exc_info=True,
-                            )
-                    self._producer = None
-                # Record failure (circuit breaker lock required)
-                async with self._circuit_breaker_lock:
-                    await self._record_circuit_failure(
-                        operation="start", correlation_id=correlation_id
-                    )
-                # Sanitize servers for safe logging (remove credentials)
-                sanitized_servers = self._sanitize_bootstrap_servers(
-                    self._bootstrap_servers
-                )
-                timeout_ctx = ModelTimeoutErrorContext(
-                    transport_type=EnumInfraTransportType.KAFKA,
-                    operation="start",
-                    target_name=f"kafka.{self._environment}",
-                    correlation_id=correlation_id,
-                    timeout_seconds=self._timeout_seconds,
-                )
-                logger.warning(
-                    f"Timeout connecting to Kafka after {self._timeout_seconds}s",
-                    extra={
-                        "environment": self._environment,
-                        "correlation_id": str(correlation_id),
-                    },
-                )
-                raise InfraTimeoutError(
-                    f"Timeout connecting to Kafka after {self._timeout_seconds}s",
-                    context=timeout_ctx,
-                    servers=sanitized_servers,
-                ) from e
-
             except Exception as e:
                 # Clean up producer on failure to prevent resource leak (thread-safe)
                 async with self._producer_lock:
                     if self._producer is not None:
-                        try:
-                            await self._producer.stop()
-                        except Exception as cleanup_err:  # noqa: BLE001 — boundary: logs warning and degrades
-                            logger.warning(
-                                "Cleanup failed for Kafka producer stop: %s",
-                                cleanup_err,
-                                exc_info=True,
-                            )
+                        await self._stop_producer(self._producer, "start")
                     self._producer = None
                 # Record failure (circuit breaker lock required)
                 async with self._circuit_breaker_lock:
@@ -1014,6 +977,26 @@ class EventBusKafka(
                 sanitized_servers = self._sanitize_bootstrap_servers(
                     self._bootstrap_servers
                 )
+                if isinstance(e, TimeoutError):
+                    timeout_ctx = ModelTimeoutErrorContext(
+                        transport_type=EnumInfraTransportType.KAFKA,
+                        operation="start",
+                        target_name=f"kafka.{self._environment}",
+                        correlation_id=correlation_id,
+                        timeout_seconds=self._timeout_seconds,
+                    )
+                    logger.warning(
+                        f"Timeout connecting to Kafka after {self._timeout_seconds}s",
+                        extra={
+                            "environment": self._environment,
+                            "correlation_id": str(correlation_id),
+                        },
+                    )
+                    raise InfraTimeoutError(
+                        f"Timeout connecting to Kafka after {self._timeout_seconds}s",
+                        context=timeout_ctx,
+                        servers=sanitized_servers,
+                    ) from e
                 context = ModelInfraErrorContext.with_correlation(
                     correlation_id=correlation_id,
                     transport_type=EnumInfraTransportType.KAFKA,
@@ -1159,6 +1142,14 @@ class EventBusKafka(
                     logger.warning(f"Error stopping producer: {e}")
                 self._producer = None
 
+        if self._discarded_producer_stops:
+            _, unfinished = await asyncio.wait(
+                set(self._discarded_producer_stops), timeout=self._timeout_seconds
+            )
+            for stop in unfinished:
+                stop.cancel()
+            await asyncio.gather(*unfinished, return_exceptions=True)
+
         # Clear subscribers
         async with self._lock:
             self._subscribers.clear()
@@ -1250,17 +1241,36 @@ class EventBusKafka(
         # Enforce ONEX canonical topic format (OMN-5209)
         await self._enforce_onex_topic_format(topic, headers.correlation_id)
 
-        # Check circuit breaker - propagate correlation_id from headers (thread-safe)
-        async with self._circuit_breaker_lock:
-            await self._check_circuit_breaker(
-                operation="publish", correlation_id=headers.correlation_id
+        try:
+            # Check circuit breaker - correlation_id from headers (thread-safe)
+            async with self._circuit_breaker_lock:
+                await self._check_circuit_breaker(
+                    operation="publish", correlation_id=headers.correlation_id
+                )
+
+            receipt = await self._publish_with_retry(
+                topic, key, value, self._model_headers_to_kafka(headers), headers
             )
+        except (Exception, asyncio.CancelledError) as error:
+            self._note_send(topic, type(error.__cause__ or error).__name__)
+            raise
+        self._note_send(topic)
+        return receipt
 
-        # Convert headers to Kafka format
-        kafka_headers = self._model_headers_to_kafka(headers)
+    def _note_send(self, topic: str, failure: str | None = None) -> None:
+        """Count a failed send; a sent record ends the topic's run (OMN-28731)."""
+        if failure is None:
+            del self._send_failure_runs[topic]
+            return
+        self._failed_sends[topic][failure] += 1
+        self._send_failure_runs[topic] += 1
 
-        # Publish with retry
-        return await self._publish_with_retry(topic, key, value, kafka_headers, headers)
+    async def _invoke_dlq_callbacks(self, event: ModelDlqEvent) -> None:
+        """A dead letter send is a send: count it before the callbacks."""
+        self._note_send(
+            event.dlq_topic, None if event.success else event.dlq_error_type
+        )
+        await super()._invoke_dlq_callbacks(event)
 
     async def transactional_producer(
         self, transactional_id: str
@@ -1340,53 +1350,33 @@ class EventBusKafka(
                 },
             )
 
-        except TimeoutError as e:
-            # Clean up the failed producer
-            if self._producer is not None:
-                try:
-                    await self._producer.stop()
-                except Exception as cleanup_err:  # noqa: BLE001 — boundary: logs warning and degrades
-                    logger.warning(
-                        "Cleanup failed for Kafka producer stop during recreation: %s",
-                        cleanup_err,
-                        exc_info=True,
-                    )
-            self._producer = None
-
-            logger.warning(
-                "Kafka producer recreation timed out: %s",
-                sanitize_error_message(e),
-                extra={
-                    "environment": self._environment,
-                    "correlation_id": str(correlation_id),
-                    "error": sanitize_error_message(e),
-                },
-            )
-            timeout_ctx = ModelTimeoutErrorContext(
-                transport_type=EnumInfraTransportType.KAFKA,
-                operation="recreate_producer_timeout",
-                target_name=f"kafka.{self._environment}",
-                correlation_id=correlation_id,
-                timeout_seconds=self._timeout_seconds,
-            )
-            raise InfraTimeoutError(
-                "Producer recreation timed out",
-                context=timeout_ctx,
-            ) from e
-
         except Exception as e:
             # Clean up the failed producer
             if self._producer is not None:
-                try:
-                    await self._producer.stop()
-                except Exception as cleanup_err:  # noqa: BLE001 — boundary: logs warning and degrades
-                    logger.warning(
-                        "Cleanup failed for Kafka producer stop during recreation: %s",
-                        cleanup_err,
-                        exc_info=True,
-                    )
+                await self._stop_producer(self._producer, "recreation")
             self._producer = None
 
+            if isinstance(e, TimeoutError):
+                logger.warning(
+                    "Kafka producer recreation timed out: %s",
+                    sanitize_error_message(e),
+                    extra={
+                        "environment": self._environment,
+                        "correlation_id": str(correlation_id),
+                        "error": sanitize_error_message(e),
+                    },
+                )
+                timeout_ctx = ModelTimeoutErrorContext(
+                    transport_type=EnumInfraTransportType.KAFKA,
+                    operation="recreate_producer_timeout",
+                    target_name=f"kafka.{self._environment}",
+                    correlation_id=correlation_id,
+                    timeout_seconds=self._timeout_seconds,
+                )
+                raise InfraTimeoutError(
+                    "Producer recreation timed out",
+                    context=timeout_ctx,
+                ) from e
             logger.warning(
                 "Failed to recreate Kafka producer: %s",
                 sanitize_error_message(e),
@@ -1405,6 +1395,35 @@ class EventBusKafka(
                     target_name=f"kafka.{self._environment}",
                 ),
             ) from e
+
+    async def _discard_producer(
+        self, failed: AIOKafkaProducer | None, stage: str
+    ) -> None:
+        """Drop the producer only while it is still the failing attempt's (OMN-20867).
+
+        No publish waits for the ``stop()``: it flushes first, and an idempotent
+        producer never expires a batch in flight, so it returns only when the
+        server does. ``close()`` collects the pending stops.
+        """
+        async with self._producer_lock:
+            if failed is None or self._producer is not failed:
+                return
+            self._producer = None
+        stop = asyncio.create_task(self._stop_producer(failed, stage))
+        self._discarded_producer_stops.add(stop)
+        stop.add_done_callback(self._discarded_producer_stops.discard)
+
+    async def _stop_producer(self, producer: AIOKafkaProducer, stage: str) -> None:
+        """Stop ``producer``; an error from ``stop()`` is logged, never raised."""
+        try:
+            await producer.stop()
+        except Exception as cleanup_err:  # noqa: BLE001 — boundary: logs warning and degrades
+            logger.warning(
+                "Cleanup failed for Kafka producer stop during %s: %s",
+                stage,
+                cleanup_err,
+                exc_info=True,
+            )
 
     async def _record_publish_circuit_failure(
         self, topic: str, correlation_id: UUID
@@ -1486,21 +1505,22 @@ class EventBusKafka(
             InfraConnectionError: If publish fails after all retries
         """
         last_exception: Exception | None = None
+        context = ModelInfraErrorContext.with_correlation(
+            correlation_id=headers.correlation_id,
+            transport_type=EnumInfraTransportType.KAFKA,
+            operation="publish",
+            target_name=f"kafka.{topic}",
+        )
 
         for attempt in range(self._max_retry_attempts + 1):
             if self._closing:
-                context = ModelInfraErrorContext.with_correlation(
-                    correlation_id=headers.correlation_id,
-                    transport_type=EnumInfraTransportType.KAFKA,
-                    operation="publish",
-                    target_name=f"kafka.{topic}",
-                )
                 raise InfraUnavailableError(
                     "Kafka event bus is shutting down",
                     context=context,
                     topic=topic,
                 )
 
+            producer: AIOKafkaProducer | None = None
             try:
                 # Acquire lock only for producer check and reference capture,
                 # then release before network I/O to avoid serializing all publishes.
@@ -1514,22 +1534,12 @@ class EventBusKafka(
                         if not self._started:
                             raise InfraUnavailableError(
                                 "Kafka event bus is shutting down",
-                                context=ModelInfraErrorContext.with_correlation(
-                                    correlation_id=headers.correlation_id,
-                                    transport_type=EnumInfraTransportType.KAFKA,
-                                    operation="publish",
-                                    target_name=f"kafka.{topic}",
-                                ),
+                                context=context,
                                 topic=topic,
                             )
                         raise InfraConnectionError(
                             "Kafka producer not initialized",
-                            context=ModelInfraErrorContext.with_correlation(
-                                correlation_id=headers.correlation_id,
-                                transport_type=EnumInfraTransportType.KAFKA,
-                                operation="publish",
-                                target_name=f"kafka.{topic}",
-                            ),
+                            context=context,
                         )
 
                 # Send outside lock to allow concurrent publishes.
@@ -1543,34 +1553,26 @@ class EventBusKafka(
                 # spurious error log during shutdown.  The _closing re-check
                 # below narrows the window.
                 if self._closing:
-                    context = ModelInfraErrorContext.with_correlation(
-                        correlation_id=headers.correlation_id,
-                        transport_type=EnumInfraTransportType.KAFKA,
-                        operation="publish",
-                        target_name=f"kafka.{topic}",
-                    )
                     raise InfraUnavailableError(
                         "Kafka event bus is shutting down",
                         context=context,
                         topic=topic,
                     )
 
-                future = await producer.send(
-                    # PHYSICAL name: the canonical suffix was validated and
-                    # logged above, and the namespace is applied here so a
-                    # namespaced runtime cannot publish onto the shared
-                    # unprefixed topic (OMN-18891).
-                    self.resolve_bus_binding(topic).physical_topic,
-                    value=value,
-                    key=key,
-                    headers=kafka_headers,
-                )
-
-                # Wait for completion outside lock to allow other operations
-                record_metadata = await asyncio.wait_for(
-                    future,
-                    timeout=self._timeout_seconds,
-                )
+                # OMN-20867: one bound over send() and the acknowledgement. A
+                # send() on a producer stopped while the server was away never
+                # resolves its metadata wait.
+                async with asyncio.timeout(self._timeout_seconds):
+                    future = await producer.send(
+                        # PHYSICAL name: the canonical suffix was validated
+                        # above; a namespaced runtime must not publish onto the
+                        # shared unprefixed topic (OMN-18891).
+                        self.resolve_bus_binding(topic).physical_topic,
+                        value=value,
+                        key=key,
+                        headers=kafka_headers,
+                    )
+                    record_metadata = await future
 
                 # Success - reset circuit breaker (thread-safe)
                 async with self._circuit_breaker_lock:
@@ -1602,18 +1604,7 @@ class EventBusKafka(
                 )
 
             except TimeoutError as e:
-                # Clean up producer on timeout to prevent resource leak (thread-safe)
-                async with self._producer_lock:
-                    if self._producer is not None:
-                        try:
-                            await self._producer.stop()
-                        except Exception as cleanup_err:  # noqa: BLE001 — boundary: logs warning and degrades
-                            logger.warning(
-                                "Cleanup failed for Kafka producer stop during publish: %s",
-                                cleanup_err,
-                                exc_info=True,
-                            )
-                    self._producer = None
+                await self._discard_producer(producer, "publish")
                 last_exception = e
                 await self._record_publish_circuit_failure(
                     topic, headers.correlation_id
@@ -1730,18 +1721,9 @@ class EventBusKafka(
                 #    onex-dev it was the whole mechanism by which one poison
                 #    event opened the shared breaker 108 times in two hours.
                 last_exception = e
-                async with self._producer_lock:
-                    if self._producer is not None:
-                        try:
-                            await self._producer.stop()
-                        except Exception as cleanup_err:  # noqa: BLE001 — boundary: logs warning and degrades
-                            logger.warning(
-                                "Cleanup failed for Kafka producer stop during "
-                                "idempotent-producer state reset: %s",
-                                cleanup_err,
-                                exc_info=True,
-                            )
-                    self._producer = None
+                await self._discard_producer(
+                    producer, "idempotent-producer state reset"
+                )
                 logger.warning(
                     "Idempotent producer state rejected by broker on publish "
                     "(attempt %d/%d) — discarding the producer so the next "
@@ -1755,19 +1737,6 @@ class EventBusKafka(
                         "topic": topic,
                         "correlation_id": str(headers.correlation_id),
                         "error_type": type(e).__name__,
-                    },
-                )
-
-            except KafkaError as e:  # NOTE: UnknownTopicOrPartitionError, MessageSizeTooLargeError and every member of _IDEMPOTENT_PRODUCER_FATAL_ERRORS are KafkaError subclasses — all those handlers MUST appear before this block
-                last_exception = e
-                await self._record_publish_circuit_failure(
-                    topic, headers.correlation_id
-                )
-                logger.warning(
-                    f"Kafka error on publish (attempt {attempt + 1}/{self._max_retry_attempts + 1}): {e}",
-                    extra={
-                        "topic": topic,
-                        "correlation_id": str(headers.correlation_id),
                     },
                 )
 
@@ -1791,13 +1760,6 @@ class EventBusKafka(
                 delay *= jitter
                 await asyncio.sleep(delay)
 
-        # All retries exhausted - differentiate timeout vs connection errors
-        context = ModelInfraErrorContext.with_correlation(
-            correlation_id=headers.correlation_id,
-            transport_type=EnumInfraTransportType.KAFKA,
-            operation="publish",
-            target_name=f"kafka.{topic}",
-        )
         if isinstance(last_exception, TimeoutError):
             timeout_ctx = ModelTimeoutErrorContext(
                 transport_type=EnumInfraTransportType.KAFKA,
@@ -2979,11 +2941,6 @@ class EventBusKafka(
     # OMN-17379: bounding the offset withhold
     # ------------------------------------------------------------------
 
-    @staticmethod
-    def _projection_failure_fingerprint(exc: BaseException) -> str:
-        """Identify a failure so "the same refusal again" is decidable (OMN-23024)."""
-        return projection_failure_fingerprint(exc)
-
     def _record_projection_withhold(
         self,
         key: tuple[str, int, int, str],
@@ -3009,16 +2966,6 @@ class EventBusKafka(
             # direction: it can delay a release, never cause an early one.
             self._projection_withholds.popitem(last=False)
         return count
-
-    def _clear_projection_withhold(self, key: tuple[str, int, int, str]) -> None:
-        """Forget a coordinate's history.
-
-        Called when the record projects successfully and when it is
-        dead-lettered. Without the first, a record that failed during an outage
-        would carry that history and be released early on a later, unrelated
-        refusal.
-        """
-        self._projection_withholds.pop(key, None)
 
     async def _await_dispatch_within_deadline(
         self,
@@ -3274,7 +3221,9 @@ class EventBusKafka(
             # leftover count would release a later record early.
             if record_coordinate is not None:
                 handled = (topic, *record_coordinate, subscription_id)
-                self._clear_projection_withhold(handled)
+                # Without this, a record that failed during an outage keeps that
+                # history and is released early on a later, unrelated refusal.
+                self._projection_withholds.pop(handled, None)
                 self._failed_deliveries.clear(handled)
         except DispatchDeadlineExceededError as deadline_error:
             # OMN-19355: the handler is still running, abandoned, and will not
@@ -3339,21 +3288,40 @@ class EventBusKafka(
             # repaired, which is the intended outcome: `pr_merged_events` ran
             # green at TOTAL-LAG 0 for 24 days precisely because this path
             # returned True.
+            # OMN-28747: this arm runs once per redelivery, and rendering the
+            # stack each time was ~13 GB/day of CloudWatch ingestion from one
+            # onex-prod pod (read 2026-12-29). Only the first refusal of a
+            # record-and-fingerprint carries it; a changed failure is a new
+            # fingerprint and gets its own. An untracked record (no coordinate,
+            # ``withheld`` 0) cannot be deduplicated and always keeps it.
+            fingerprint = projection_failure_fingerprint(projection_error)
+            partition, offset = record_coordinate or (-1, -1)
+            withhold_key = (topic, partition, offset, subscription_id)
+            withheld = (
+                self._record_projection_withhold(withhold_key, fingerprint)
+                if record_coordinate is not None
+                else 0
+            )
+            context = {
+                "topic": topic,
+                "group_id": group_id,
+                "subscription_id": subscription_id,
+                "correlation_id": str(correlation_id),
+            }
             logger.exception(
                 "projection_not_materialized_offset_withheld topic=%s "
-                "subscription_id=%s correlation_id=%s -- a projection consumed "
-                "this event and wrote no row for a non-content reason; the "
-                "partition is rewound so the record is redelivered after the "
-                "write path is repaired (OMN-17379)",
+                "subscription_id=%s correlation_id=%s fingerprint=%s repeat=%s "
+                "-- a projection consumed this event and wrote no row for a "
+                "non-content reason; the partition is rewound so the record is "
+                "redelivered after the write path is repaired (OMN-17379); after "
+                "repeat=1 the stack suppressed per OMN-28747",
                 topic,
                 subscription_id,
                 str(correlation_id),
-                extra={
-                    "topic": topic,
-                    "group_id": group_id,
-                    "subscription_id": subscription_id,
-                    "correlation_id": str(correlation_id),
-                },
+                fingerprint,
+                withheld,
+                exc_info=withheld <= 1,
+                extra=context,
             )
             # OMN-17379 (bound): withholding forever is its own outage. The arm
             # above is right for a TRANSIENT write-path failure -- the record is
@@ -3376,10 +3344,6 @@ class EventBusKafka(
             # changed failure resets the count, and a successful projection
             # clears it, so nothing that is still progressing is discarded.
             if record_coordinate is not None:
-                partition, offset = record_coordinate
-                fingerprint = self._projection_failure_fingerprint(projection_error)
-                withhold_key = (topic, partition, offset, subscription_id)
-                withheld = self._record_projection_withhold(withhold_key, fingerprint)
                 bound = self._config.projection_withhold_max_redeliveries
                 if withheld > bound:
                     reason = (
@@ -3410,9 +3374,9 @@ class EventBusKafka(
                     # stalling, because a record that exists nowhere is worse
                     # than a feed that is visibly stuck.
                     if dlq_result is not False:
-                        self._clear_projection_withhold(withhold_key)
+                        self._projection_withholds.pop(withhold_key, None)
                         # TRY400 suppressed: the refusal's traceback was already
-                        # emitted by the ``logger.exception`` above this block.
+                        # emitted on its first delivery, by the line above this block.
                         # This line reports the RELEASE outcome, not a second
                         # copy of that stack.
                         logger.error(  # noqa: TRY400
@@ -3429,10 +3393,7 @@ class EventBusKafka(
                             withheld,
                             bound,
                             extra={
-                                "topic": topic,
-                                "group_id": group_id,
-                                "subscription_id": subscription_id,
-                                "correlation_id": str(correlation_id),
+                                **context,
                                 "partition": partition,
                                 "offset": offset,
                                 "withheld": withheld,
@@ -4987,7 +4948,10 @@ class EventBusKafka(
                 - topic_count: Number of topics with subscribers
                 - consumer_count: Number of active consumers
                 - degraded: OMN-19355, True while any abandoned dispatch is
-                  still running and the orphan limit is not reached
+                  still running and the orphan limit is not reached, or while
+                  publish is degraded
+                - publish: OMN-28731, failed sends by topic and failure kind,
+                  and the topics whose run of failures reached the limit
                 - dispatch_deadline: OMN-19355 ``ModelDispatchDeadlineStatus``
                   dump; at the orphan limit ``healthy`` is False
         """
@@ -5005,18 +4969,22 @@ class EventBusKafka(
         producer_healthy = False
         async with self._producer_lock:
             if self._producer is not None:
-                try:
-                    # Check if producer client is not closed
-                    producer_healthy = not getattr(self._producer, "_closed", True)
-                except Exception:  # noqa: BLE001 — boundary: returns degraded response
-                    producer_healthy = False
+                producer_healthy = not getattr(self._producer, "_closed", True)
 
         dispatch_deadline = self.dispatch_deadline_status()
+        limit = self._publish_failure_limit.degraded_after
+        failing = sorted(t for t, n in self._send_failure_runs.items() if n >= limit)
         return {
             "healthy": started
             and producer_healthy
             and dispatch_deadline.status != "unhealthy",
-            "degraded": dispatch_deadline.status == "degraded",
+            "degraded": dispatch_deadline.status == "degraded" or bool(failing),
+            "publish": {
+                "status": "degraded" if failing else "healthy",
+                "degraded_after": limit,
+                "degraded_topics": failing,
+                "failed_sends": {t: dict(k) for t, k in self._failed_sends.items()},
+            },
             "started": started,
             "environment": self._environment,
             "bootstrap_servers": self._sanitize_bootstrap_servers(

@@ -32,12 +32,11 @@ class ModelWorkflowReceiptReplayInput(BaseModel):
 
     workflow_id: UUID
     correlation_id: UUID
+    # The run's own number; answered only when the caller chose correlation_id.
+    run_correlation_id: UUID | None = None
     status: EnumWorkflowReceiptTerminalStatus
     terminal_model_used: str
     terminal_total_tokens: int
     terminal_latency_ms: int
     projection_row_hash: str
     terminal_event_hash: str
-
-
-__all__ = ["ModelWorkflowReceiptReplayInput"]
