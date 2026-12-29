@@ -28,7 +28,7 @@ handler_routing:
     - operation: consumer_attach.grade
       handler:
         name: HandlerConsumerAttachVerdictCompute
-        module: omnibase_infra.nodes.node_consumer_attach_verdict_compute.handler
+        module: omnibase_infra.handlers.handler_consumer_attach_verdict
       description: Pure grading of one set of readings.
       supported_operations: [consumer_attach.grade]
       input_model:

@@ -10,14 +10,14 @@ from collections.abc import Callable
 import pytest
 from pydantic import ValidationError
 
+from omnibase_infra.handlers.handler_consumer_attach_verdict import (
+    HandlerConsumerAttachVerdictCompute,
+)
 from omnibase_infra.models.health.model_consumer_attach_verdict_compute_request import (
     ModelConsumerAttachVerdictComputeRequest,
 )
 from omnibase_infra.models.health.model_dispatch_deadline_status import (
     ModelDispatchDeadlineStatus,
-)
-from omnibase_infra.nodes.node_consumer_attach_verdict_compute.handler import (
-    HandlerConsumerAttachVerdictCompute,
 )
 from tests.helpers.consumer_attach_verdict_checks import (
     COMMAND_TOPIC,

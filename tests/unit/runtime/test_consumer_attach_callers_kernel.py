@@ -18,7 +18,7 @@ import aiohttp
 import pytest
 
 from omnibase_infra.event_bus.event_bus_inmemory import EventBusInmemory
-from omnibase_infra.nodes.node_consumer_attach_verdict_compute.handler import (
+from omnibase_infra.handlers.handler_consumer_attach_verdict import (
     HandlerConsumerAttachVerdictCompute,
 )
 from omnibase_infra.protocols.protocol_consumer_attach_verdict import (

@@ -31,11 +31,11 @@ from omnibase_infra.event_bus.model_contract_attach_result import (
     ModelContractAttachResult,
 )
 from omnibase_infra.handlers.boot_readiness_checks import record_attach_gate
+from omnibase_infra.handlers.handler_consumer_attach_verdict import (
+    format_attach_summary,
+)
 from omnibase_infra.models.health.model_attach_contract_facts import (
     ModelAttachContractFacts,
-)
-from omnibase_infra.nodes.node_consumer_attach_verdict_compute.handler import (
-    format_attach_summary,
 )
 from omnibase_infra.runtime.health import contract_attach_readiness_gate as gate_module
 from omnibase_infra.runtime.models.model_contract_attach_gate_status import (

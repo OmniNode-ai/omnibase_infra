@@ -109,7 +109,7 @@ def contract_subscribes_a_command_topic(contract: ModelDiscoveredContract) -> bo
 
     A plain pass to the node, for the boot demand split.
     """
-    from omnibase_infra.nodes.node_consumer_attach_verdict_compute.handler import (
+    from omnibase_infra.handlers.handler_consumer_attach_verdict import (
         contract_is_required,
     )
 
@@ -123,7 +123,7 @@ def derive_required_contract_names(
 
     A plain pass to the node, kept while a test of another repository imports it.
     """
-    from omnibase_infra.nodes.node_consumer_attach_verdict_compute.handler import (
+    from omnibase_infra.handlers.handler_consumer_attach_verdict import (
         HandlerConsumerAttachVerdictCompute,
         attach_contract_facts,
     )
@@ -239,7 +239,7 @@ class ContractAttachReadinessGate:
         detail.pop("ready", None)
         if gate_status.failure is None:
             del detail["failure"]
-        from omnibase_infra.nodes.node_consumer_attach_verdict_compute.handler import (
+        from omnibase_infra.handlers.handler_consumer_attach_verdict import (
             format_attach_summary,
         )
 

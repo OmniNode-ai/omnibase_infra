@@ -9,17 +9,17 @@ from collections.abc import Iterable
 from typing import TypedDict, cast
 from unittest.mock import MagicMock, patch
 
+from omnibase_infra.handlers.handler_consumer_attach_verdict import (
+    HandlerConsumerAttachVerdictCompute,
+    attach_contract_facts,
+    grade_attach_readiness,
+)
 from omnibase_infra.models.health.model_attach_contract_facts import (
     ModelAttachContractFacts,
 )
 from omnibase_infra.models.health.model_expected_group import ModelExpectedGroup
 from omnibase_infra.models.health.model_runtime_health_check_event import (
     ModelRuntimeHealthCheckEvent,
-)
-from omnibase_infra.nodes.node_consumer_attach_verdict_compute.handler import (
-    HandlerConsumerAttachVerdictCompute,
-    attach_contract_facts,
-    grade_attach_readiness,
 )
 from omnibase_infra.protocols import ProtocolEventBusLike
 from omnibase_infra.runtime.auto_wiring.models import ModelAutoWiringManifest

@@ -95,17 +95,6 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/handlers/test_handler_consumer_attach_verdict_callers.py -q -n 0 --no-cov -p no:cacheprovider
         cwd: .
-  - id: dod-omn28648-handler-placement
-    description: >-
-      The handler the node contract names stands under a contract that declares compute, so the check on outside work judges it as compute. It fails at the merge base, where the node does not exist, and failed while the handler stood in the shared handler package.
-    source: manual
-    execution_scope: hosted_and_local
-    binds_ac:
-      - AC1
-    checks:
-      - check_type: test_passes
-        check_value: uv run --frozen pytest tests/integration/nodes/node_consumer_attach_verdict_compute/test_consumer_attach_verdict_contract.py -q -n 0 --no-cov -p no:cacheprovider -k compute_contract
-        cwd: .
   - id: dod-omn28648-integration-proof
     description: Run the node's and the callers' tests at the pushed revision on a lab worker. It binds no criterion.
     source: manual

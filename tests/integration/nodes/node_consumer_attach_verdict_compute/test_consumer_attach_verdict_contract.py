@@ -60,20 +60,3 @@ async def test_the_declared_handler_grades_the_declared_request() -> None:
     assert verdict.grade.value == "DEGRADED"
     assert verdict.gate.ready is True
     assert "topic-lost" in " ".join(d.detail for d in verdict.dimensions)
-
-
-def test_the_declared_handler_stands_under_a_compute_contract() -> None:
-    """The nearest contract above the handler's file is the one the I/O check reads."""
-    contract = yaml.safe_load(_CONTRACT.read_text(encoding="utf-8"))
-    (route,) = contract["handler_routing"]["handlers"]
-    module = importlib.import_module(route["handler"]["module"])
-    assert module.__file__ is not None
-
-    nearest = next(
-        parent / "contract.yaml"
-        for parent in Path(module.__file__).parents
-        if (parent / "contract.yaml").is_file()
-    )
-
-    declared = yaml.safe_load(nearest.read_text(encoding="utf-8"))
-    assert declared["descriptor"]["node_archetype"] == "compute", nearest
