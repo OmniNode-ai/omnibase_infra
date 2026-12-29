@@ -62,10 +62,9 @@ from omnibase_infra.runtime.health.contract_attach_readiness_gate import (
     ContractAttachReadinessGate,
     contract_subscribes_a_command_topic,
     derive_required_contract_names,
-    is_command_topic,
 )
 from omnibase_infra.runtime.runtime_host_process import RuntimeHostProcess
-from tests.helpers.consumer_attach_caller_args import gate_for_names
+from tests.helpers.consumer_attach_caller_args import gate_for_names, is_command_topic
 from tests.helpers.runtime_helpers import make_runtime_config
 
 
@@ -463,9 +462,8 @@ def test_kernel_feeds_the_gate_from_the_real_manifest_not_a_literal() -> None:
 
     assert (
         "ContractAttachReadinessGate(\n"
-        "                ModelAttachContractFacts.from_manifest(\n"
-        "                    auto_wiring_manifest_for_subscriptions\n"
-        "                ),\n" in source
+        "                attach_contract_facts(auto_wiring_manifest_for_subscriptions),\n"
+        in source
     ), (
         "the kernel must derive the required set from "
         "auto_wiring_manifest_for_subscriptions -- the same manifest object "

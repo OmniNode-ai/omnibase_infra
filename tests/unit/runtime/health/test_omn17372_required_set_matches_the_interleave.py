@@ -95,10 +95,13 @@ from omnibase_infra.runtime.health.contract_attach_readiness_gate import (
     ContractAttachReadinessGate,
     contract_subscribes_a_command_topic,
     derive_required_contract_names,
-    is_command_topic,
 )
 from omnibase_infra.runtime.message_dispatch_engine import MessageDispatchEngine
-from tests.helpers.consumer_attach_caller_args import gate_for_manifest, gate_for_names
+from tests.helpers.consumer_attach_caller_args import (
+    gate_for_manifest,
+    gate_for_names,
+    is_command_topic,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -422,7 +425,7 @@ def test_control_a_shipped_contract_that_does_declare_handler_routing() -> None:
     assert "handler_routing" in contract
 
 
-def test_no_shipped_contract_is_required_that_boot_provably_skips(
+def test_no_shipped_contract_subscribes_a_command_topic_that_boot_provably_skips(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The ticket's property, over the REAL manifest: required ⊆ attempted.

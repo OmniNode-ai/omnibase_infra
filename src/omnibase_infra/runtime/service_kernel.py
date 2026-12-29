@@ -145,7 +145,6 @@ from omnibase_infra.errors import (
 from omnibase_infra.event_bus.event_bus_inmemory import EventBusInmemory
 from omnibase_infra.event_bus.event_bus_kafka import EventBusKafka
 from omnibase_infra.event_bus.kafka_auth import build_aiokafka_auth_kwargs_from_env
-from omnibase_infra.event_bus.models.config import ModelKafkaEventBusConfig
 from omnibase_infra.event_bus.models.model_event_message import ModelEventMessage
 from omnibase_infra.handlers import boot_readiness_checks, boot_wiring_deferral
 from omnibase_infra.handlers import handler_kafka_topic_demand_source as dsrc
@@ -160,6 +159,7 @@ from omnibase_infra.handlers.deregistered_topic import provision_deregistered_to
 from omnibase_infra.handlers.event_bus_recovering import EventBusRecovering
 from omnibase_infra.handlers.handler_consumer_attach_verdict import (
     HandlerConsumerAttachVerdictCompute,
+    attach_contract_facts,
 )
 from omnibase_infra.handlers.handler_package_announcer import (
     build_registered_events,
@@ -175,9 +175,6 @@ from omnibase_infra.handlers.handler_workspace_config_root_resolve import (
     HandlerWorkspaceConfigRootResolve,
 )
 from omnibase_infra.models import ModelNodeIdentity
-from omnibase_infra.models.health.model_attach_contract_facts import (
-    ModelAttachContractFacts,
-)
 from omnibase_infra.models.health.model_llm_endpoint_health_config import (
     ModelLlmEndpointHealthConfig,
 )
@@ -2726,21 +2723,14 @@ async def bootstrap() -> int:
                 _health_boot_grace = float(
                     os.environ.get("RUNTIME_HEALTH_BOOT_GRACE_SECONDS", "120")
                 )
-                runtime_health_monitor = ServiceRuntimeHealthMonitor(
+                runtime_health_monitor = await ServiceRuntimeHealthMonitor.start_for_runtime(
                     # Why: Runtime wiring validates and narrows this payload shape before use.
                     event_bus=event_bus,  # type: ignore[arg-type]
                     check_interval_seconds=_health_interval,
                     boot_grace_seconds=_health_boot_grace,
                     attach_verdict=attach_verdict,
                     environment=environment,
-                    instance_id=ModelKafkaEventBusConfig.default().instance_id,
-                )
-                await runtime_health_monitor.start()
-                logger.info(
-                    "ServiceRuntimeHealthMonitor started "
-                    "(interval=%ds, correlation_id=%s)",
-                    int(_health_interval),
-                    correlation_id,
+                    correlation_id=correlation_id,
                 )
             except Exception:  # noqa: BLE001 — best-effort, never blocks startup
                 logger.warning(
@@ -4349,9 +4339,7 @@ async def bootstrap() -> int:
             # registered BEFORE the interleave runs so the whole wiring window
             # is honestly 503 rather than falsely 200.
             _contract_attach_gate = ContractAttachReadinessGate(
-                ModelAttachContractFacts.from_manifest(
-                    auto_wiring_manifest_for_subscriptions
-                ),
+                attach_contract_facts(auto_wiring_manifest_for_subscriptions),
                 attach_verdict=attach_verdict,
             )
             runtime.register_readiness_probe(

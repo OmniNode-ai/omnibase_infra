@@ -104,60 +104,16 @@ _ONEX_MIN_SEGMENTS: int = 5
 CONTRACT_ATTACH_PROBE_NAME: str = "contract_attach"
 
 
-def is_command_topic(topic: str) -> bool:
-    """Return True when *topic* is an ONEX command topic.
+def contract_subscribes_a_command_topic(contract: ModelDiscoveredContract) -> bool:
+    """Whether readiness requires ``contract``, as the node rules.
 
-    Convention: ``onex.<kind>.<producer>.<event-name>.v<n>`` with ``<kind>``
-    one of ``evt`` / ``cmd`` / ``intent``. Only ``cmd`` is a command.
-
-    Deliberately stricter than
-    ``handler_wiring._derive_message_category``: that function reads segment 1
-    without checking the ``onex`` prefix or the 5-segment shape, because it
-    only ever classifies topics that already passed topic-name validation. A
-    readiness requirement is a fail-closed decision about which contracts may
-    block traffic, so it demands the full canonical shape and treats anything
-    else as not-a-command (i.e. not required) rather than guessing.
+    A plain pass to the node, for the boot demand split.
     """
-    parts = topic.split(".")
-    return (
-        len(parts) >= _ONEX_MIN_SEGMENTS
-        and parts[0] == _ONEX_TOPIC_PREFIX
-        and parts[1] == _ONEX_COMMAND_KIND
+    from omnibase_infra.handlers.handler_consumer_attach_verdict import (
+        contract_is_required,
     )
 
-
-def contract_subscribes_a_command_topic(contract: ModelDiscoveredContract) -> bool:
-    """Return True when *contract* declares at least one command subscribe topic.
-
-    The two exclusions below are the ones decidable from the CONTRACT ALONE,
-    before any wiring runs. Both drop a contract the boot interleave provably
-    never attempts, so requiring it would wedge ``/ready`` at 503 forever. The
-    exclusions that are only decidable from the wiring REPORT (zero registered
-    dispatchers, a raw projection with no applier, an all-no-op dispatch) are
-    NOT guessed at here — the interleave reports those itself through
-    :meth:`ContractAttachReadinessGate.exclude`, which is the single authority.
-    """
-    event_bus = contract.event_bus
-    if event_bus is None:
-        return False
-    if event_bus.plugin_managed:
-        # OMN-10864: a plugin-managed contract owns its own subscription and is
-        # never attached by the boot interleave, so it can never report a
-        # result here. Requiring it would wedge /ready at 503 forever.
-        return False
-    if contract.handler_routing is None:
-        # OMN-17372: a contract with no handler_routing is SKIPPED by
-        # ``_prepare_contract_wiring`` ("No handler_routing declared in
-        # contract"), so ``subscribe_wired_contract_topics`` drops it at the
-        # outcome-is-not-WIRED filter and it can never report a result — the
-        # identical failure mode as plugin_managed above.
-        #
-        # The identical failure mode as plugin_managed: a contract with no
-        # handler_routing can never report a result, so requiring it would
-        # wedge /ready at 503 forever (measured on node_contract_resolver_bridge,
-        # whose subscribe declaration #3281 (OMN-18013) has since deleted).
-        return False
-    return any(is_command_topic(topic) for topic in event_bus.subscribe_topics)
+    return contract_is_required(contract)
 
 
 def derive_required_contract_names(
@@ -169,10 +125,11 @@ def derive_required_contract_names(
     """
     from omnibase_infra.handlers.handler_consumer_attach_verdict import (
         HandlerConsumerAttachVerdictCompute,
+        attach_contract_facts,
     )
 
     return ContractAttachReadinessGate(
-        ModelAttachContractFacts.from_manifest(manifest),
+        attach_contract_facts(manifest),
         attach_verdict=HandlerConsumerAttachVerdictCompute(),
     ).required_contract_names
 
@@ -282,7 +239,11 @@ class ContractAttachReadinessGate:
         detail.pop("ready", None)
         if gate_status.failure is None:
             del detail["failure"]
-        detail["summary"] = gate_status.summary_line()
+        from omnibase_infra.handlers.handler_consumer_attach_verdict import (
+            format_attach_summary,
+        )
+
+        detail["summary"] = format_attach_summary(gate_status)
         # OMN-26316: the lazy-start front door's serving set and wake failures,
         # reported only; ``ready`` is never changed by it.
         detail.update(lazy_start_serving_detail())
@@ -294,5 +255,4 @@ __all__: list[str] = [
     "ContractAttachReadinessGate",
     "contract_subscribes_a_command_topic",
     "derive_required_contract_names",
-    "is_command_topic",
 ]

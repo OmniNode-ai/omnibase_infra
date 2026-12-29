@@ -61,6 +61,9 @@ from omnibase_infra.handlers.boot_wiring_deferral import (
     make_deferred_contract_wirer,
     plan_boot_wiring_deferral,
 )
+from omnibase_infra.handlers.handler_consumer_attach_verdict import (
+    format_attach_summary,
+)
 from omnibase_infra.models import ModelNodeIdentity
 from omnibase_infra.runtime.auto_wiring import handler_wiring
 from omnibase_infra.runtime.auto_wiring.handler_wiring import (
@@ -552,7 +555,7 @@ async def test_error_chain_a_failed_first_request_shows_not_ready_then_attaches_
             deadline = time.monotonic() + DEMAND_START_SECONDS
             while time.monotonic() < deadline and not _HANDLED:
                 await asyncio.sleep(0.25)
-            shown = [snapshot.summary_line() for snapshot in gate_snapshots]
+            shown = [format_attach_summary(snapshot) for snapshot in gate_snapshots]
             assert any(
                 not snapshot.ready and "node_deferred" in snapshot.failed_contracts
                 for snapshot in gate_snapshots
@@ -562,7 +565,7 @@ async def test_error_chain_a_failed_first_request_shows_not_ready_then_attaches_
             )
             assert gate.status().ready is True, (
                 "the retried wiring never attached; "
-                f"status={gate.status().summary_line()!r}"
+                f"status={format_attach_summary(gate.status())!r}"
             )
             assert imported_modules.count("fake.deferred_module") == 1
             assert len(_HANDLED) == 1, (

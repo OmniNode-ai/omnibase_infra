@@ -31,6 +31,9 @@ from omnibase_infra.event_bus.model_contract_attach_result import (
     ModelContractAttachResult,
 )
 from omnibase_infra.handlers.boot_readiness_checks import record_attach_gate
+from omnibase_infra.handlers.handler_consumer_attach_verdict import (
+    format_attach_summary,
+)
 from omnibase_infra.models.health.model_attach_contract_facts import (
     ModelAttachContractFacts,
 )
@@ -184,7 +187,7 @@ def test_a_first_failure_says_the_roster_was_not_judged() -> None:
     assert "roster not judged" in status.failure
     assert status.required_contracts == ()
     assert status.attached_contracts == ()
-    assert "gate-text-501" in status.summary_line()
+    assert "gate-text-501" in format_attach_summary(status)
 
 
 def test_a_first_failure_does_not_raise_through_the_boot_reader(

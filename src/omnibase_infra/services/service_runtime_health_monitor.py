@@ -32,7 +32,8 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from functools import partial
-from typing import TYPE_CHECKING, Literal, NamedTuple
+from typing import TYPE_CHECKING, Literal, NamedTuple, Self
+from uuid import UUID
 
 from omnibase_core.models.events.model_event_envelope import ModelEventEnvelope
 from omnibase_infra.enums import EnumConsumerGroupPurpose
@@ -40,9 +41,12 @@ from omnibase_infra.enums.enum_attach_reading import EnumAttachReading
 from omnibase_infra.enums.enum_infra_transport_type import EnumInfraTransportType
 from omnibase_infra.enums.enum_reading_source import EnumReadingSource
 from omnibase_infra.errors import InfraConnectionError, ModelInfraErrorContext
-from omnibase_infra.event_bus.event_bus_kafka import effective_topic_group_id
+from omnibase_infra.event_bus.models.config import ModelKafkaEventBusConfig
 from omnibase_infra.handlers import lazy_start_projection_deferral as deferral
 from omnibase_infra.handlers import projection_noop_classification as noop
+from omnibase_infra.handlers.handler_consumer_attach_verdict import (
+    effective_topic_group_id,
+)
 from omnibase_infra.handlers.kafka_idle_topic_watches import idle_watched_topics
 from omnibase_infra.models import ModelNodeIdentity
 from omnibase_infra.models.health.model_attach_read_failure import (
@@ -517,6 +521,38 @@ class ServiceRuntimeHealthMonitor:
         ...
         await monitor.stop()
     """
+
+    @classmethod
+    async def start_for_runtime(
+        cls,
+        *,
+        event_bus: ProtocolEventBusLike | None,
+        check_interval_seconds: float,
+        boot_grace_seconds: float,
+        attach_verdict: ProtocolConsumerAttachVerdict,
+        environment: str,
+        correlation_id: UUID,
+    ) -> Self:
+        """Build and start the monitor of a booting runtime.
+
+        The instance id is the one a bus of the default config subscribes with;
+        a value that config refuses raises here, before anything starts.
+        """
+        monitor = cls(
+            event_bus=event_bus,
+            check_interval_seconds=check_interval_seconds,
+            boot_grace_seconds=boot_grace_seconds,
+            attach_verdict=attach_verdict,
+            environment=environment,
+            instance_id=ModelKafkaEventBusConfig.default().instance_id,
+        )
+        await monitor.start()
+        logger.info(
+            "ServiceRuntimeHealthMonitor started (interval=%ds, correlation_id=%s)",
+            int(check_interval_seconds),
+            correlation_id,
+        )
+        return monitor
 
     def __init__(
         self,

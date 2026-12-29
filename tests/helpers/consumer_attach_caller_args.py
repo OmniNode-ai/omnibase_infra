@@ -11,6 +11,8 @@ from unittest.mock import MagicMock, patch
 
 from omnibase_infra.handlers.handler_consumer_attach_verdict import (
     HandlerConsumerAttachVerdictCompute,
+    attach_contract_facts,
+    grade_attach_readiness,
 )
 from omnibase_infra.models.health.model_attach_contract_facts import (
     ModelAttachContractFacts,
@@ -66,9 +68,15 @@ def gate_for_names(names: Iterable[str]) -> ContractAttachReadinessGate:
 def gate_for_manifest(manifest: ModelAutoWiringManifest) -> ContractAttachReadinessGate:
     """The gate the kernel builds for ``manifest``."""
     return ContractAttachReadinessGate(
-        ModelAttachContractFacts.from_manifest(manifest),
+        attach_contract_facts(manifest),
         attach_verdict=HandlerConsumerAttachVerdictCompute(),
     )
+
+
+def is_command_topic(topic: str) -> bool:
+    """Whether a routed contract subscribing only ``topic`` is required."""
+    facts = ModelAttachContractFacts(name="probe", subscribe_topics=(topic,))
+    return bool(grade_attach_readiness((facts,), (), ()).required_contracts)
 
 
 def expected_groups(manifest: ModelAutoWiringManifest) -> list[ModelExpectedGroup]:
