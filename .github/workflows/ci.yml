@@ -714,7 +714,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      # OMN-28732: a hung checkout is cut off after 5 minutes and tried once more;
+      # a second failure still fails the job. Every checkout below does the same.
       - name: Checkout code
+        id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          fetch-depth: 0
+      - name: Checkout code (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           fetch-depth: 0
@@ -783,6 +794,15 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout code
+        id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          fetch-depth: 2
+      - name: Checkout code (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           fetch-depth: 2
@@ -818,6 +838,13 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout code
+        id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Checkout code (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
       - name: Install uv
@@ -868,6 +895,13 @@ jobs:
 
     steps:
       - name: Checkout code
+        id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Checkout code (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
       - name: Detect deploy-trigger / effect-assertion changes
@@ -1125,6 +1159,13 @@ jobs:
 
     steps:
       - name: Checkout code
+        id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Checkout code (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
       - name: Reject unallowlisted infra node handlers
@@ -1141,6 +1182,13 @@ jobs:
 
     steps:
       - name: Checkout code
+        id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Checkout code (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
       - name: Setup Python and uv
@@ -1185,6 +1233,13 @@ jobs:
 
     steps:
       - name: Checkout code
+        id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Checkout code (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
       - name: Setup Python and uv
@@ -1327,6 +1382,13 @@ jobs:
 
     steps:
       - name: Checkout code
+        id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Checkout code (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
       - name: Install uv
@@ -1394,6 +1456,13 @@ jobs:
 
     steps:
       - name: Checkout code
+        id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Checkout code (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
       - name: Setup Python and uv
@@ -1438,6 +1507,13 @@ jobs:
 
     steps:
       - name: Checkout code
+        id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Checkout code (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
       - name: Validate .trivyignore expiry
@@ -1489,6 +1565,15 @@ jobs:
 
     steps:
       - name: Checkout code
+        id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          fetch-depth: 0
+      - name: Checkout code (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           fetch-depth: 0
@@ -1607,6 +1692,13 @@ jobs:
 
     steps:
       - name: Checkout code
+        id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Checkout code (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
       - name: Setup Python and uv
@@ -1652,6 +1744,13 @@ jobs:
 
     steps:
       - name: Checkout code
+        id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Checkout code (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
       - name: Setup Python and uv
@@ -1742,6 +1841,13 @@ jobs:
 
     steps:
       - name: Checkout code
+        id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Checkout code (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
       - name: Setup Python and uv
@@ -1903,6 +2009,16 @@ jobs:
 
     steps:
       - name: Checkout omnibase_infra
+        id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          fetch-depth: 0
+          path: omnibase_infra
+      - name: Checkout omnibase_infra (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           fetch-depth: 0
@@ -2006,6 +2122,13 @@ jobs:
 
     steps:
       - name: Checkout code
+        id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Checkout code (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
       - name: Setup Python and uv
@@ -2053,6 +2176,13 @@ jobs:
 
     steps:
       - name: Checkout code
+        id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Checkout code (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
       - name: Setup Python and uv
@@ -2080,6 +2210,13 @@ jobs:
 
     steps:
       - name: Checkout code
+        id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Checkout code (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
       - name: Setup Python and uv
@@ -2134,6 +2271,13 @@ jobs:
 
     steps:
       - name: Checkout code
+        id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Checkout code (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
       - name: Setup Python and uv
@@ -2219,7 +2363,14 @@ jobs:
     name: Contract Path Pre-Flight
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Checkout (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
       - name: Verify all referenced contract paths exist
         run: |
@@ -2279,7 +2430,14 @@ jobs:
     # governs how the POLLER reads the job, and it cannot undo a `needs:`
     # cascade, which GitHub evaluates before the poller ever sees the run.
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Checkout (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
       - name: Install gh CLI
         run: |
@@ -2338,6 +2496,15 @@ jobs:
 
     steps:
       - name: Checkout code
+        id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          fetch-depth: 0
+      - name: Checkout code (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           fetch-depth: 0
@@ -2506,6 +2673,15 @@ jobs:
 
     steps:
       - name: Checkout code
+        id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          fetch-depth: 0
+      - name: Checkout code (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           fetch-depth: 0
@@ -2834,6 +3010,13 @@ jobs:
 
     steps:
       - name: Checkout code
+        id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Checkout code (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
       - name: Setup Python and uv
@@ -3130,6 +3313,19 @@ jobs:
 
     steps:
       - name: Checkout code (dev branch baseline)
+        id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: dev
+          sparse-checkout: |
+            config/validation/test-failure-baseline.yaml
+            scripts/check_test_failure_ratchet.py
+          sparse-checkout-cone-mode: false
+      - name: Checkout code (dev branch baseline) (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           ref: dev
@@ -3139,6 +3335,19 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: Checkout PR HEAD (for scripts)
+        id: checkout_2
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          clean: false
+          path: pr-head
+          sparse-checkout: |
+            scripts/check_test_failure_ratchet.py
+          sparse-checkout-cone-mode: false
+      - name: Checkout PR HEAD (for scripts) (second try)
+        if: steps.checkout_2.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           clean: false
@@ -3479,6 +3688,13 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Checkout repo
+        id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Checkout repo (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
       - name: Every reconciler proves movement by reading the surface back
@@ -3511,6 +3727,13 @@ jobs:
 
     steps:
       - name: Checkout repo
+        id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Checkout repo (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
       - name: Checkout omnibase_core
@@ -3556,6 +3779,13 @@ jobs:
 
     steps:
       - name: Checkout omnibase_infra
+        id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Checkout omnibase_infra (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
       - name: Set up Python
@@ -3619,6 +3849,13 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout code
+        id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Checkout code (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
       - name: Set up Python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
@@ -3666,6 +3903,15 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout code
+        id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          fetch-depth: 0
+      - name: Checkout code (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           fetch-depth: 0
@@ -3846,6 +4092,16 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: Checkout enforcement source
+        id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Checkout enforcement source (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           fetch-depth: 0
@@ -4412,6 +4668,15 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout code
+        id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          fetch-depth: 0
+      - name: Checkout code (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           fetch-depth: 0
@@ -4450,6 +4715,15 @@ jobs:
       OVERLAY_HOME_CHECKOUT: .overlay-home-main
     steps:
       - name: Checkout this pull request
+        id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - name: Checkout this pull request (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           persist-credentials: false
@@ -4506,6 +4780,15 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout code
+        id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          fetch-depth: 0
+      - name: Checkout code (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           fetch-depth: 0
@@ -4582,6 +4865,15 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout code
+        id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          fetch-depth: 0
+      - name: Checkout code (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           fetch-depth: 0
@@ -5127,6 +5419,15 @@ jobs:
 
     steps:
       - name: Checkout omnibase_infra
+        id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          path: omnibase_infra
+      - name: Checkout omnibase_infra (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           path: omnibase_infra
@@ -5260,6 +5561,13 @@ jobs:
 
     steps:
       - name: Checkout code
+        id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Checkout code (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
       - name: Setup Python and uv
@@ -5327,6 +5635,13 @@ jobs:
 
     steps:
       - name: Checkout code
+        id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Checkout code (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
       - name: Setup Python and uv
@@ -5428,6 +5743,13 @@ jobs:
 
     steps:
       - name: Checkout code
+        id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Checkout code (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
       - name: Setup Python and uv
@@ -5503,6 +5825,13 @@ jobs:
 
     steps:
       - name: Checkout code
+        id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Checkout code (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
       - name: Setup Python and uv
@@ -5535,7 +5864,16 @@ jobs:
     name: Writer-Migration Coupling Check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          fetch-depth: 0
+      - name: Checkout (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           fetch-depth: 0
 
@@ -5569,7 +5907,16 @@ jobs:
     name: Node Migration Declaration Check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          fetch-depth: 0
+      - name: Checkout (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           fetch-depth: 0
 
@@ -5700,7 +6047,14 @@ jobs:
           --health-retries 10
 
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Checkout (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
       - name: Setup Python and uv
         uses: ./.github/actions/setup-python-uv
@@ -6394,7 +6748,14 @@ jobs:
           echo "Postgres ready on host port ${port}."
 
       # OMN-20543: checked out here so the local action below exists.
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Checkout (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
       - name: Resolve the interface this runner reaches published ports on
         id: service_host
@@ -6602,7 +6963,16 @@ jobs:
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - id: checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          fetch-depth: 0
+      - name: Checkout (second try)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 5
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           fetch-depth: 0
       - name: Setup Python and uv

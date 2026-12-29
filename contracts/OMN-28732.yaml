@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: 2026 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: "1.0.0"
+ticket_id: "OMN-28732"
+title: "A hung checkout step is cut off and tried once more instead of failing the merge queue entry"
+summary: >-
+  In the CI workflow, a checkout of this repository is cut off after 5 minutes and tried once more; a second failure still fails the job. Fourteen jobs keep a single try because an existing test or hook holds their steps as they are; they are listed in the test and none of those checks is changed. The hosted-run proof (AC2) is not delivered here.
+delivers: [AC1]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: "req-omn28732-checkout-limit"
+    statement: "A hung checkout step is limited and retried once, and a second failure still fails the job."
+    acceptance:
+      - id: "AC1"
+        statement: "AC1: isolated: the shared checkout place the jobs use gives the checkout step a time limit and one retry, a second failure still fails the job, and no check is weakened -- falsifier: uv run pytest tests/ci/test_checkout_step_time_limit_and_retry.py -q fails at the merge base, where the step has neither, and passes on the change"
+evidence_requirements: []
+context:
+  ac_binding_provenance:
+    dod-omn28732-checkout-limit:
+      - label: AC1
+        criterion_hash: dde7d27d95b887f6f39e57f7ff1952134ebc29e4537464f6c29f3794ea39762b
+        proposed_by: lane=q-checkout28732-0825
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: "dod-omn28732-checkout-limit"
+    description: >-
+      Every checkout of this repository in the CI workflow, outside the fourteen jobs the test lists, carries a 5 minute limit and one identical second try that may not continue on error. The test fails at the merge base.
+    source: "manual"
+    binds_ac: [AC1]
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run pytest tests/ci/test_checkout_step_time_limit_and_retry.py -q"
+        cwd: "."
