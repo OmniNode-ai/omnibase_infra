@@ -5645,21 +5645,12 @@ def configure_logging() -> None:
         ONEX_LOG_LEVEL: Logging level (DEBUG, INFO, WARNING, ERROR, CRITICAL)
             Default: INFO
 
-    Log Format Example:
-        2025-01-15 10:30:45 [INFO] omnibase_infra.runtime.service_kernel: ONEX Kernel v0.1.0
-        2025-01-15 10:30:45 [DEBUG] omnibase_infra.runtime.service_kernel: Runtime config loaded
-            (correlation_id=123e4567-e89b-12d3-a456-426614174000)
-
     Structured Logging Extras:
         All log calls support structured extras for observability:
         - correlation_id: UUID for distributed tracing
         - duration_seconds: Operation timing metrics
         - error_type: Exception class name for error analysis
         - Custom fields: Any JSON-serializable data
-
-    Example:
-        >>> configure_logging()
-        >>> logger.info("Operation completed", extra={"duration_seconds": 1.234})
     """
     log_level = os.getenv("ONEX_LOG_LEVEL", "INFO").upper()
 
@@ -5678,6 +5669,9 @@ def configure_logging() -> None:
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
         datefmt="%Y-%m-%d %H:%M:%S",
     )
+
+    # OMN-28167: this library logger prints every subscribed topic at INFO.
+    logging.getLogger("aiokafka.consumer.subscription_state").setLevel("WARNING")
 
     # OMN-17423: attach the credential redaction filter to every handler
     # basicConfig just installed. This is the single shared bootstrap for
