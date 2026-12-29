@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: 2026 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: "1.0.0"
+ticket_id: OMN-28731
+title: "A failed publish is counted and shows in the member health"
+summary: >-
+  The shared Kafka publish path, the dead letter send included, counts each failed send by topic and failure kind. The bus health names publish degraded after a run of failures on one topic, at a limit the settings store record runtime_publish_failure_limit replaces. The lab alarm (AC2) and the running-member reading (AC3) stay open.
+delivers: [AC1]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+context:
+  ac_binding_provenance:
+    dod-omn28731-publish-failure-counted:
+      - label: "AC1"
+        criterion_hash: "fa6851341228f0f15ffcc76c3560644802813e5ffeaa072f652e8ce8f9830bb6"
+        proposed_by: "lane=q-pubfail28731-0825"
+requirements:
+  - id: req-omn28731-publish-failure-counted
+    statement: A failed send is counted and repeated failures show in the member health.
+    acceptance:
+      - id: AC1
+        statement: "AC1: isolated: the shared publish path counts each failed send by topic and failure kind, and the member health names the part degraded after repeated failures, with the limit read from the settings store"
+evidence_requirements:
+  - kind: tests
+    description: The publish failure tests pass at the head.
+    command: uv run --frozen pytest tests/unit/event_bus/test_publish_failure_counted.py tests/integration/event_bus/test_publish_failure_member_health_omn28731.py -q --no-cov -n 0
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn28731-publish-failure-counted
+    description: >-
+      Failed sends counted by topic and kind, the publish part degraded at the stored limit, a sent record ending the run, a failed dead letter send counted, and the runtime member health answer carrying them. Fails at the merge base.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: |-
+          uv run --frozen pytest tests/unit/event_bus/test_publish_failure_counted.py tests/integration/event_bus/test_publish_failure_member_health_omn28731.py -q --no-cov -n 0
+        cwd: .
