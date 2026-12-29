@@ -10,10 +10,10 @@ delivers:
   - AC6
 requirements:
   - id: req-omn19233-late-receipt-rerun
-    statement: A receipt not yet written at the first gate read is refused as absent or pending, and the re-run after the PASS is accepted.
+    statement: A receipt not yet written at the first gate read is refused as absent, and the re-run after the PASS is accepted.
     acceptance:
       - id: AC6
-        statement: 'AC6: late-arriving receipt is refused absent or pending and passes on the re-run -- falsifier: uv run pytest tests/scripts/ci/test_lab_pass_receipt.py -k late_arriving_receipt_rerun -q'
+        statement: 'AC6: A lab-dev receipt not yet written when the gate first reads is refused ABSENT, and the delivery is accepted on the re-run after the lab-dev PASS uploads -- falsifier: uv run pytest tests/scripts/ci/test_lab_pass_receipt.py -k late_arriving_receipt_rerun -q reproduces the measured 4aca83d9 ordering (the gate read at 19:44:29Z refuses ABSENT; the PASS is written at 19:47:04Z; the re-run read passes) and the 3e4aaded R1 case (attempt 1 wrote no receipt, the gate reads ABSENT, and the re-run after the attempt-2 PASS passes).'
 evidence_requirements:
   - kind: tests
     description: The late-arriving receipt orderings are read through the gate and the re-run selector.
@@ -39,8 +39,8 @@ dod_evidence:
     execution_scope: local_done_gate
     ac_bindings:
       - label: AC6
-        criterion_hash: sha256:994ffdc7d608314670629ea2920d3c45bdb15afa40174a29e99ddb75a85fc534
-        proposed_by: lane=q-gatererun19233-1630
+        criterion_hash: sha256:ac650cbd6051396e8796ab31320428d1aaa0d89d028b27217afc419b59d157a9
+        proposed_by: lane=q-fix7071-0048
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/scripts/ci/test_lab_pass_receipt.py -k late_arriving_receipt_rerun -q -n 0 --no-cov -p no:cacheprovider
