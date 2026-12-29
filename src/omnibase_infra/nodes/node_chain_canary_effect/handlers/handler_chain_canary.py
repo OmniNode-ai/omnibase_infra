@@ -85,6 +85,7 @@ import os
 import sys
 import time
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -94,6 +95,9 @@ from omnibase_core.enums.enum_delegation_traffic_class import (
 from omnibase_core.models.delegation.wire import ModelDelegationProvenance
 from omnibase_infra.enums import EnumHandlerType, EnumHandlerTypeCategory
 from omnibase_infra.enums.generated.enum_omnimarket_topic import EnumOmnimarketTopic
+from omnibase_infra.handlers.c16_gateway_http import send_once_more_if_unanswered
+from omnibase_infra.models.model_c16_submit_request import ModelC16SubmitRequest
+from omnibase_infra.models.model_c16_submitted import ModelC16Submitted
 from omnibase_infra.nodes.node_chain_canary_effect.deploy_agent_window import (
     deploys_in_window,
     lane_ready_via_httpx,
@@ -1002,6 +1006,9 @@ def _lookup_ledger_dsn_env(name: str) -> str:
     return os.environ.get(name, "")  # ONEX_EXCLUDE
 
 
+_C16_AUTH_UNAVAILABLE_DETAIL = "authentication is temporarily unavailable"
+
+
 class HandlerChainCanary:
     """Fire one live delegation and report whether the chain carried it."""
 
@@ -1069,6 +1076,68 @@ class HandlerChainCanary:
     @property
     def handler_category(self) -> EnumHandlerTypeCategory:
         return EnumHandlerTypeCategory.EFFECT
+
+    @staticmethod
+    def submit_c16(request: ModelC16SubmitRequest) -> ModelC16Submitted:
+        """Submit a C16 delegation; once more when it could not be authenticated.
+
+        OMN-18925: run 52326451164 graded all three C16 probes SKIP after the
+        gateway answered the submits 503. That answer is given before a run is
+        admitted, so the second send takes a new correlation id and is the one
+        graded; the refused send is kept beside it. Any other refusal is graded
+        as answered, and a submit with no answer keeps its own resend under the
+        same correlation id (OMN-27952).
+        """
+        first, unauthenticated = HandlerChainCanary._send_c16(request)
+        if not unauthenticated or request.refusal_pause_seconds is None:
+            return first
+        time.sleep(request.refusal_pause_seconds)
+        second, _ = HandlerChainCanary._send_c16(request)
+        return replace(second, refused=(first,))
+
+    @staticmethod
+    def c16_refused_attempts(submitted: ModelC16Submitted) -> list[dict[str, object]]:
+        """The C16 record rows of the sends refused before ``submitted``."""
+        return [
+            {
+                "correlation_id": refused.correlation_id,
+                "workflow_id": refused.workflow_id,
+                "status": None,
+                "error": refused.error,
+                "retry_reason": _C16_AUTH_UNAVAILABLE_DETAIL,
+                "submit_resent": refused.resent,
+            }
+            for refused in submitted.refused
+        ]
+
+    @staticmethod
+    def _send_c16(request: ModelC16SubmitRequest) -> tuple[ModelC16Submitted, bool]:
+        """One submission, and whether it could not be authenticated."""
+        correlation_id = str(uuid4())
+        sent = {**request.body, "correlation_id": correlation_id}
+        (status, body, error), resent = send_once_more_if_unanswered(
+            lambda: request.http(
+                "POST",
+                request.url,
+                api_key=request.api_key,
+                body=sent,
+                timeout=request.timeout,
+            )
+        )
+        answered = body if isinstance(body, dict) else {}
+        workflow_id = answered.get("workflow_id")
+        if not isinstance(workflow_id, str) or not workflow_id.strip():
+            workflow_id = None
+        if status != 202 and error is None:
+            # The gateway's own refusal (never the request), so a red names its cause.
+            error = f"submit answered {status}: {str(body)[:200] or 'no body'}"
+        submitted = ModelC16Submitted(
+            status, workflow_id, correlation_id, error, resent
+        )
+        unauthenticated = (
+            status == 503 and answered.get("detail") == _C16_AUTH_UNAVAILABLE_DETAIL
+        )
+        return submitted, unauthenticated
 
     async def handle(self, request: ModelChainCanaryRequest) -> ModelChainCanaryResult:
         # Re-read per run (ONEX_EXCLUDE, same rationale as the constructor): the

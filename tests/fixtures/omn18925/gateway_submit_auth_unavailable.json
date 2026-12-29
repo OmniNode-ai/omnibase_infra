@@ -1,0 +1,11 @@
+{
+  "_provenance": {
+    "captured_utc": "2026-12-28T19:02:00Z",
+    "source": "POST /v1/workflows answered in process by omnimarket node_workflow_gateway_effect http_app.create_app at commit 3952923f98c576b3803e81817cf86a3272d0cda5, with a caller identity resolver that raises. Recorded from the gateway code, not from a deployed lane: run 52326451164 (C16 stability lane, 2026-12-28T15:30Z) was reported answered this way, and the job log read for this fixture did not carry the line."
+  },
+  "response": {
+    "status": 503,
+    "content_type": "application/json",
+    "raw": "{\"detail\":\"authentication is temporarily unavailable\"}"
+  }
+}
