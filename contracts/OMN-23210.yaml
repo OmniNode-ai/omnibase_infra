@@ -20,6 +20,14 @@ evidence_requirements:
   - kind: tests
     description: The overlay reader tests pass at the pushed head.
     command: uv run --frozen pytest tests/unit/models/contracts/test_model_llm_endpoint_overlay.py -q --no-cov
+context:
+  ac_binding_provenance:
+    dod-omn23210-endpoint-model-field:
+      - label: AC12
+        criterion_hash: a9d8c30621b84fc0a7b4dce79cdcf210daf201fc520208a560437f3a8757597f
+        proposed_by: lane=q-fix7084-1455
+        accepted_by: lane=q-rd7084-0803
+        accepted_at: "2026-12-29T14:00:13Z"
 emergency_bypass:
   enabled: false
   justification: ''
