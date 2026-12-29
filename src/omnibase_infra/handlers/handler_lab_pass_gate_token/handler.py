@@ -10,10 +10,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from .model_lab_pass_gate_token_request import (
-    ModelLabPassGateLaneRead,
-    ModelLabPassGateTokenRequest,
-)
+from .model_lab_pass_gate_lane_read import ModelLabPassGateLaneRead
+from .model_lab_pass_gate_token_request import ModelLabPassGateTokenRequest
 from .model_lab_pass_gate_token_result import ModelLabPassGateTokenResult
 
 if TYPE_CHECKING:

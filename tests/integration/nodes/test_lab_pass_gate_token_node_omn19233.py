@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import importlib
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 import yaml
+from pydantic import ValidationError
 
 pytestmark = pytest.mark.integration
 
@@ -129,3 +131,33 @@ def test_delivery_gate_script_agrees_with_contract_route() -> None:
     payload = _both_absent()
     script = importlib.import_module("scripts.ci.lab_pass_receipt")
     assert script._decide_gate_token(**payload).token == _dispatch(payload).token
+
+
+_MODELS = "omnibase_infra.handlers.handler_lab_pass_gate_token"
+
+
+@pytest.mark.parametrize(
+    ("module", "name", "fields"),
+    [
+        ("model_lab_pass_gate_check", "ModelLabPassGateCheck", {"outcome": "ok"}),
+        (
+            "model_lab_pass_gate_receipt",
+            "ModelLabPassGateReceipt",
+            {"result": "PASS", "checks": ()},
+        ),
+        (
+            "model_lab_pass_gate_lane_read",
+            "ModelLabPassGateLaneRead",
+            {"lane": "k8s-dev", "kind": "absent", "receipt": None, "passed": False},
+        ),
+    ],
+)
+def test_read_models_are_frozen_and_ignore_unread_fields(
+    module: str, name: str, fields: dict[str, Any]
+) -> None:
+    model_cls = getattr(importlib.import_module(f"{_MODELS}.{module}"), name)
+    from_dict = model_cls.model_validate(fields | {"unread": 1})
+    from_object = model_cls.model_validate(SimpleNamespace(**fields, unread=1))
+    assert from_dict == from_object
+    with pytest.raises(ValidationError):
+        setattr(from_dict, next(iter(fields)), None)
