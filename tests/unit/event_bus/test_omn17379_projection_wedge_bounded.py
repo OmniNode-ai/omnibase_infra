@@ -488,9 +488,7 @@ class TestTheStackIsEmittedOncePerRefusalNotPerRedelivery:
     ) -> None:
         """Four identical refusals of one coordinate: one stack, three restatements."""
         caplog.set_level("ERROR", logger="omnibase_infra.event_bus.event_bus_kafka")
-        await _redeliver(
-            kafka_config, mock_producer, [_not_null() for _ in range(4)]
-        )
+        await _redeliver(kafka_config, mock_producer, [_not_null() for _ in range(4)])
 
         withheld = [
             r
@@ -498,14 +496,14 @@ class TestTheStackIsEmittedOncePerRefusalNotPerRedelivery:
             if "projection_not_materialized_offset_withheld" in r.getMessage()
         ]
         assert len(withheld) == 4, [r.getMessage()[:80] for r in withheld]
-        with_stack = [r for r in withheld if r.exc_info is not None]
+        with_stack = [r for r in withheld if r.exc_info]
         assert len(with_stack) == 1, (
             "the stack belongs to the first refusal of a coordinate; "
             f"{len(with_stack)} of {len(withheld)} carried one"
         )
-        assert withheld[0].exc_info is not None
+        assert withheld[0].exc_info
         for repeat in withheld[1:]:
-            assert repeat.exc_info is None
+            assert not repeat.exc_info
             assert "stack suppressed per OMN-28747" in repeat.getMessage()
             assert "fingerprint=" in repeat.getMessage()
 
@@ -534,7 +532,7 @@ class TestTheStackIsEmittedOncePerRefusalNotPerRedelivery:
             for r in caplog.records
             if "projection_not_materialized_offset_withheld" in r.getMessage()
         ]
-        with_stack = [r for r in withheld if r.exc_info is not None]
+        with_stack = [r for r in withheld if r.exc_info]
         assert len(with_stack) == 2, (
             "the first refusal and the changed one each own a stack; got "
             f"{len(with_stack)} of {len(withheld)}"
@@ -562,6 +560,4 @@ class TestTheStackIsEmittedOncePerRefusalNotPerRedelivery:
             for c in dlq_calls
             if c.get("failure_class") == EnumDlqFailureClass.PROJECTION_WEDGE_EXHAUSTED
         ]
-        assert len(wedges) == 1, (
-            f"one quarantine at bound {bound}, not {len(wedges)}"
-        )
+        assert len(wedges) == 1, f"one quarantine at bound {bound}, not {len(wedges)}"

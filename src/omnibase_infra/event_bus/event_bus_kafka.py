@@ -2968,11 +2968,6 @@ class EventBusKafka(
     # OMN-17379: bounding the offset withhold
     # ------------------------------------------------------------------
 
-    @staticmethod
-    def _projection_failure_fingerprint(exc: BaseException) -> str:
-        """Identify a failure so "the same refusal again" is decidable (OMN-23024)."""
-        return projection_failure_fingerprint(exc)
-
     def _record_projection_withhold(
         self,
         key: tuple[str, int, int, str],
@@ -2998,16 +2993,6 @@ class EventBusKafka(
             # direction: it can delay a release, never cause an early one.
             self._projection_withholds.popitem(last=False)
         return count
-
-    def _clear_projection_withhold(self, key: tuple[str, int, int, str]) -> None:
-        """Forget a coordinate's history.
-
-        Called when the record projects successfully and when it is
-        dead-lettered. Without the first, a record that failed during an outage
-        would carry that history and be released early on a later, unrelated
-        refusal.
-        """
-        self._projection_withholds.pop(key, None)
 
     async def _await_dispatch_within_deadline(
         self,
@@ -3263,7 +3248,9 @@ class EventBusKafka(
             # leftover count would release a later record early.
             if record_coordinate is not None:
                 handled = (topic, *record_coordinate, subscription_id)
-                self._clear_projection_withhold(handled)
+                # Without this, a record that failed during an outage keeps that
+                # history and is released early on a later, unrelated refusal.
+                self._projection_withholds.pop(handled, None)
                 self._failed_deliveries.clear(handled)
         except DispatchDeadlineExceededError as deadline_error:
             # OMN-19355: the handler is still running, abandoned, and will not
@@ -3328,83 +3315,41 @@ class EventBusKafka(
             # repaired, which is the intended outcome: `pr_merged_events` ran
             # green at TOTAL-LAG 0 for 24 days precisely because this path
             # returned True.
-            # OMN-28747: the STACK is the amplifier, not the withhold. This arm
-            # runs once per redelivery of a withheld record, and
-            # ``logger.exception`` renders the whole traceback every time. On
-            # onex-prod, read 2026-12-29, that was roughly 136 log lines per
-            # second from one pod -- about 90 percent of the namespace's
-            # CloudWatch ingestion and ~13 GB/day, near $200/month -- while the
-            # bound below was working exactly as designed and the offset was
-            # advancing. Every copy after the first carries the SAME frames for
-            # the same record failing the same way, so it buys nothing.
-            #
-            # The withhold is therefore recorded HERE, where its count is
-            # already needed by the bound block below, and the count chooses the
-            # form: the first refusal of a coordinate-and-fingerprint emits the
-            # stack, and each repeat restates it in one line carrying the
-            # fingerprint and the repeat number. A CHANGED failure is a new
-            # fingerprint and gets its own stack, so a write path being repaired
-            # in stages still shows each stage.
-            withhold_state: tuple[tuple[str, int, int, str], str, int] | None = None
-            if record_coordinate is not None:
-                withhold_partition, withhold_offset = record_coordinate
-                withhold_fingerprint = self._projection_failure_fingerprint(
-                    projection_error
-                )
-                withhold_key = (
-                    topic,
-                    withhold_partition,
-                    withhold_offset,
-                    subscription_id,
-                )
-                withhold_state = (
-                    withhold_key,
-                    withhold_fingerprint,
-                    self._record_projection_withhold(
-                        withhold_key, withhold_fingerprint
-                    ),
-                )
-            withhold_extra = {
+            # OMN-28747: this arm runs once per redelivery, and rendering the
+            # stack each time was ~13 GB/day of CloudWatch ingestion from one
+            # onex-prod pod (read 2026-12-29). Only the first refusal of a
+            # record-and-fingerprint carries it; a changed failure is a new
+            # fingerprint and gets its own. An untracked record (no coordinate,
+            # ``withheld`` 0) cannot be deduplicated and always keeps it.
+            fingerprint = projection_failure_fingerprint(projection_error)
+            partition, offset = record_coordinate or (-1, -1)
+            withhold_key = (topic, partition, offset, subscription_id)
+            withheld = (
+                self._record_projection_withhold(withhold_key, fingerprint)
+                if record_coordinate is not None
+                else 0
+            )
+            context = {
                 "topic": topic,
                 "group_id": group_id,
                 "subscription_id": subscription_id,
                 "correlation_id": str(correlation_id),
             }
-            if withhold_state is None or withhold_state[2] <= 1:
-                # An untracked coordinate (no record_coordinate) cannot be
-                # deduplicated, so it keeps the stack rather than losing it.
-                logger.exception(
-                    "projection_not_materialized_offset_withheld topic=%s "
-                    "subscription_id=%s correlation_id=%s -- a projection "
-                    "consumed this event and wrote no row for a non-content "
-                    "reason; the partition is rewound so the record is "
-                    "redelivered after the write path is repaired (OMN-17379)",
-                    topic,
-                    subscription_id,
-                    str(correlation_id),
-                    extra=withhold_extra,
-                )
-            else:
-                # TRY400 suppressed: the stack was emitted on this coordinate's
-                # first refusal with this fingerprint. This line reports the
-                # REPEAT, not a second copy of those frames (OMN-28747).
-                logger.error(  # noqa: TRY400
-                    "projection_not_materialized_offset_withheld topic=%s "
-                    "subscription_id=%s correlation_id=%s fingerprint=%s "
-                    "repeat=%s -- same refusal as this record's first, whose "
-                    "traceback is above; the partition stays rewound "
-                    "(OMN-17379, stack suppressed per OMN-28747)",
-                    topic,
-                    subscription_id,
-                    str(correlation_id),
-                    withhold_state[1],
-                    withhold_state[2],
-                    extra={
-                        **withhold_extra,
-                        "fingerprint": withhold_state[1],
-                        "withheld": withhold_state[2],
-                    },
-                )
+            logger.exception(
+                "projection_not_materialized_offset_withheld topic=%s "
+                "subscription_id=%s correlation_id=%s fingerprint=%s repeat=%s "
+                "-- a projection consumed this event and wrote no row for a "
+                "non-content reason; the partition is rewound so the record is "
+                "redelivered after the write path is repaired (OMN-17379); after "
+                "repeat=1 the stack suppressed per OMN-28747",
+                topic,
+                subscription_id,
+                str(correlation_id),
+                fingerprint,
+                withheld,
+                exc_info=withheld <= 1,
+                extra=context,
+            )
             # OMN-17379 (bound): withholding forever is its own outage. The arm
             # above is right for a TRANSIENT write-path failure -- the record is
             # still owed a row and redelivery materialises it once the path is
@@ -3425,12 +3370,7 @@ class EventBusKafka(
             # quarantined with a typed reason and the partition is released. A
             # changed failure resets the count, and a successful projection
             # clears it, so nothing that is still progressing is discarded.
-            if withhold_state is not None:
-                # Recorded once, above, where the log form needed the same
-                # count; re-recording here would double every redelivery and
-                # halve the effective bound (OMN-28747).
-                withhold_key, fingerprint, withheld = withhold_state
-                _, partition, offset, _ = withhold_key
+            if record_coordinate is not None:
                 bound = self._config.projection_withhold_max_redeliveries
                 if withheld > bound:
                     reason = (
@@ -3461,9 +3401,9 @@ class EventBusKafka(
                     # stalling, because a record that exists nowhere is worse
                     # than a feed that is visibly stuck.
                     if dlq_result is not False:
-                        self._clear_projection_withhold(withhold_key)
+                        self._projection_withholds.pop(withhold_key, None)
                         # TRY400 suppressed: the refusal's traceback was already
-                        # emitted by the ``logger.exception`` above this block.
+                        # emitted on its first delivery, by the line above this block.
                         # This line reports the RELEASE outcome, not a second
                         # copy of that stack.
                         logger.error(  # noqa: TRY400
@@ -3480,10 +3420,7 @@ class EventBusKafka(
                             withheld,
                             bound,
                             extra={
-                                "topic": topic,
-                                "group_id": group_id,
-                                "subscription_id": subscription_id,
-                                "correlation_id": str(correlation_id),
+                                **context,
                                 "partition": partition,
                                 "offset": offset,
                                 "withheld": withheld,
