@@ -15,6 +15,18 @@ context:
         proposed_by: lane=q-staleflight18925-0840
         accepted_by: lane=bringin-1730
         accepted_at: "2026-12-26T18:46:24Z"
+    dod-omn18925-port-option-refusal:
+      - label: AC36
+        criterion_hash: 472c17846debaa028ff9432099436c43642b2400aeb86a38dd909ab73e980cf7
+        proposed_by: lane=q-port28e-0230
+        accepted_by: lane=q-rd7076-0332
+        accepted_at: "2026-12-29T03:49:13Z"
+    dod-omn18925-port-runtime-startup:
+      - label: AC36
+        criterion_hash: 472c17846debaa028ff9432099436c43642b2400aeb86a38dd909ab73e980cf7
+        proposed_by: lane=q-port28e-0230
+        accepted_by: lane=q-rd7076-0332
+        accepted_at: "2026-12-29T03:49:13Z"
 requirements:
   - id: req-omn18925-signal-process-facts
     statement: An interrupted delegate run can be traced from its receipt.
