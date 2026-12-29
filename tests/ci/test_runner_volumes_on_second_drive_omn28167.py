@@ -342,6 +342,7 @@ async def test_the_roll_recreates_one_idle_runner_and_leaves_a_busy_one(
     handler = HandlerRunnerImageRoll()
     busy, idle = f"{prefix}-1", f"{prefix}-2"
     recreated: list[str] = []
+    removed: list[str] = []
 
     async def prepared(*_args: object) -> str:
         return "sha256:new"
@@ -364,12 +365,20 @@ async def test_the_roll_recreates_one_idle_runner_and_leaves_a_busy_one(
     async def no_pause() -> None:
         return None
 
+    async def set_aside(_request: object, _name: str, previous_id: str) -> None:
+        removed.append(previous_id)
+
+    async def no_command(*argv: str, **_kwargs: object) -> tuple[int, str]:
+        raise AssertionError(f"the roll ran a command: {argv[0]}")
+
     monkeypatch.setattr(handler, "_prepare_image", prepared)
     monkeypatch.setattr(handler, "_idle_container", idle_container)
     monkeypatch.setattr(handler, "_stopped_container", not_stopped)
     monkeypatch.setattr(handler, "_recreate", recreate)
     monkeypatch.setattr(handler, "_wait_online", online)
     monkeypatch.setattr(handler, "_retry_pause", no_pause)
+    monkeypatch.setattr(handler, "_command", no_command)
+    monkeypatch.setattr(handler, "_remove_set_aside", set_aside)
     token = tmp_path / "token"
     token.write_text("fixture-token")
     token.chmod(0o600)
@@ -392,3 +401,4 @@ async def test_the_roll_recreates_one_idle_runner_and_leaves_a_busy_one(
 
     assert result.success is True, result.error_message
     assert recreated == [idle]
+    assert removed == ["before"]
