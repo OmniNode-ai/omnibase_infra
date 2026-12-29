@@ -45,5 +45,5 @@ context:
       - label: AC1
         criterion_hash: 32571f789945055cb8aab3c71c8406466990e5357e86d902e12fdc2e571a7b75
         proposed_by: "lane=q-mqfleet28604-0833"
-        accepted_by: "lane=q-rd7053-2032"
-        accepted_at: "2026-12-28T20:56:35Z"
+        accepted_by: "lane=q-acc7053-0702-r1"
+        accepted_at: "2026-12-29T07:44:07Z"
