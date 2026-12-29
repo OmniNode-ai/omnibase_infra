@@ -29,6 +29,12 @@ context:
       - label: AC3
         criterion_hash: 47d476c60e06bf2724b73047d0276c027b8807c8962601aa110162c5897f8b33
         proposed_by: lane=q-infrahookscope-0320c
+    dod-omn26925-runtime-pre-commit:
+      - label: AC9
+        criterion_hash: 757c108fdb79a60af221efeef31ee0f7c1278f7fa380b1c4c95c4e286f03815e
+        proposed_by: lane=q-precommit26925-0556
+        accepted_by: lane=q-rd7093-0702-r1
+        accepted_at: "2026-12-29T07:39:00Z"
 emergency_bypass:
   enabled: false
   justification: ""
