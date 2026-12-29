@@ -35,6 +35,7 @@ from pathlib import Path
 import pytest
 
 from omnibase_infra.event_bus.event_bus_inmemory import EventBusInmemory
+from omnibase_infra.runtime import handler_registry
 from omnibase_infra.runtime.handler_plugin_loader import HANDLER_CONTRACT_FILENAME
 from omnibase_infra.runtime.handler_registry import (
     HANDLER_TYPE_DATABASE,
@@ -372,13 +373,19 @@ class TestRuntimeHostProcessFallback:
     """
 
     @pytest.mark.asyncio
-    async def test_fallback_to_default_handlers(self) -> None:
+    async def test_fallback_to_default_handlers(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """RuntimeHostProcess uses wire_default_handlers when no contract_paths.
 
         Verifies:
         1. Without contract_paths, wire_default_handlers is called
         2. Default handlers (HTTP, DB, etc.) are available
         """
+        # The db handler is discovered only when a database URL is set (OMN-18975).
+        monkeypatch.setenv(
+            "OMNIBASE_INFRA_DB_URL", "postgresql://user@127.0.0.1:1/none"
+        )
         event_bus = EventBusInmemory()
         process = RuntimeHostProcess(
             **injected_host_parts(),
@@ -402,6 +409,30 @@ class TestRuntimeHostProcessFallback:
             health = await process.health_check()
             assert health["is_running"] is True
 
+        finally:
+            await process.stop()
+
+    @pytest.mark.asyncio
+    async def test_fallback_without_database_url_skips_db_handler(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Without a database URL the db handler is not registered (OMN-18975)."""
+        monkeypatch.delenv("OMNIBASE_INFRA_DB_URL", raising=False)
+        # A fresh singleton: an earlier test may have registered the db handler.
+        monkeypatch.setattr(handler_registry, "_handler_registry", None)
+        process = RuntimeHostProcess(
+            **injected_host_parts(),
+            event_bus=EventBusInmemory(),
+            input_topic="test.input",
+            config=TEST_RUNTIME_CONFIG,
+        )
+
+        try:
+            await process.start()
+
+            registry = get_handler_registry()
+            assert registry.is_registered(HANDLER_TYPE_HTTP)
+            assert not registry.is_registered(HANDLER_TYPE_DATABASE)
         finally:
             await process.stop()
 

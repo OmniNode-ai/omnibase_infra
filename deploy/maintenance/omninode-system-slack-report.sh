@@ -383,6 +383,21 @@ RUNTIME_LANE_UNPROBED=(
   "prod|PROD_RUNTIME_MAIN_PORT"
 )
 
+# A lane the lane manifest declares `retired: true` is stopped on purpose: its
+# runtime port is not probed and its containers' exits are not reported (AC51,
+# OMN-24239). One `<lane> <compose project>` line each. An unreadable manifest
+# retires nothing, so every lane keeps alerting. The path is the census one
+# (OMN-20934). The report units name no config root, so without one it is the
+# root the installed lane-census unit of the census owner declares.
+_census_owner_home() {
+  local home
+  home=$(getent passwd "${OMNINODE_CENSUS_OWNER:-jonah}" 2>/dev/null | cut -d: -f6) || true
+  printf '%s' "${home:-$HOME}"
+}
+
+retired_manifest="${OMNINODE_CENSUS_MANIFEST:-${ONEX_WORKSPACE_CONFIG_ROOT:-$(sed -n 's/^Environment=ONEX_WORKSPACE_CONFIG_ROOT=//p' "$(_census_owner_home)/.config/systemd/user/onex-disk-gc.service.d/20-lane-census.conf" 2>/dev/null || true)}/config/lab/lane-census/lane-manifest.yaml}"
+RETIRED_LANES=$([[ ! -r "$retired_manifest" ]] || "${OMNINODE_CENSUS_PYTHON:-python3}" -c 'import sys,yaml;[print(n,s["compose_project"]) for n,s in yaml.safe_load(open(sys.argv[1]))["lanes"].items() if s.get("retired") is True]' "$retired_manifest" || true)
+
 # Resolve a lane's main runtime port, or emit $LANE_PORT_UNRESOLVED. A value that
 # is not a bare integer is also unresolved — probing "http://host:garbage/health"
 # would just produce a confusing connection error instead of naming the real
@@ -805,12 +820,12 @@ created_class_field() {
 # expected to finish and must not alarm.
 exited_nonzero() {
   local raw
-  raw=$(docker ps -a --format '{{.Names}}\t{{.Status}}' 2>/dev/null || echo "__DOCKER_QUERY_FAILED__")
+  raw=$(docker ps -a --format '{{.Names}}\t{{.Status}}\t{{.Label "com.docker.compose.project"}}' 2>/dev/null || echo "__DOCKER_QUERY_FAILED__")
   if [[ "$raw" == "__DOCKER_QUERY_FAILED__" ]]; then
     printf '%s' "__DOCKER_QUERY_FAILED__"
     return 0
   fi
-  awk -F'\t' '$2 ~ /Exited \([1-9][0-9]*\)/ {printf "%s ", $1}' <<<"$raw" | sed 's/ $//'
+  awk -F'\t' -v retired="$RETIRED_LANES" 'BEGIN{n=split(retired,w,/[ \n]/); for(i=2;i<=n;i+=2) gone[w[i]]=1} !($3 in gone) && $2 ~ /Exited \([1-9][0-9]*\)/ {printf "%s ", $1}' <<<"$raw" | sed 's/ $//'
 }
 
 # Required GitHub status contexts that never reported (OMN-15550).
@@ -1310,15 +1325,8 @@ check_dev_broker() {
 # caller's. Resolve that owner through getent rather than assuming the two are
 # the same account. The repository root is the deployed checkout, the same
 # /data tree this script already reads its env file and writes its logs under.
-_census_owner_home() {
-  local home
-  home=$(getent passwd "${OMNINODE_CENSUS_OWNER:-jonah}" 2>/dev/null | cut -d: -f6)
-  printf '%s' "${home:-$HOME}"
-}
-
 check_census_drift() {
-  local live manifest checker python_bin repo owner_home
-  owner_home=$(_census_owner_home)
+  local live manifest checker python_bin repo
   repo="${OMNINODE_REPO_ROOT:-/data/omninode/omnibase_infra}"
   live="${OMNINODE_CENSUS_LIVE_SNAPSHOT:-}"
   if [[ -z "$live" ]]; then
@@ -1327,7 +1335,7 @@ check_census_drift() {
     if [[ -r "$HOME/.local/state/onex/census-snapshot.json" ]]; then
       live="$HOME/.local/state/onex/census-snapshot.json"
     else
-      live="$owner_home/.local/state/onex/census-snapshot.json"
+      live="$(_census_owner_home)/.local/state/onex/census-snapshot.json"
     fi
   fi
   # OMN-20934: the manifest is private config under the workspace config root;
@@ -1510,7 +1518,7 @@ collect() {
     echo "docker|OK|dangling_volumes|total=$dangling anonymous=$anonymous_dangling named=$named_dangling"
     # Every lane's MAIN runtime health endpoint, from the lane->port map.
     for spec in "${RUNTIME_LANE_SPECS[@]}"; do
-      IFS='|' read -r lane key <<<"$spec"
+      IFS='|' read -r lane key <<<"$spec"; [[ $'\n'"$RETIRED_LANES" == *$'\n'"$lane "* ]] && continue
       port=$(lane_main_port "$key")
       if [[ "$port" == "$LANE_PORT_UNRESOLVED" ]]; then
         # Rule 8 / OMN-15525: refuse to probe a guessed port. An unresolvable
@@ -1521,7 +1529,6 @@ collect() {
       fi
       check_runtime_lane "$lane" "$port"
     done
-    check_http projection-api-13002 "http://${PROBE_HOST}:13002/health" 'ok|healthy'
     # OMN-16789 follow-up: `deploy-agent-8099` is REMOVED, not disabled.
     #
     # It probed a service that does not exist on this host. Verified on `.201`

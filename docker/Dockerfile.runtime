@@ -820,6 +820,11 @@ RUN set -eu; \
 # checks. Keep uv in the final image as an explicit runtime tool.
 COPY --from=uv-bin /uv /uvx /usr/local/bin/
 
+# Ticket checks invoke pre-commit by name. Keep its environment outside both
+# the application venv and root's home so the runtime user can execute it.
+RUN UV_TOOL_DIR=/opt/uv-tools UV_TOOL_BIN_DIR=/usr/local/bin \
+    uv tool install --no-cache pre-commit==4.5.1
+
 # Security: upgrade setuptools in the runtime base image to clear CVE-2025-47273.
 # The builder venv already has the patched wheel. Copy it into system
 # site-packages instead of fetching again from the runtime stage, which keeps
@@ -851,6 +856,8 @@ COPY --from=uv-bin /uv /uvx /usr/local/bin/
 # Copy virtual environment from builder stage with runtime ownership.
 # This contains all installed Python packages
 COPY --from=builder --chown=omniinfra:omniinfra /app/.venv /app/.venv
+
+RUN gosu omniinfra pre-commit --version
 
 # Per-deploy identity (OMN-26316): declared here, after every layer that does not
 # depend on the commit, so a new BUILD_DATE or VCS_REF cannot miss the cache for
