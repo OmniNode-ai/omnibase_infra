@@ -6,8 +6,6 @@ from __future__ import annotations
 
 import inspect
 import json
-import sys
-import types
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -36,6 +34,9 @@ from omnibase_infra.handlers.handler_delegation_dispatch_port import (
 )
 from omnibase_infra.handlers.handler_delegation_dispatch_terminal import (
     HandlerDelegationDispatchTerminal,
+)
+from omnibase_infra.models.delegation.model_dispatch_option_refused_error import (
+    DispatchOptionRefusedError,
 )
 from omnibase_infra.runtime.contract_terminal_events import apply_failure_terminal_guard
 from omnibase_infra.runtime.protocols.protocol_delegation_dispatch_port import (
@@ -601,30 +602,12 @@ async def test_no_contract_request_stays_accepted_through_real_broker() -> None:
     assert consumer_request.response_contract is None
 
 
-_REFUSAL_MODULE = (
-    "omnimarket.nodes.node_delegate_skill_orchestrator.ports."
-    "port_runtime_delegation_dispatch"
-)
-
-
-class _StubRefusedError(ValueError):
-    refusal_code = "dispatch_option_unsupported"
-
-
-def _install_refusal_class(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Stand in for the consumer's refusal class; it is not installed here."""
-    module = types.ModuleType(_REFUSAL_MODULE)
-    module.__dict__["DispatchOptionRefusedError"] = _StubRefusedError
-    monkeypatch.setitem(sys.modules, _REFUSAL_MODULE, module)
-
-
 @pytest.mark.asyncio
 @pytest.mark.parametrize("model", ["requested-model", ""], ids=["named", "empty"])
 async def test_model_override_is_refused_before_runtime_bus_publication(
     model: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """OMN-17292: an explicit model must not disappear into a default dispatch."""
-    _install_refusal_class(monkeypatch)
     route = _delegation_route()
     bus = EventBusInmemory(environment="test", group="model-override-refusal")
     await bus.start()
@@ -642,7 +625,7 @@ async def test_model_override_is_refused_before_runtime_bus_publication(
         terminal=HandlerDelegationDispatchTerminal(),
     )
     try:
-        with pytest.raises(_StubRefusedError, match="model is not supported"):
+        with pytest.raises(DispatchOptionRefusedError, match="model is not supported"):
             await port.dispatch(
                 prompt="Classify the changelog entry.",
                 task_type="summarization",
@@ -666,7 +649,6 @@ async def test_probe_ladder_is_accepted_by_signature_and_refused_before_publicat
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """OMN-23162: a probe ladder never runs as an ordinary delegation here."""
-    _install_refusal_class(monkeypatch)
     route = _delegation_route()
     bus = EventBusInmemory(environment="test", group="probe-ladder-refusal")
     await bus.start()
@@ -684,7 +666,9 @@ async def test_probe_ladder_is_accepted_by_signature_and_refused_before_publicat
         terminal=HandlerDelegationDispatchTerminal(),
     )
     try:
-        with pytest.raises(_StubRefusedError, match="probe_ladder is not supported"):
+        with pytest.raises(
+            DispatchOptionRefusedError, match="probe_ladder is not supported"
+        ):
             await port.dispatch(
                 prompt="Classify the changelog entry.",
                 task_type="summarization",

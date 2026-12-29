@@ -5,8 +5,6 @@
 from __future__ import annotations
 
 import inspect
-import sys
-import types
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import TypedDict
@@ -24,6 +22,9 @@ from omnibase_infra.handlers.handler_delegation_dispatch_port import (
 )
 from omnibase_infra.handlers.handler_delegation_dispatch_terminal import (
     HandlerDelegationDispatchTerminal,
+)
+from omnibase_infra.models.delegation.model_dispatch_option_refused_error import (
+    DispatchOptionRefusedError,
 )
 from omnibase_infra.runtime.protocols.protocol_delegation_dispatch_port import (
     ProtocolDelegationDispatchPort,
@@ -47,16 +48,6 @@ class ModelConsumerNamedTestSpec(BaseModel):
     answer_path: str
     test_ids: tuple[str, ...]
     test_files: tuple[ModelConsumerNamedTestFile, ...] = ()
-
-
-_REFUSAL_MODULE = (
-    "omnimarket.nodes.node_delegate_skill_orchestrator.ports."
-    "port_runtime_delegation_dispatch"
-)
-
-
-class _StubRefusedError(ValueError):
-    refusal_code = "dispatch_option_unsupported"
 
 
 class NamedTestsKwargs(TypedDict, total=False):
@@ -249,15 +240,11 @@ async def test_named_tests_the_bus_cannot_carry_are_refused_before_publication(
     """The lane cannot see a caller's workspace: tests it cannot run are not sent."""
     # No routes and an unstarted transport: reaching route resolution would fail
     # before the expected explanation.
-    # The consumer that owns the refusal class is not installed in this repo.
-    refusal = types.ModuleType(_REFUSAL_MODULE)
-    refusal.__dict__["DispatchOptionRefusedError"] = _StubRefusedError
-    monkeypatch.setitem(sys.modules, _REFUSAL_MODULE, refusal)
     bus = EventBusInmemory(environment="test", group="named-tests-refusal")
     port = RuntimeDelegationDispatchPort(
         event_bus=bus, routes={}, terminal=HandlerDelegationDispatchTerminal()
     )
-    with pytest.raises(_StubRefusedError, match=r"--test-file"):
+    with pytest.raises(DispatchOptionRefusedError, match=r"--test-file"):
         await port.dispatch(
             prompt="code probe",
             task_type="code_generation",

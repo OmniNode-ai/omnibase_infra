@@ -5,8 +5,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import sys
-import types
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import uuid4
@@ -31,6 +29,9 @@ from omnibase_infra.handlers.handler_delegation_dispatch_port import (
 from omnibase_infra.handlers.handler_delegation_dispatch_terminal import (
     HandlerDelegationDispatchTerminal,
     _normalize_result_payload,
+)
+from omnibase_infra.models.delegation.model_dispatch_option_refused_error import (
+    DispatchOptionRefusedError,
 )
 from omnibase_infra.runtime.runtime_local_ingress import ModelRuntimeLocalIngressRoute
 from omnibase_infra.runtime.service_pattern_b_broker import TerminalPayload
@@ -510,23 +511,6 @@ async def test_runtime_delegation_dispatch_port_publishes_zero_temperature(
     assert payloads[0]["temperature"] == 0.0
 
 
-_REFUSAL_MODULE = (
-    "omnimarket.nodes.node_delegate_skill_orchestrator.ports."
-    "port_runtime_delegation_dispatch"
-)
-
-
-class _StubRefusedError(ValueError):
-    refusal_code = "dispatch_option_unsupported"
-
-
-def _install_refusal_class(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Stand in for the consumer's refusal class; it is not installed here."""
-    module = types.ModuleType(_REFUSAL_MODULE)
-    module.__dict__["DispatchOptionRefusedError"] = _StubRefusedError
-    monkeypatch.setitem(sys.modules, _REFUSAL_MODULE, module)
-
-
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("dispatch_kwargs", "unsupported_feature"),
@@ -541,8 +525,7 @@ async def test_runtime_delegation_dispatch_port_rejects_unsupported_bus_features
     unsupported_feature: str,
 ) -> None:
     """The two features the bus wire cannot carry still fail closed."""
-    _install_refusal_class(monkeypatch)
-    with pytest.raises(_StubRefusedError, match=unsupported_feature):
+    with pytest.raises(DispatchOptionRefusedError, match=unsupported_feature):
         await _dispatch_with_fake_broker(monkeypatch, **dispatch_kwargs)
 
 
@@ -556,8 +539,7 @@ async def test_runtime_delegation_dispatch_port_refusal_names_only_unwired_featu
     unwired ``model`` is refused for ``model`` alone, and the refusal no longer
     promises the field is coming.
     """
-    _install_refusal_class(monkeypatch)
-    with pytest.raises(_StubRefusedError) as refusal:
+    with pytest.raises(DispatchOptionRefusedError) as refusal:
         await _dispatch_with_fake_broker(
             monkeypatch,
             system_prompt="Answer tersely.",

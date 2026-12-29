@@ -2,15 +2,12 @@
 # SPDX-License-Identifier: MIT
 """The deployed dispatch port types its option refusals (OMN-18925).
 
-The delegate handler reports ``dispatch_option_unsupported`` only for the
-consumer's ``DispatchOptionRefusedError``. The consumer sits above this repo and
-is not installed here, so a module of the same dotted name stands in for it.
+The port raises the infra-owned ``DispatchOptionRefusedError``, whose
+``refusal_code`` is what a consumer above this repo reports to its caller.
 """
 
 from __future__ import annotations
 
-import sys
-import types
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -29,14 +26,12 @@ from omnibase_infra.handlers.handler_delegation_dispatch_terminal import (
 from omnibase_infra.models.delegation.model_delegation_dispatch_port_request import (
     ModelDelegationDispatchPortRequest,
 )
+from omnibase_infra.models.delegation.model_dispatch_option_refused_error import (
+    DispatchOptionRefusedError,
+)
 from omnibase_infra.runtime.runtime_local_ingress import ModelRuntimeLocalIngressRoute
 
 pytestmark = pytest.mark.integration
-
-_REFUSAL_MODULE = (
-    "omnimarket.nodes.node_delegate_skill_orchestrator.ports."
-    "port_runtime_delegation_dispatch"
-)
 
 _ROUTE = ModelRuntimeLocalIngressRoute(
     node_name="node_delegation_orchestrator",
@@ -53,10 +48,6 @@ _ROUTE = ModelRuntimeLocalIngressRoute(
 )
 
 
-class _StubRefusedError(ValueError):
-    refusal_code = "dispatch_option_unsupported"
-
-
 class _NamedTestFile(BaseModel):
     path: str
     content: str
@@ -67,13 +58,6 @@ class _NamedTestSpec(BaseModel):
     answer_path: str = "answer.py"
     test_ids: tuple[str, ...] = ("test_answer.py::test_adds",)
     test_files: tuple[_NamedTestFile, ...] = ()
-
-
-@pytest.fixture(autouse=True)
-def _consumer_refusal_class(monkeypatch: pytest.MonkeyPatch) -> None:
-    module = types.ModuleType(_REFUSAL_MODULE)
-    module.__dict__["DispatchOptionRefusedError"] = _StubRefusedError
-    monkeypatch.setitem(sys.modules, _REFUSAL_MODULE, module)
 
 
 async def _dispatch(**options: object) -> list[bytes]:
@@ -120,7 +104,7 @@ async def _dispatch(**options: object) -> list[bytes]:
             **options,
         }
         await port.handle(ModelDelegationDispatchPortRequest.model_validate(request))
-    except _StubRefusedError:
+    except DispatchOptionRefusedError:
         assert published == []
         raise
     finally:
@@ -148,7 +132,7 @@ async def _dispatch(**options: object) -> list[bytes]:
 async def test_deployed_port_refuses_uncarried_option(
     options: dict[str, object],
 ) -> None:
-    with pytest.raises(_StubRefusedError) as refusal:
+    with pytest.raises(DispatchOptionRefusedError) as refusal:
         await _dispatch(**options)
 
     assert refusal.value.refusal_code == "dispatch_option_unsupported"

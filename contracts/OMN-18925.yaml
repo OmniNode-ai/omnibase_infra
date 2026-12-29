@@ -167,5 +167,5 @@ dod_evidence:
     checks:
       - check_type: command
         check_value: >-
-          bash -o pipefail -c 'kubectl -n "${RUNTIME_NAMESPACE:?}" exec deploy/omninode-runtime -- python -c "from omnibase_infra.handlers.handler_delegation_dispatch_port import _option_refusal as f; assert f(str()).refusal_code == str().join([\"dispatch_option_\", \"unsupported\"])"'
+          bash -o pipefail -c 'kubectl -n "${RUNTIME_NAMESPACE:?}" exec deploy/omninode-runtime -- python -c "from omnibase_infra.models.delegation.model_dispatch_option_refused_error import DispatchOptionRefusedError as e; assert e.refusal_code == str().join([\"dispatch_option_\", \"unsupported\"])"'
         cwd: .
