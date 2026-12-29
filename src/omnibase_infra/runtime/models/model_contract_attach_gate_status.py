@@ -34,17 +34,12 @@ class ModelContractAttachGateStatus(BaseModel):
         attached_contracts: Required contracts that reported ATTACHED, sorted.
         not_ready_contracts: Required contracts that reported NOT_READY, sorted.
         failed_contracts: Required contracts that reported FAILED, sorted.
-        pending_contracts: Required contracts with no result yet, sorted. Any
-            entry here means the boot interleave has not finished for that
-            contract; the gate is NOT ready while this is non-empty.
-        excluded_contracts: Contracts that subscribe a command topic but that
-            the boot interleave reported it will NEVER attempt, each with the
-            structural reason (OMN-17372). These are dropped from
-            ``required_contracts`` — requiring a contract that can never report
-            wedges ``/ready`` at 503 for the life of the process. A contract is
-            only excluded while it has no NOT_READY / FAILED result of its own:
-            a contract the interleave actually tried and could not attach stays
-            blocking, whatever any later exclusion claims.
+        pending_contracts: Required contracts with no result yet, sorted.
+        excluded_contracts: Contracts that subscribe a command topic but that the
+            boot interleave reported it will NEVER attempt (OMN-17372), dropped
+            from ``required_contracts`` unless they have a NOT_READY or FAILED
+            result of their own.
+        failure: Why the status could not be judged; absent when it was.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -59,6 +54,7 @@ class ModelContractAttachGateStatus(BaseModel):
     excluded_contracts: tuple[ModelContractAttachExclusion, ...] = Field(
         default_factory=tuple
     )
+    failure: str | None = None
 
     def summary_line(self) -> str:
         """Render one line naming how many contracts attached and which are not.
@@ -85,7 +81,7 @@ class ModelContractAttachGateStatus(BaseModel):
         ):
             if names:
                 parts.append(f"{label}=[{', '.join(names)}]")
-        return ", ".join(parts)
+        return ", ".join([*parts, *filter(None, [self.failure])])
 
 
 __all__: list[str] = ["ModelContractAttachGateStatus"]

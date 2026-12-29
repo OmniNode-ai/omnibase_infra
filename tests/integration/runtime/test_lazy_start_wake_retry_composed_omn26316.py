@@ -35,6 +35,7 @@ from omnibase_infra.runtime.health.contract_attach_readiness_gate import (
     ContractAttachReadinessGate,
 )
 from omnibase_infra.runtime.message_dispatch_engine import MessageDispatchEngine
+from tests.helpers.consumer_attach_caller_args import gate_for_names
 from tests.integration.runtime.test_lazy_start_composed_boot_handover_omn21753 import (
     INGRESS_CONTRACT,
     REDUCER,
@@ -119,7 +120,7 @@ async def test_composed_wake_over_budget_is_retried_and_serves(
             break
         await asyncio.sleep(0.01)
 
-    ready, detail = ContractAttachReadinessGate(()).probe()
+    ready, detail = gate_for_names(()).probe()
     assert ready is True
     block = detail["lazy_start"]
     assert isinstance(block, dict)

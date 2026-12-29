@@ -98,6 +98,7 @@ from omnibase_infra.runtime.health.contract_attach_readiness_gate import (
     is_command_topic,
 )
 from omnibase_infra.runtime.message_dispatch_engine import MessageDispatchEngine
+from tests.helpers.consumer_attach_caller_args import gate_for_manifest, gate_for_names
 
 pytestmark = pytest.mark.unit
 
@@ -257,7 +258,7 @@ async def test_a_command_contract_the_interleave_skips_does_not_wedge_ready() ->
         contracts=(_bridge_contract(), _router_contract())
     )
 
-    gate = ContractAttachReadinessGate(derive_required_contract_names(manifest))
+    gate = gate_for_manifest(manifest)
     attach_results, exclusions = await _boot(manifest)
 
     # The interleave really did attach the router and really did skip the bridge.
@@ -297,7 +298,7 @@ async def test_the_skipped_contract_is_named_and_reasoned_on_ready() -> None:
     # (zero dispatchers, no live dispatcher, raw projection with no applier):
     # the gate has no way to know, and the interleave's report is what unwedges
     # it. /ready must then name the contract AND the reason.
-    gate = ContractAttachReadinessGate({_BRIDGE, _ROUTER})
+    gate = gate_for_names({_BRIDGE, _ROUTER})
     gate.exclude(tuple(exclusions))
     ready, detail = gate.probe()
 
@@ -542,7 +543,7 @@ def test_every_shipped_command_contract_excluded_from_required_has_a_documented_
 
 def test_an_exclusion_cannot_unblock_a_contract_that_reported_not_ready() -> None:
     """Never a default-open: only a contract the interleave never TRIED is dropped."""
-    gate = ContractAttachReadinessGate({"node_a"})
+    gate = gate_for_names({"node_a"})
     gate.record(
         (
             ModelContractAttachResult(
@@ -568,7 +569,7 @@ def test_an_exclusion_cannot_unblock_a_contract_that_reported_not_ready() -> Non
 
 
 def test_an_exclusion_cannot_unblock_a_contract_that_reported_failed() -> None:
-    gate = ContractAttachReadinessGate({"node_a"})
+    gate = gate_for_names({"node_a"})
     gate.record(
         (
             ModelContractAttachResult(
@@ -597,7 +598,7 @@ def test_control_the_gate_still_closes_on_a_contract_that_never_reports() -> Non
     A required contract with no result AND no exclusion still pins /ready at
     503 — that is the whole OMN-17372 property and it is unchanged.
     """
-    gate = ContractAttachReadinessGate({"node_a", "node_b"})
+    gate = gate_for_names({"node_a", "node_b"})
     gate.record(
         (
             ModelContractAttachResult(
@@ -613,7 +614,7 @@ def test_control_the_gate_still_closes_on_a_contract_that_never_reports() -> Non
 
 
 def test_exclusions_for_contracts_the_gate_never_required_are_inert() -> None:
-    gate = ContractAttachReadinessGate({"node_a"})
+    gate = gate_for_names({"node_a"})
     gate.exclude(
         (
             ModelContractAttachExclusion(

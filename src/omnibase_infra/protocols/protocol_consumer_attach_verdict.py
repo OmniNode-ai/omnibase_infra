@@ -7,11 +7,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
-    from omnibase_infra.models.health.model_attach_grading_verdict import (
-        ModelAttachGradingVerdict,
-    )
     from omnibase_infra.models.health.model_consumer_attach_verdict_compute_request import (
         ModelConsumerAttachVerdictComputeRequest,
+    )
+    from omnibase_infra.models.health.model_consumer_attach_verdict_compute_result import (
+        ModelConsumerAttachVerdictComputeResult,
     )
 
 
@@ -19,11 +19,11 @@ if TYPE_CHECKING:
 class ProtocolConsumerAttachVerdict(Protocol):
     """Grades one set of consumer attach readings."""
 
-    async def grade(
+    def handle(
         self,
         request: ModelConsumerAttachVerdictComputeRequest,
-    ) -> ModelAttachGradingVerdict:
-        """The grade, the dimensions and the gate status of the readings."""
+    ) -> ModelConsumerAttachVerdictComputeResult:
+        """The grade, the dimensions, the counts and the gate status of the readings."""
         ...
 
 

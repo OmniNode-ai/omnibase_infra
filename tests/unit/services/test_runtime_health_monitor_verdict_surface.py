@@ -24,6 +24,7 @@ from omnibase_infra.services.service_runtime_health_monitor import (
     ServiceRuntimeHealthMonitor,
     _describe_discovery_errors,
 )
+from tests.helpers.consumer_attach_caller_args import monitor_args
 
 
 def _manifest(*, contracts: int = 296, errors: tuple[object, ...] = ()) -> MagicMock:
@@ -88,12 +89,12 @@ class TestLatestEventRetention:
 
     @pytest.mark.asyncio
     async def test_latest_event_is_none_before_the_first_cycle(self) -> None:
-        monitor = ServiceRuntimeHealthMonitor(bootstrap_servers="")
+        monitor = ServiceRuntimeHealthMonitor(**monitor_args(), bootstrap_servers="")
         assert monitor.latest_event is None
 
     @pytest.mark.asyncio
     async def test_run_once_publishes_a_degraded_verdict(self) -> None:
-        monitor = ServiceRuntimeHealthMonitor(bootstrap_servers="")
+        monitor = ServiceRuntimeHealthMonitor(**monitor_args(), bootstrap_servers="")
 
         with patch(
             "omnibase_infra.services.service_runtime_health_monitor._discover_contracts",
@@ -116,7 +117,7 @@ class TestLatestEventRetention:
 
     @pytest.mark.asyncio
     async def test_latest_event_tracks_the_most_recent_cycle(self) -> None:
-        monitor = ServiceRuntimeHealthMonitor(bootstrap_servers="")
+        monitor = ServiceRuntimeHealthMonitor(**monitor_args(), bootstrap_servers="")
 
         with patch(
             "omnibase_infra.services.service_runtime_health_monitor._discover_contracts",

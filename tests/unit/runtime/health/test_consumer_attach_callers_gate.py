@@ -114,7 +114,13 @@ def test_the_gate_asks_the_node() -> None:
 
 
 def test_the_gate_derives_no_required_set_of_its_own() -> None:
-    assert not hasattr(gate_module, "derive_required_contract_names")
+    # The name stays while a test of omnimarket imports it (OMN-28648). It hands
+    # the manifest to the node and reads no field of a contract itself.
+    name_kept = inspect.getsource(gate_module.derive_required_contract_names)
+    body = name_kept.split('"""')[-1]
+    assert "required_contract_names" in body
+    for word in ("plugin_managed", "handler_routing", "command_topic", "topics"):
+        assert word not in body
     assert not inspect.iscoroutinefunction(
         gate_module.ContractAttachReadinessGate.status
     )

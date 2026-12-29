@@ -47,6 +47,7 @@ from omnibase_infra.runtime.health.contract_attach_readiness_gate import (
     ContractAttachReadinessGate,
 )
 from omnibase_infra.runtime.runtime_host_process import RuntimeHostProcess
+from tests.helpers.consumer_attach_caller_args import gate_for_names
 from tests.helpers.runtime_helpers import make_runtime_config
 
 pytestmark = pytest.mark.unit
@@ -59,9 +60,7 @@ def test_contract_attach_probe_detail_carries_a_readable_summary() -> None:
     coupling the generic probe seam to one probe, so the probe supplies the
     sentence and the seam only places it.
     """
-    gate = ContractAttachReadinessGate(
-        ("contract_a", "contract_b", "contract_c", "contract_d")
-    )
+    gate = gate_for_names(("contract_a", "contract_b", "contract_c", "contract_d"))
     gate.record(
         [
             ModelContractAttachResult(
@@ -95,7 +94,7 @@ def test_contract_attach_probe_detail_carries_a_readable_summary() -> None:
 
 def test_contract_attach_probe_summary_is_absent_when_ready() -> None:
     """A ready gate has nothing outstanding, so it must not manufacture a list."""
-    gate = ContractAttachReadinessGate(("contract_a",))
+    gate = gate_for_names(("contract_a",))
     gate.record(
         [
             ModelContractAttachResult(

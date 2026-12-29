@@ -16,3 +16,4 @@ class ModelExpectedGroup(BaseModel):
     topic: str
     base_group: str
     effective_group: str
+    contract_known: bool = True

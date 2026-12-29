@@ -99,6 +99,9 @@ class HandlerConsumerAttachVerdictCompute:
                 grade_attach_readiness=grade_attach_readiness_value,
                 grade_consumer_sync=grade_consumer_sync_value,
                 grade_dispatch_deadline=grade_dispatch_deadline_value,
+                dimensions_before_coverage=request.dimensions_before_coverage,
+                dimensions_after_attachment=request.dimensions_after_attachment,
+                dimensions_after_deadline=request.dimensions_after_deadline,
             )
         )
         return ModelConsumerAttachVerdictComputeResult(
@@ -112,13 +115,6 @@ class HandlerConsumerAttachVerdictCompute:
     @property
     def handler_category(self) -> EnumHandlerTypeCategory:
         return EnumHandlerTypeCategory.COMPUTE
-
-    async def grade(
-        self,
-        request: ModelConsumerAttachVerdictComputeRequest,
-    ) -> ModelAttachGradingVerdict:
-        """The verdict of one request (ProtocolConsumerAttachVerdict)."""
-        return self.handle(request).grade_consumer_attach
 
 
 def grade_attach_readiness(
@@ -360,205 +356,298 @@ def grade_dispatch_deadline(
 
 
 def grade_consumer_attach(facts: ModelConsumerAttachFacts) -> ModelAttachGradingVerdict:
-    def _dim(name: str, status: str, detail: str) -> ModelRuntimeHealthDimension:
-        return ModelRuntimeHealthDimension(name=name, status=status, detail=detail)
+    """Grade consumer attachment from facts already read; answer the dimensions, one grade, the counts and the name lists.
 
-    def _malformed_name(entry: ModelMalformedEntry) -> str:
-        if entry.identity:
-            return entry.identity
-        return f"index {entry.index}"
+    No I/O, no clock, no environment. Return ModelAttachGradingVerdict with grade, dimensions, gate,
+    consumer_group_count, empty_consumer_group_count, uncovered_topic_count, unattached_projections and
+    dormant_projections. Every dimension built here is ModelRuntimeHealthDimension(name, status, detail) with
+    status one of the texts HEALTHY, DEGRADED, CRITICAL. A malformed entry's name is its identity, or
+    "index N" with its index when the identity is empty or None. gate is facts.grade_attach_readiness, unchanged.
 
-    dimensions: list[ModelRuntimeHealthDimension] = []
+    DIMENSIONS, in this order:
+    1. every dimension of facts.dimensions_before_coverage, in its order, unchanged;
+    2. the coverage dimensions: either consumer_coverage, or empty_consumer_groups then topic_coverage;
+    3. projection_attachment;
+    4. every dimension of facts.dimensions_after_attachment, in its order, unchanged;
+    5. facts.grade_consumer_sync, then facts.grade_dispatch_deadline, unchanged;
+    6. every dimension of facts.dimensions_after_deadline, in its order, unchanged.
+    Return them as a tuple; this is the whole list, nothing else is added or dropped.
+
+    grade is EnumAttachGrade of the worst status over every dimension of that returned tuple, the given ones
+    included: CRITICAL over DEGRADED over HEALTHY; HEALTHY when none is worse.
+
+    COVERAGE. By facts.broker_reading:
+    - NOT_AVAILABLE: one dimension consumer_coverage HEALTHY, detail "confluent-kafka not installed — consumer
+      checks skipped" when facts.broker_client_missing, else "No bootstrap_servers configured — consumer checks skipped".
+    - FAILED: one dimension consumer_coverage DEGRADED, detail "Admin client error: {error_type}" from
+      facts.broker_failure.
+    - ANSWERED: the listed groups are facts.broker_groups with a non-empty group; listed is their number. A
+      group's state is the text after its last dot, upper-cased; DEAD, EMPTY and UNKNOWN are empty. An id that
+      is listed empty covers nothing, whatever else lists it; every other listed id covers.
+      The expected groups are facts.live_groups when facts.live_reading is ANSWERED and it holds at least one
+      (live mode), else facts.expected_groups.
+      empty count: when there are expected groups, the number of distinct empty ids that are an effective_group of
+      an expected group; else the number of distinct empty ids.
+      Dimension empty_consumer_groups: DEGRADED "{empty}/{listed} consumer groups are Empty" when empty count
+      is above 0, else HEALTHY "All {listed} consumer groups active".
+      missing: each expected group e whose effective_group does not cover, and EITHER e.contract_known is False,
+      OR (e.contract is not in facts.awaiting_first_request AND e.topic is not in facts.idle_topics). A group
+      whose contract is not known is exempt by nothing: neither by an awaiting name nor by an idle topic.
+      Dimension topic_coverage: with no missing group HEALTHY "All {count of expected groups} expected consumer
+      group(s) covered". Else items "{topic} ({name}: {effective_group})", where name is e.base_group in live
+      mode and e.contract otherwise. In live mode the order is that of the expected groups; otherwise the missing
+      groups are grouped by contract, contracts in order of first appearance, each contract's groups in their
+      own order. The first 5 items are joined by ", "; past 5 append " … +{n} more". status CRITICAL when more
+      than 10 are missing, else DEGRADED. detail "{number missing} subscribe topic(s) have no active consumer
+      group: {items}".
+
+    COUNTS. consumer_group_count is listed, empty_consumer_group_count the empty count and uncovered_topic_count
+    the number of missing groups when facts.broker_reading is ANSWERED; all three are 0 otherwise.
+
+    PROJECTION ATTACHMENT. attached topics: the topics of facts.live_groups when facts.live_reading is ANSWERED,
+    else none. A projection of facts.projections is left out when it has subscribe topics and all of them are in
+    facts.idle_topics; total is the number of the others.
+    The live read FAILED when facts.live_reading is FAILED and facts.live_failure is given. The live entries are
+    the facts.malformed entries of source LIVE. When the read failed or there are live entries, the dimension is
+    "forced": its status is DEGRADED whatever it was, and its detail gets " (" + parts joined by "; " + ")" at
+    the end, the parts being the failure's error_type when the read failed, then "{name}: {entry.detail}" for each
+    live entry.
+    - With no attached topics: HEALTHY "no live subscription registry available — projection attachment UNKNOWN
+      (not asserted healthy)", forced when it applies. unattached_projections and dormant_projections are ().
+    - Else: among the projections that are not left out, one with any subscribe topic not attached is dormant when
+      its name is in facts.awaiting_first_request, else unattached. Sort each list of names. unattached_projections
+      and dormant_projections are these two whole sorted lists as tuples, never cut.
+      A names text is the first 8 names joined by ", ", then ", +{n} more" past 8. The dormant text is empty with no
+      dormant name, else "; {number dormant} dormant by lazy start, attached on their first request (OMN-26316):
+      {names text of dormant}".
+      With an unattached name: DEGRADED "{number unattached}/{total} declared projection(s) have no attached consumer
+      and persist nothing: {names text of unattached}{dormant text}".
+      Else HEALTHY: with dormant names "{total minus number dormant} of {total} declared projection(s)
+      attached{dormant text}", without "All {total} declared projection(s) attached".
+      Forced when it applies.
+    The dimension is named projection_attachment.
+    """
+    coverage: list[ModelRuntimeHealthDimension] = []
+    consumer_group_count = 0
+    empty_consumer_group_count = 0
+    uncovered_topic_count = 0
+
     if facts.broker_reading == EnumAttachReading.NOT_AVAILABLE:
-        if facts.broker_client_missing:
-            detail = "confluent-kafka not installed — consumer checks skipped"
-        else:
-            detail = "No bootstrap_servers configured — consumer checks skipped"
-        dimensions.append(_dim("consumer_coverage", "HEALTHY", detail))
+        detail = (
+            "confluent-kafka not installed — consumer checks skipped"
+            if facts.broker_client_missing
+            else "No bootstrap_servers configured — consumer checks skipped"
+        )
+        coverage.append(
+            ModelRuntimeHealthDimension(
+                name="consumer_coverage", status="HEALTHY", detail=detail
+            )
+        )
     elif facts.broker_reading == EnumAttachReading.FAILED:
         error_type = (
             facts.broker_failure.error_type if facts.broker_failure is not None else ""
         )
-        dimensions.append(
-            _dim("consumer_coverage", "DEGRADED", f"Admin client error: {error_type}")
+        coverage.append(
+            ModelRuntimeHealthDimension(
+                name="consumer_coverage",
+                status="DEGRADED",
+                detail=f"Admin client error: {error_type}",
+            )
         )
-    else:
-        filtered = [g for g in facts.broker_groups if g.group]
-        listed = len(filtered)
+    else:  # ANSWERED
+        listed_groups = [g for g in facts.broker_groups if g.group]
+        listed = len(listed_groups)
+        consumer_group_count = listed
+        empty_ids: set[str] = set()
+        for g in listed_groups:
+            state = g.state.rsplit(".", 1)[-1].upper()
+            if state in {"DEAD", "EMPTY", "UNKNOWN"}:
+                empty_ids.add(g.group)
+        covering = {g.group for g in listed_groups} - empty_ids
 
-        def _state(g: ModelBrokerGroup) -> str:
-            return g.state.rsplit(".", 1)[-1].upper()
-
-        empty_groups = [
-            g for g in filtered if _state(g) in ("DEAD", "EMPTY", "UNKNOWN")
-        ]
-        empty_ids = {g.group for g in empty_groups}
-        covering_ids = {
-            g.group
-            for g in filtered
-            if _state(g) not in ("DEAD", "EMPTY", "UNKNOWN")
-            and g.group not in empty_ids
-        }
-        if (
+        live_mode = (
             facts.live_reading == EnumAttachReading.ANSWERED
             and len(facts.live_groups) >= 1
-        ):
-            expected = list(facts.live_groups)
-            is_live = True
-        else:
-            expected = list(facts.expected_groups)
-            is_live = False
-        expected_ids = {e.effective_group for e in expected}
+        )
+        expected = facts.live_groups if live_mode else facts.expected_groups
+
         if expected:
-            empty_count = len(
-                {g.group for g in empty_groups if g.group in expected_ids}
+            empty_consumer_group_count = len(
+                {e.effective_group for e in expected if e.effective_group in empty_ids}
             )
         else:
-            empty_count = len(empty_ids)
-        if empty_count > 0:
-            dimensions.append(
-                _dim(
-                    "empty_consumer_groups",
-                    "DEGRADED",
-                    f"{empty_count}/{listed} consumer groups are Empty",
+            empty_consumer_group_count = len(empty_ids)
+
+        if empty_consumer_group_count > 0:
+            coverage.append(
+                ModelRuntimeHealthDimension(
+                    name="empty_consumer_groups",
+                    status="DEGRADED",
+                    detail=f"{empty_consumer_group_count}/{listed} consumer groups are Empty",
                 )
             )
         else:
-            dimensions.append(
-                _dim(
-                    "empty_consumer_groups",
-                    "HEALTHY",
-                    f"All {listed} consumer groups active",
+            coverage.append(
+                ModelRuntimeHealthDimension(
+                    name="empty_consumer_groups",
+                    status="HEALTHY",
+                    detail=f"All {listed} consumer groups active",
                 )
             )
-        awaiting_set_pre = set(facts.awaiting_first_request)
-        idle_set_pre = set(facts.idle_topics)
-        missing = [
-            e
-            for e in expected
-            if e.effective_group not in covering_ids
-            and e.contract not in awaiting_set_pre
-            and (e.topic not in idle_set_pre)
-        ]
+
+        awaiting = set(facts.awaiting_first_request)
+        idle = set(facts.idle_topics)
+        missing: list = []
+        for e in expected:
+            if e.effective_group in covering:
+                continue
+            if not e.contract_known or (
+                e.contract not in awaiting and e.topic not in idle
+            ):
+                missing.append(e)
+        uncovered_topic_count = len(missing)
+
         if not missing:
-            dimensions.append(
-                _dim(
-                    "topic_coverage",
-                    "HEALTHY",
-                    f"All {len(expected)} expected consumer group(s) covered",
+            coverage.append(
+                ModelRuntimeHealthDimension(
+                    name="topic_coverage",
+                    status="HEALTHY",
+                    detail=f"All {len(expected)} expected consumer group(s) covered",
                 )
             )
         else:
-            if is_live:
+            if live_mode:
                 ordered_missing = list(missing)
             else:
-                contract_order: list[str] = []
-                for e in missing:
-                    if e.contract not in contract_order:
-                        contract_order.append(e.contract)
                 ordered_missing = []
-                for contract in contract_order:
-                    for e in missing:
-                        if e.contract == contract:
-                            ordered_missing.append(e)
-            items: list[str] = []
+                seen_contracts: list[str] = []
+                for e in missing:
+                    if e.contract not in seen_contracts:
+                        seen_contracts.append(e.contract)
+                for contract in seen_contracts:
+                    ordered_missing.extend(e for e in missing if e.contract == contract)
+            items = []
             for e in ordered_missing:
-                name = e.base_group if is_live else e.contract
+                name = e.base_group if live_mode else e.contract
                 items.append(f"{e.topic} ({name}: {e.effective_group})")
             shown = items[:5]
-            text = ", ".join(shown)
+            items_text = ", ".join(shown)
             if len(items) > 5:
-                text += f" … +{len(items) - 5} more"
-            status = "CRITICAL" if len(missing) > 10 else "DEGRADED"
-            dimensions.append(
-                _dim(
-                    "topic_coverage",
-                    status,
-                    f"{len(missing)} subscribe topic(s) have no active consumer group: {text}",
+                items_text += f" … +{len(items) - 5} more"
+            coverage.append(
+                ModelRuntimeHealthDimension(
+                    name="topic_coverage",
+                    status="CRITICAL" if len(missing) > 10 else "DEGRADED",
+                    detail=f"{len(missing)} subscribe topic(s) have no active consumer group: {items_text}",
                 )
             )
-    idle_set = set(facts.idle_topics)
-    remaining: list[ModelProjectionContractRef] = []
-    for proj in facts.projections:
-        if proj.subscribe_topics and all(t in idle_set for t in proj.subscribe_topics):
-            continue
-        remaining.append(proj)
-    if facts.live_reading == EnumAttachReading.ANSWERED:
-        attached_topics = {g.topic for g in facts.live_groups}
-    else:
-        attached_topics = set()
-    live_malformed = [m for m in facts.malformed if m.source == EnumReadingSource.LIVE]
-    live_error_type = (
-        facts.live_failure.error_type if facts.live_failure is not None else ""
+
+    # Projection attachment
+    attached_topics = (
+        {g.topic for g in facts.live_groups}
+        if facts.live_reading == EnumAttachReading.ANSWERED
+        else set()
     )
+    idle_set = set(facts.idle_topics)
+    awaiting_set = set(facts.awaiting_first_request)
+    active_projections = [
+        p
+        for p in facts.projections
+        if not (p.subscribe_topics and all(t in idle_set for t in p.subscribe_topics))
+    ]
+    total = len(active_projections)
+
     live_failed = (
         facts.live_reading == EnumAttachReading.FAILED
         and facts.live_failure is not None
     )
+    live_entries = [m for m in facts.malformed if m.source == EnumReadingSource.LIVE]
+    forced = live_failed or bool(live_entries)
+    forced_parts: list[str] = []
+    if live_failed:
+        forced_parts.append(facts.live_failure.error_type)
+    for entry in live_entries:
+        entry_name = entry.identity if entry.identity else f"index {entry.index}"
+        forced_parts.append(f"{entry_name}: {entry.detail}")
 
-    def _force_degraded(detail: str) -> tuple[str, str]:
-        extras: list[str] = []
-        if live_failed:
-            extras.append(f"{live_error_type}")
-        for entry in live_malformed:
-            extras.append(f"{_malformed_name(entry)}: {entry.detail}")
-        if extras:
-            return ("DEGRADED", detail + " (" + "; ".join(extras) + ")")
-        return ("DEGRADED", detail)
+    def apply_forced(status: str, detail: str) -> ModelRuntimeHealthDimension:
+        if forced:
+            status = "DEGRADED"
+            detail = detail + " (" + "; ".join(forced_parts) + ")"
+        return ModelRuntimeHealthDimension(
+            name="projection_attachment", status=status, detail=detail
+        )
+
+    def names_text(names: list[str]) -> str:
+        if len(names) <= 8:
+            return ", ".join(names)
+        return ", ".join(names[:8]) + f", +{len(names) - 8} more"
 
     if not attached_topics:
-        base_detail = "no live subscription registry available — projection attachment UNKNOWN (not asserted healthy)"
-        if live_failed or live_malformed:
-            status, detail = _force_degraded(base_detail)
-        else:
-            status, detail = ("HEALTHY", base_detail)
-        dimensions.append(_dim("projection_attachment", status, detail))
+        projection_dim = apply_forced(
+            "HEALTHY",
+            "no live subscription registry available — projection attachment UNKNOWN (not asserted healthy)",
+        )
+        unattached_projections: tuple[str, ...] = ()
+        dormant_projections: tuple[str, ...] = ()
     else:
-        awaiting_set = set(facts.awaiting_first_request)
-        unattached_names: list[str] = []
-        dormant_names: list[str] = []
-        for proj in remaining:
-            if any(t not in attached_topics for t in proj.subscribe_topics):
-                if proj.name in awaiting_set:
-                    dormant_names.append(proj.name)
+        unattached: list[str] = []
+        dormant: list[str] = []
+        for p in active_projections:
+            if any(t not in attached_topics for t in p.subscribe_topics):
+                if p.name in awaiting_set:
+                    dormant.append(p.name)
                 else:
-                    unattached_names.append(proj.name)
-        unattached_names.sort()
-        dormant_names.sort()
-
-        def _format_names(names: list[str]) -> str:
-            shown = names[:8]
-            text = ", ".join(shown)
-            if len(names) > 8:
-                text += f", +{len(names) - 8} more"
-            return text
-
+                    unattached.append(p.name)
+        unattached.sort()
+        dormant.sort()
+        unattached_projections = tuple(unattached)
+        dormant_projections = tuple(dormant)
         dormant_text = ""
-        if dormant_names:
-            dormant_text = f"; {len(dormant_names)} dormant by lazy start, attached on their first request (OMN-26316): {_format_names(dormant_names)}"
-        total = len(remaining)
-        if unattached_names:
-            status = "DEGRADED"
-            detail = f"{len(unattached_names)}/{total} declared projection(s) have no attached consumer and persist nothing: {_format_names(unattached_names)}{dormant_text}"
+        if dormant:
+            dormant_text = (
+                f"; {len(dormant)} dormant by lazy start, attached on their first request "
+                f"(OMN-26316): {names_text(dormant)}"
+            )
+        if unattached:
+            projection_dim = apply_forced(
+                "DEGRADED",
+                f"{len(unattached)}/{total} declared projection(s) have no attached consumer "
+                f"and persist nothing: {names_text(unattached)}{dormant_text}",
+            )
         else:
-            status = "HEALTHY"
-            if dormant_names:
-                detail = f"{total - len(dormant_names)} of {total} declared projection(s) attached{dormant_text}"
+            if dormant:
+                detail = f"{total - len(dormant)} of {total} declared projection(s) attached{dormant_text}"
             else:
                 detail = f"All {total} declared projection(s) attached"
-        if live_failed or live_malformed:
-            status, detail = _force_degraded(detail)
-        dimensions.append(_dim("projection_attachment", status, detail))
-    dimensions.append(facts.grade_consumer_sync)
-    dimensions.append(facts.grade_dispatch_deadline)
-    rank = {"HEALTHY": 0, "DEGRADED": 1, "CRITICAL": 2}
-    worst = "HEALTHY"
-    for d in dimensions:
-        if rank.get(d.status, 0) > rank.get(worst, 0):
-            worst = d.status
-    grade = EnumAttachGrade(worst)
+            projection_dim = apply_forced("HEALTHY", detail)
+
+    dimensions: tuple[ModelRuntimeHealthDimension, ...] = (
+        tuple(facts.dimensions_before_coverage)
+        + tuple(coverage)
+        + (projection_dim,)
+        + tuple(facts.dimensions_after_attachment)
+        + (facts.grade_consumer_sync, facts.grade_dispatch_deadline)
+        + tuple(facts.dimensions_after_deadline)
+    )
+
+    grade = EnumAttachGrade.HEALTHY
+    for dim in dimensions:
+        if dim.status == "CRITICAL":
+            grade = EnumAttachGrade.CRITICAL
+            break
+        if dim.status == "DEGRADED":
+            grade = EnumAttachGrade.DEGRADED
+
     return ModelAttachGradingVerdict(
-        grade=grade, dimensions=tuple(dimensions), gate=facts.grade_attach_readiness
+        grade=grade,
+        dimensions=dimensions,
+        gate=facts.grade_attach_readiness,
+        consumer_group_count=consumer_group_count,
+        empty_consumer_group_count=empty_consumer_group_count,
+        uncovered_topic_count=uncovered_topic_count,
+        unattached_projections=unattached_projections,
+        dormant_projections=dormant_projections,
     )
 
 

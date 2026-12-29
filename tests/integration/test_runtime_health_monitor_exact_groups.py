@@ -17,8 +17,8 @@ from omnibase_infra.runtime.auto_wiring.models import (
 from omnibase_infra.services.service_runtime_health_monitor import (
     ConsumerGroupSnapshot,
     ServiceRuntimeHealthMonitor,
-    _expected_consumer_groups_from_manifest,
 )
+from tests.helpers.consumer_attach_caller_args import expected_groups, monitor_args
 
 
 def _contract() -> ModelDiscoveredContract:
@@ -40,9 +40,11 @@ def _contract() -> ModelDiscoveredContract:
 async def test_runtime_health_requires_exact_event_bus_consumer_group() -> None:
     """Topic-shaped but wrong groups must not satisfy runtime coverage."""
     manifest = ModelAutoWiringManifest(contracts=(_contract(),), errors=())
-    expected = _expected_consumer_groups_from_manifest(manifest)[0]
+    expected = expected_groups(manifest)[0]
     wrong_topic_shaped_group = f"wrong-prefix.__t.{expected.topic}"
-    monitor = ServiceRuntimeHealthMonitor(bootstrap_servers="redpanda:9092")
+    monitor = ServiceRuntimeHealthMonitor(
+        **monitor_args(), bootstrap_servers="redpanda:9092"
+    )
 
     with (
         patch(
@@ -64,15 +66,17 @@ async def test_runtime_health_requires_exact_event_bus_consumer_group() -> None:
     assert event.uncovered_topic_count == 1
     assert event.status == "DEGRADED"
     topic_coverage = next(d for d in event.dimensions if d.name == "topic_coverage")
-    assert expected.group_id in topic_coverage.detail
+    assert expected.effective_group in topic_coverage.detail
 
 
 @pytest.mark.asyncio
 async def test_runtime_health_accepts_exact_event_bus_consumer_group() -> None:
     """The exact EventBusKafka group ID satisfies runtime topic coverage."""
     manifest = ModelAutoWiringManifest(contracts=(_contract(),), errors=())
-    expected = _expected_consumer_groups_from_manifest(manifest)[0]
-    monitor = ServiceRuntimeHealthMonitor(bootstrap_servers="redpanda:9092")
+    expected = expected_groups(manifest)[0]
+    monitor = ServiceRuntimeHealthMonitor(
+        **monitor_args(), bootstrap_servers="redpanda:9092"
+    )
 
     with (
         patch(
@@ -82,7 +86,9 @@ async def test_runtime_health_accepts_exact_event_bus_consumer_group() -> None:
         patch(
             "omnibase_infra.services.service_runtime_health_monitor._list_consumer_group_snapshots",
             return_value=[
-                ConsumerGroupSnapshot(group_id=expected.group_id, state="STABLE"),
+                ConsumerGroupSnapshot(
+                    group_id=expected.effective_group, state="STABLE"
+                ),
             ],
         ),
     ):

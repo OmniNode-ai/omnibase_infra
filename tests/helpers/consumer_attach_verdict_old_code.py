@@ -1,8 +1,9 @@
 # SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
 # SPDX-License-Identifier: MIT
-"""The old grading behind the request and verdict records (OMN-28647).
+"""The runtime's own callers behind the request and verdict records (OMN-28647).
 
-``grade_with_old_code`` drives one real ``ServiceRuntimeHealthMonitor`` cycle,
+``grade_with_old_code`` keeps its name from the time the callers graded by
+themselves; since OMN-28648 they ask the node. It drives one real ``ServiceRuntimeHealthMonitor`` cycle,
 and the real ``ContractAttachReadinessGate`` through the kernel's own
 ``record_attach_gate``. Only the sources they read (the bus, the broker listing,
 discovery, the idle watches) are stood in for: the expected groups are derived
@@ -14,11 +15,13 @@ monitor's other dimensions stay with its own caller.
 from __future__ import annotations
 
 import builtins
-import os
 from typing import cast
 from unittest.mock import patch
 
 from omnibase_infra.handlers.boot_readiness_checks import record_attach_gate
+from omnibase_infra.handlers.handler_consumer_attach_verdict import (
+    HandlerConsumerAttachVerdictCompute,
+)
 from omnibase_infra.models.health.model_consumer_sync_status import (
     ModelConsumerSyncStatus,
 )
@@ -32,16 +35,12 @@ from omnibase_infra.protocols.protocol_event_bus_like import ProtocolEventBusLik
 from omnibase_infra.runtime.auto_wiring.models.model_auto_wiring_manifest import (
     ModelAutoWiringManifest,
 )
-from omnibase_infra.runtime.health.contract_attach_readiness_gate import (
-    ContractAttachReadinessGate,
-    derive_required_contract_names,
-)
 from omnibase_infra.services.service_runtime_health_monitor import (
     ConsumerGroupSnapshot,
     ServiceRuntimeHealthMonitor,
     _expected_consumer_groups_from_manifest,
-    _worst,
 )
+from tests.helpers.consumer_attach_caller_args import gate_for_manifest
 from tests.helpers.consumer_attach_verdict_checks import (
     GROUP_ENV,
     GROUP_INSTANCE,
@@ -59,6 +58,7 @@ from tests.unit.runtime.health.test_contract_attach_readiness_gate_omn17372 impo
 )
 
 _MONITOR = "omnibase_infra.services.service_runtime_health_monitor"
+_SEVERITY = ("HEALTHY", "DEGRADED", "CRITICAL")
 _OWNED_DIMENSIONS = (
     "consumer_coverage",
     "empty_consumer_groups",
@@ -140,8 +140,10 @@ def _discovered_manifest(
         )
     )
     derived = {
-        (g.topic, g.group_id)
-        for g in _expected_consumer_groups_from_manifest(manifest, GROUP_INSTANCE)
+        (g.topic, g.effective_group)
+        for g in _expected_consumer_groups_from_manifest(
+            manifest, environment=GROUP_ENV, instance_id=GROUP_INSTANCE
+        )
     }
     requested = {(g.topic, g.effective_group_id) for g in request.expected_groups}
     if derived != requested:
@@ -175,12 +177,11 @@ async def _run_monitor(
         bootstrap_servers="broker.invalid:9092" if addressed else "",
         check_interval_seconds=300.0,
         boot_grace_seconds=0.0,
+        attach_verdict=HandlerConsumerAttachVerdictCompute(),
+        environment=GROUP_ENV,
+        instance_id=GROUP_INSTANCE,
     )
     with (
-        patch.dict(
-            os.environ,
-            {"ONEX_ENVIRONMENT": GROUP_ENV, "KAFKA_INSTANCE_ID": GROUP_INSTANCE},
-        ),
         patch(
             f"{_MONITOR}._discover_contracts",
             return_value=_discovered_manifest(request),
@@ -224,14 +225,16 @@ async def grade_with_old_code(
             for c in request.contracts
         )
     )
-    gate = ContractAttachReadinessGate(derive_required_contract_names(manifest))
+    gate = gate_for_manifest(manifest)
     first = request.attempts[0].results if request.attempts else ()
     record_attach_gate(gate, first, request.exclusions, "attach-verdict-check")
     for later in request.attempts[1:]:
         gate.record(later.results)
 
     return ModelAttachGradingVerdict(
-        grade=EnumAttachGrade(_worst([d.status for d in owned])),
+        grade=EnumAttachGrade(
+            max((d.status for d in owned), key=_SEVERITY.index, default=_SEVERITY[0])
+        ),
         dimensions=owned,
         gate=gate.status(),
     )

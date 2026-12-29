@@ -54,6 +54,7 @@ from omnibase_infra.services.service_runtime_health_monitor import (
     ServiceRuntimeHealthMonitor,
 )
 from tests.conftest import make_test_node_identity
+from tests.helpers.consumer_attach_caller_args import monitor_args
 
 pytestmark = pytest.mark.integration
 
@@ -184,6 +185,7 @@ async def _container_probe(
         lambda manifest: manifest,
     )
     monitor = ServiceRuntimeHealthMonitor(
+        **monitor_args(),
         event_bus=bus,
         bootstrap_servers="",
         check_interval_seconds=300.0,

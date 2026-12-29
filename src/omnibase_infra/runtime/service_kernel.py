@@ -158,6 +158,9 @@ from omnibase_infra.handlers.contract_result_appliers import (
 )
 from omnibase_infra.handlers.deregistered_topic import provision_deregistered_topic
 from omnibase_infra.handlers.event_bus_recovering import EventBusRecovering
+from omnibase_infra.handlers.handler_consumer_attach_verdict import (
+    HandlerConsumerAttachVerdictCompute,
+)
 from omnibase_infra.handlers.handler_package_announcer import (
     build_registered_events,
     run_boot_step0,
@@ -172,6 +175,9 @@ from omnibase_infra.handlers.handler_workspace_config_root_resolve import (
     HandlerWorkspaceConfigRootResolve,
 )
 from omnibase_infra.models import ModelNodeIdentity
+from omnibase_infra.models.health.model_attach_contract_facts import (
+    ModelAttachContractFacts,
+)
 from omnibase_infra.models.health.model_llm_endpoint_health_config import (
     ModelLlmEndpointHealthConfig,
 )
@@ -206,7 +212,6 @@ from omnibase_infra.runtime.handler_registry import RegistryProtocolBinding
 from omnibase_infra.runtime.health.contract_attach_readiness_gate import (
     CONTRACT_ATTACH_PROBE_NAME,
     ContractAttachReadinessGate,
-    derive_required_contract_names,
 )
 from omnibase_infra.runtime.models import (
     ModelDomainPluginConfig,
@@ -1751,23 +1756,6 @@ async def bootstrap() -> int:
         ONEX_INPUT_TOPIC: Removed — declare topic in contract event_bus.subscribe_topics
         ONEX_OUTPUT_TOPIC: Removed — declare topic in contract event_bus.publish_topics
 
-    Example:
-        >>> # Run bootstrap and handle exit code
-        >>> exit_code = await bootstrap()
-        >>> if exit_code == 0:
-        ...     print("Runtime shutdown successfully")
-        ... else:
-        ...     print("Runtime encountered errors")
-
-    Example Startup Log:
-        ============================================================
-        ONEX Runtime Kernel v0.1.0
-        Environment: production
-        Contracts: /app/contracts
-        Event Bus: inmemory (group: onex-runtime)
-        Topics: requests → responses
-        Health endpoint: http://0.0.0.0:8085/health
-        ============================================================
     """
     # Lazy import to break circular dependency chain - see "Circular Import Note"
     # comment near line 98 for detailed explanation of the import cycle.
@@ -2724,6 +2712,8 @@ async def bootstrap() -> int:
         # The monitor only needs event_bus, which is already wired. Wiring through
         # the container would require deferring startup or restructuring the
         # boot order — not worth the complexity for a best-effort health service.
+        # OMN-28648: one pure grading node, handed to the monitor and the gate.
+        attach_verdict = HandlerConsumerAttachVerdictCompute()
         if use_kafka:
             try:
                 from omnibase_infra.services.service_runtime_health_monitor import (
@@ -2741,6 +2731,9 @@ async def bootstrap() -> int:
                     event_bus=event_bus,  # type: ignore[arg-type]
                     check_interval_seconds=_health_interval,
                     boot_grace_seconds=_health_boot_grace,
+                    attach_verdict=attach_verdict,
+                    environment=environment,
+                    instance_id=ModelKafkaEventBusConfig.default().instance_id,
                 )
                 await runtime_health_monitor.start()
                 logger.info(
@@ -4356,7 +4349,10 @@ async def bootstrap() -> int:
             # registered BEFORE the interleave runs so the whole wiring window
             # is honestly 503 rather than falsely 200.
             _contract_attach_gate = ContractAttachReadinessGate(
-                derive_required_contract_names(auto_wiring_manifest_for_subscriptions)
+                ModelAttachContractFacts.from_manifest(
+                    auto_wiring_manifest_for_subscriptions
+                ),
+                attach_verdict=attach_verdict,
             )
             runtime.register_readiness_probe(
                 CONTRACT_ATTACH_PROBE_NAME,

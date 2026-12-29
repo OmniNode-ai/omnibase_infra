@@ -23,3 +23,8 @@ class ModelAttachGradingVerdict(BaseModel):
     grade: EnumAttachGrade
     dimensions: tuple[ModelRuntimeHealthDimension, ...]
     gate: ModelContractAttachGateStatus
+    consumer_group_count: int
+    empty_consumer_group_count: int
+    uncovered_topic_count: int
+    unattached_projections: tuple[str, ...]
+    dormant_projections: tuple[str, ...]

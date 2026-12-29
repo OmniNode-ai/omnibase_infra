@@ -73,10 +73,7 @@ from omnibase_infra.models.health.model_consumer_sync_status import (
 from omnibase_infra.protocols.protocol_rejoinable_consumer import (
     ProtocolRejoinableConsumer,
 )
-from omnibase_infra.services.service_runtime_health_monitor import (
-    describe_consumer_sync,
-    evaluate_consumer_sync,
-)
+from tests.helpers.consumer_attach_caller_args import monitor_dimension
 from tests.unit.event_bus.test_consumer_rejoin_on_coordinator_loss import (
     FakeClock,
     FakeConsumer,
@@ -246,7 +243,7 @@ async def test_zero_lag_recent_advance_is_never_counted_out_of_sync() -> None:
 # --- AC2 -------------------------------------------------------------------
 
 
-def test_the_detail_names_exclusions() -> None:
+async def test_the_detail_names_exclusions() -> None:
     """AC2. A group held inside the window is named, with the window.
 
     Before this, a group carrying a stall that the window was still covering
@@ -284,7 +281,7 @@ def test_the_detail_names_exclusions() -> None:
         unready_after_seconds=SYNC_UNREADY_SECONDS,
     )
 
-    detail = describe_consumer_sync((held, quiet))
+    _, detail = await monitor_dimension(_SyncSource((held, quiet)), "consumer_sync")
     assert "2 consumer group(s) in sync" in detail
     assert "local.runtime_config.held.consume.v1" in detail, (
         "a group carrying a stall the window is covering must be named, or an "
@@ -302,7 +299,9 @@ def test_the_detail_names_exclusions() -> None:
     # The same sentence rides on a failing verdict, where it is what says
     # which groups the CRITICAL does NOT rest on.
     wedged = held.model_copy(update={"stalled_seconds": 900.0})
-    failing = describe_consumer_sync((wedged, held, quiet))
+    _, failing = await monitor_dimension(
+        _SyncSource((wedged, held, quiet)), "consumer_sync"
+    )
     assert "1 of 3 consumer group(s) out of sync" in failing
     assert "carrying a stall held inside the window" in failing
 
@@ -314,7 +313,7 @@ def test_the_detail_names_exclusions() -> None:
 async def test_quiet_local_stack_not_critical_on_the_healthcheck_payload() -> None:
     """AC3. The three incident groups, replayed, grade the dimension non-CRITICAL.
 
-    Graded through ``evaluate_consumer_sync``, which is the function the
+    Graded through the monitor's ``consumer_sync`` dimension, which the
     runtime_health verdict and therefore the container healthcheck read, so
     this is the same path that failed 217 times.
     """
@@ -325,7 +324,7 @@ async def test_quiet_local_stack_not_critical_on_the_healthcheck_payload() -> No
             for group in payload["groups"]
         ]
     )
-    status, detail = evaluate_consumer_sync(_SyncSource(statuses))
+    status, detail = await monitor_dimension(_SyncSource(statuses), "consumer_sync")
     assert status != "CRITICAL", (
         "a local stack with no traffic on these topics must not fail the "
         "container healthcheck: compose makes every dependent wait on it"
@@ -355,7 +354,9 @@ async def test_the_incident_payload_fixture_grades_critical_only_as_recorded() -
     assert payload["observed"]["group_backlog_records"] == 0
 
     as_recorded = tuple(_recorded_status(group) for group in payload["groups"])
-    recorded_status, recorded_detail = evaluate_consumer_sync(_SyncSource(as_recorded))
+    recorded_status, recorded_detail = await monitor_dimension(
+        _SyncSource(as_recorded), "consumer_sync"
+    )
     assert recorded_status == "CRITICAL"
     assert "3 of 3 consumer group(s) out of sync" in recorded_detail
     for group in payload["groups"]:
@@ -367,7 +368,7 @@ async def test_the_incident_payload_fixture_grades_critical_only_as_recorded() -
             for group in payload["groups"]
         ]
     )
-    replayed_status, _ = evaluate_consumer_sync(_SyncSource(replayed))
+    replayed_status, _ = await monitor_dimension(_SyncSource(replayed), "consumer_sync")
     assert replayed_status != "CRITICAL", (
         "replayed from the conditions the payload recorded -- no assignment, "
         "nothing waiting on the topic -- the same three groups must not fail "

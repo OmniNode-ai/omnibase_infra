@@ -18,8 +18,8 @@ from omnibase_infra.runtime.auto_wiring.models import (
 from omnibase_infra.services.service_runtime_health_monitor import (
     ConsumerGroupSnapshot,
     ServiceRuntimeHealthMonitor,
-    _expected_consumer_groups_from_manifest,
 )
+from tests.helpers.consumer_attach_caller_args import expected_groups, monitor_args
 
 
 def _contract(name: str, topic: str, profile: str) -> ModelDiscoveredContract:
@@ -52,11 +52,12 @@ async def test_runtime_health_monitor_uses_profile_filtered_contracts() -> None:
         contracts=(main_contract, effects_contract),
         errors=(),
     )
-    expected = _expected_consumer_groups_from_manifest(
+    expected = expected_groups(
         ModelAutoWiringManifest(contracts=(main_contract,), errors=())
     )[0]
     monitor = ServiceRuntimeHealthMonitor(
-        bootstrap_servers=os.environ.get("KAFKA_BOOTSTRAP_SERVERS", "redpanda:9092")
+        **monitor_args(),
+        bootstrap_servers=os.environ.get("KAFKA_BOOTSTRAP_SERVERS", "redpanda:9092"),
     )
 
     with (
@@ -68,7 +69,7 @@ async def test_runtime_health_monitor_uses_profile_filtered_contracts() -> None:
         patch(
             "omnibase_infra.services.service_runtime_health_monitor._list_consumer_group_snapshots",
             return_value=[
-                ConsumerGroupSnapshot(group_id=expected.group_id, state="STABLE")
+                ConsumerGroupSnapshot(group_id=expected.effective_group, state="STABLE")
             ],
         ),
     ):

@@ -55,6 +55,7 @@ from omnibase_infra.services import service_runtime_health_monitor as monitor_mo
 from omnibase_infra.services.service_runtime_health_monitor import (
     ServiceRuntimeHealthMonitor,
 )
+from tests.helpers.consumer_attach_caller_args import monitor_args
 
 pytestmark = pytest.mark.integration
 
@@ -107,6 +108,7 @@ async def test_the_real_contract_scan_does_not_hold_the_event_loop() -> None:
     loop_thread_id = threading.get_ident()
 
     monitor = ServiceRuntimeHealthMonitor(
+        **monitor_args(),
         event_bus=_SilentBus(),  # type: ignore[arg-type]
         # Empty: the Kafka admin dimensions are a different concern and would
         # put a network call in the middle of the window being measured.

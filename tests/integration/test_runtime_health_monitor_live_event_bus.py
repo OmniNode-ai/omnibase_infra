@@ -22,6 +22,7 @@ from omnibase_infra.services.service_runtime_health_monitor import (
     ConsumerGroupSnapshot,
     ServiceRuntimeHealthMonitor,
 )
+from tests.helpers.consumer_attach_caller_args import monitor_args
 
 
 def _contract() -> ModelDiscoveredContract:
@@ -51,6 +52,7 @@ async def test_monitor_uses_live_event_bus_groups_for_runtime_liveness() -> None
         (topic, "runtime.projection.consume.v1"): live_group
     }
     monitor = ServiceRuntimeHealthMonitor(
+        **monitor_args(),
         event_bus=bus,
         bootstrap_servers="localhost:9092",
     )

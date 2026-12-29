@@ -197,7 +197,7 @@ detail: str  (default '')
 ### ModelContractAttachGateStatus
 
 Module `omnibase_infra.runtime.models.model_contract_attach_gate_status`.
-Built as `ModelContractAttachGateStatus(phase=..., ready=..., required_contracts=..., attached_contracts=..., not_ready_contracts=..., failed_contracts=..., pending_contracts=..., excluded_contracts=...)`.
+Built as `ModelContractAttachGateStatus(phase=..., ready=..., required_contracts=..., attached_contracts=..., not_ready_contracts=..., failed_contracts=..., pending_contracts=..., excluded_contracts=..., failure=...)`.
 
 ```text
 phase: EnumContractAttachGatePhase  (required)
@@ -208,6 +208,7 @@ not_ready_contracts: tuple[str, ...]  (default tuple())
 failed_contracts: tuple[str, ...]  (default tuple())
 pending_contracts: tuple[str, ...]  (default tuple())
 excluded_contracts: tuple[ModelContractAttachExclusion, ...]  (default tuple())
+failure: str | None  (default None)
 ```
 
 ## Order of the gate status tuples
@@ -318,6 +319,7 @@ covered: 'All {count} expected consumer group(s) covered'
 
 ```text
 no_registry: 'no live subscription registry available — projection attachment UNKNOWN (not asserted healthy)'
+read_failed: '{detail} ({failed_reads})'
 unattached: '{unattached}/{total} declared projection(s) have no attached consumer and persist nothing: {names}{dormant}'
 all_attached: 'All {total} declared projection(s) attached{dormant}'
 attached_beside_dormant: '{attached} of {total} declared projection(s) attached{dormant}'

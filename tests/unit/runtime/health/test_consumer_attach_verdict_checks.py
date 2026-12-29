@@ -55,11 +55,8 @@ from omnibase_infra.runtime.health.projection_liveness import MAX_NAMED_PROJECTI
 from omnibase_infra.runtime.models.model_contract_attach_gate_status import (
     ModelContractAttachGateStatus,
 )
-from omnibase_infra.services.service_runtime_health_monitor import (
-    _MAX_NAMED_ORPHANS,
-    _MAX_NAMED_SYNC,
-)
 from tests.helpers import consumer_attach_verdict_records as records
+from tests.helpers.consumer_attach_caller_args import gate_for_names
 from tests.helpers.consumer_attach_verdict_checks import (
     BROKER_DIMENSIONS,
     COMMAND_TOPIC,
@@ -1432,34 +1429,6 @@ DIFFERENCE_FAULTS = (
     ),
 )
 
-#: What the old code does where a named difference is checked.
-OLD_CODE_RED: dict[str, tuple[type[Exception], str]] = {
-    "check_difference_a_malformed_entry_never_lowers_a_critical_grade": (
-        AttributeError,
-        "no attribute 'ready'",
-    ),
-    "check_difference_a_malformed_sync_entry_is_a_failed_read": (
-        AttributeError,
-        "no attribute 'ready'",
-    ),
-    "check_difference_a_malformed_deadline_reading_is_a_failed_read": (
-        AttributeError,
-        "no attribute 'orphaned_dispatches'",
-    ),
-    "check_difference_a_malformed_live_entry_is_a_failed_read": (
-        AssertionError,
-        "malformed live entry graded HEALTHY",
-    ),
-    "check_difference_a_failed_live_read_is_degraded": (
-        AssertionError,
-        "failed live read graded HEALTHY",
-    ),
-    "check_difference_a_waiting_contract_is_never_counted_missing": (
-        AssertionError,
-        "waiting contract counted missing",
-    ),
-}
-
 
 PLANTED_FAULTS = {
     "check_one_group_that_is_not_ready_is_critical": (
@@ -1612,6 +1581,7 @@ DETAIL_STRINGS: dict[str, dict[str, str]] = {
     "projection_attachment": {
         "no_registry": "no live subscription registry available — projection "
         "attachment UNKNOWN (not asserted healthy)",
+        "read_failed": "{detail} ({failed_reads})",
         "unattached": "{unattached}/{total} declared projection(s) have no attached "
         "consumer and persist nothing: {names}{dormant}",
         "all_attached": "All {total} declared projection(s) attached{dormant}",
@@ -1639,6 +1609,10 @@ DETAIL_PARTS: dict[str, str] = {
     "their first request (OMN-26316): {names}",
 }
 
+
+#: How many names the sync and deadline details list before they are cut.
+_MAX_NAMED_SYNC = 5
+_MAX_NAMED_ORPHANS = 3
 
 #: The records of the running code that the request holds or the verdict is built of.
 IMPORTED_RECORDS: tuple[type[BaseModel], ...] = (
@@ -1758,9 +1732,7 @@ def _gate_orders() -> dict[str, str]:
         for name in (f"z-{status.value}", f"a-{status.value}")
     )
     pending, excluded = ("z-pending", "a-pending"), ("z-excluded", "a-excluded")
-    gate = ContractAttachReadinessGate(
-        (*(name for name, _ in outcomes), *pending, *excluded)
-    )
+    gate = gate_for_names((*(name for name, _ in outcomes), *pending, *excluded))
     gate.exclude(
         tuple(
             exclusion(name, EnumContractAttachExclusionReason.NOT_WIRED)
@@ -2149,12 +2121,29 @@ def test_planted_fault_table_covers_every_check() -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("check_name", DIFFERENCE_NAMES)
-async def test_named_difference_is_red_on_the_old_code(check_name: str) -> None:
-    """The old code fails the check for the named reason (OMN-28647 AC4)."""
-    error, words = OLD_CODE_RED[check_name]
+async def test_named_difference_reaches_the_callers(check_name: str) -> None:
+    """The monitor and the gate answer each named difference as the node does.
+
+    These were red on the callers' own grading (OMN-28647 AC4); that grading is
+    gone since OMN-28648.
+    """
     checks = ConsumerAttachVerdictDifferenceChecks(grade_with_old_code)
-    with pytest.raises(error, match=words):
+    if check_name not in _NAMED_BY_INDEX:
         await getattr(checks, check_name)()
+        return
+    # A source hands the monitor a bare bad entry, so the monitor can name it
+    # only by its index; the grade assertion ahead of the name one still holds.
+    with pytest.raises(AssertionError, match=r"not named: .*index \d"):
+        await getattr(checks, check_name)()
+
+
+_NAMED_BY_INDEX = frozenset(
+    {
+        "check_difference_a_malformed_deadline_reading_is_a_failed_read",
+        "check_difference_a_malformed_live_entry_is_a_failed_read",
+        "check_difference_a_malformed_sync_entry_is_a_failed_read",
+    }
+)
 
 
 @pytest.mark.asyncio

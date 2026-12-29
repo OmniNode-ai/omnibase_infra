@@ -30,6 +30,9 @@ from omnibase_infra.models.health.model_malformed_entry import ModelMalformedEnt
 from omnibase_infra.models.health.model_projection_contract_ref import (
     ModelProjectionContractRef,
 )
+from omnibase_infra.models.health.model_runtime_health_dimension import (
+    ModelRuntimeHealthDimension,
+)
 
 
 class ModelConsumerAttachVerdictComputeRequest(BaseModel):
@@ -58,6 +61,9 @@ class ModelConsumerAttachVerdictComputeRequest(BaseModel):
     projections: tuple[ModelProjectionContractRef, ...] = ()
     idle_topics: tuple[str, ...] = ()
     awaiting_first_request: tuple[str, ...] = ()
+    dimensions_before_coverage: tuple[ModelRuntimeHealthDimension, ...] = ()
+    dimensions_after_attachment: tuple[ModelRuntimeHealthDimension, ...] = ()
+    dimensions_after_deadline: tuple[ModelRuntimeHealthDimension, ...] = ()
 
     @model_validator(mode="after")
     def _readings_match_their_data(self) -> ModelConsumerAttachVerdictComputeRequest:

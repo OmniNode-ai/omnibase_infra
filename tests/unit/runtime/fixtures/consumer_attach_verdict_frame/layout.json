@@ -48,6 +48,12 @@
     "expected_groups": "()",
     "projections": "()",
     "idle_topics": "()",
-    "awaiting_first_request": "()"
-  }
+    "awaiting_first_request": "()",
+    "dimensions_before_coverage": "()",
+    "dimensions_after_attachment": "()",
+    "dimensions_after_deadline": "()"
+  },
+  "open_decisions": [
+    "grade_consumer_attach"
+  ]
 }

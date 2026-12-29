@@ -46,8 +46,6 @@ from omnibase_infra.services.service_runtime_health_monitor import (
     ServiceRuntimeHealthMonitor,
     _discover_contracts,
     _discover_contracts_for_runtime_profile,
-    _expected_consumer_groups_from_manifest,
-    _worst,
 )
 from omnibase_infra.topics import topic_keys
 from omnibase_infra.topics.service_topic_registry import ServiceTopicRegistry
@@ -55,6 +53,7 @@ from omnibase_infra.topics.service_topic_registry import ServiceTopicRegistry
 # =============================================================================
 # Helpers
 # =============================================================================
+from tests.helpers.consumer_attach_caller_args import expected_groups, monitor_args
 
 
 def _make_manifest(contracts=5, errors=0, subscribe_topics=()):
@@ -83,25 +82,6 @@ def _make_discovered_contract(
         runtime_profiles=runtime_profiles,
         event_bus=ModelEventBusWiring(subscribe_topics=(topic,), publish_topics=()),
     )
-
-
-# =============================================================================
-# _worst helper
-# =============================================================================
-
-
-class TestWorstHelper:
-    def test_all_healthy(self):
-        assert _worst(["HEALTHY", "HEALTHY"]) == "HEALTHY"
-
-    def test_one_degraded(self):
-        assert _worst(["HEALTHY", "DEGRADED"]) == "DEGRADED"
-
-    def test_critical_wins(self):
-        assert _worst(["HEALTHY", "DEGRADED", "CRITICAL"]) == "CRITICAL"
-
-    def test_empty_list(self):
-        assert _worst([]) == "HEALTHY"
 
 
 class TestDiscoverContractsHelper:
@@ -230,18 +210,20 @@ class TestModelRuntimeHealthCheckEvent:
 
 class TestServiceRuntimeHealthMonitorInit:
     def test_defaults(self):
-        monitor = ServiceRuntimeHealthMonitor()
+        monitor = ServiceRuntimeHealthMonitor(**monitor_args())
         assert monitor._check_interval == 300.0
         assert monitor._event_bus is None
         assert not monitor._running
 
     def test_custom_interval(self):
-        monitor = ServiceRuntimeHealthMonitor(check_interval_seconds=60.0)
+        monitor = ServiceRuntimeHealthMonitor(
+            **monitor_args(), check_interval_seconds=60.0
+        )
         assert monitor._check_interval == 60.0
 
     def test_topic_resolved(self):
         registry = ServiceTopicRegistry.from_defaults()
-        monitor = ServiceRuntimeHealthMonitor(topic_registry=registry)
+        monitor = ServiceRuntimeHealthMonitor(**monitor_args(), topic_registry=registry)
         assert (
             monitor._health_topic == "onex.evt.omnibase-infra.runtime-health-check.v1"
         )
@@ -258,7 +240,7 @@ class TestRunOnceNoKafka:
     @pytest.mark.asyncio
     async def test_healthy_when_no_errors(self):
         manifest = _make_manifest(contracts=10, errors=0)
-        monitor = ServiceRuntimeHealthMonitor(bootstrap_servers="")
+        monitor = ServiceRuntimeHealthMonitor(**monitor_args(), bootstrap_servers="")
 
         with patch(
             "omnibase_infra.services.service_runtime_health_monitor._discover_contracts",
@@ -274,7 +256,7 @@ class TestRunOnceNoKafka:
     @pytest.mark.asyncio
     async def test_degraded_on_discovery_errors(self):
         manifest = _make_manifest(contracts=8, errors=3)
-        monitor = ServiceRuntimeHealthMonitor(bootstrap_servers="")
+        monitor = ServiceRuntimeHealthMonitor(**monitor_args(), bootstrap_servers="")
 
         with patch(
             "omnibase_infra.services.service_runtime_health_monitor._discover_contracts",
@@ -291,7 +273,7 @@ class TestRunOnceNoKafka:
 
     @pytest.mark.asyncio
     async def test_critical_on_discovery_exception(self):
-        monitor = ServiceRuntimeHealthMonitor(bootstrap_servers="")
+        monitor = ServiceRuntimeHealthMonitor(**monitor_args(), bootstrap_servers="")
 
         with patch(
             "omnibase_infra.services.service_runtime_health_monitor._discover_contracts",
@@ -326,7 +308,9 @@ class TestRunOnceWithKafka:
     async def test_healthy_when_all_groups_active(self):
         groups = ["onex-consumer-topic.v1", "onex-consumer-v2"]
         manifest = _make_manifest(contracts=5, errors=0, subscribe_topics=["topic.v1"])
-        monitor = ServiceRuntimeHealthMonitor(bootstrap_servers="localhost:9092")
+        monitor = ServiceRuntimeHealthMonitor(
+            **monitor_args(), bootstrap_servers="localhost:9092"
+        )
 
         snapshots = self._mock_admin(groups, empty_groups=set())
 
@@ -350,7 +334,9 @@ class TestRunOnceWithKafka:
     async def test_degraded_when_empty_groups(self):
         groups = ["onex-consumer-v1", "onex-consumer-v2", "onex-consumer-v3"]
         manifest = _make_manifest(contracts=5, errors=0)
-        monitor = ServiceRuntimeHealthMonitor(bootstrap_servers="localhost:9092")
+        monitor = ServiceRuntimeHealthMonitor(
+            **monitor_args(), bootstrap_servers="localhost:9092"
+        )
 
         snapshots = self._mock_admin(groups, empty_groups={"onex-consumer-v2"})
 
@@ -373,7 +359,9 @@ class TestRunOnceWithKafka:
     @pytest.mark.asyncio
     async def test_degraded_when_group_listing_fails(self):
         manifest = _make_manifest(contracts=5, errors=0, subscribe_topics=["topic.v1"])
-        monitor = ServiceRuntimeHealthMonitor(bootstrap_servers="localhost:9092")
+        monitor = ServiceRuntimeHealthMonitor(
+            **monitor_args(), bootstrap_servers="localhost:9092"
+        )
 
         with (
             patch(
@@ -395,17 +383,19 @@ class TestRunOnceWithKafka:
     async def test_exact_expected_group_id_required_for_discovered_contracts(self):
         contract = _make_discovered_contract()
         manifest = ModelAutoWiringManifest(contracts=(contract,), errors=())
-        expected = _expected_consumer_groups_from_manifest(manifest)[0]
+        expected = expected_groups(manifest)[0]
         snapshots = self._mock_admin(
             [
                 # Contains the topic, but is not the group ID EventBusKafka
                 # actually creates for auto-wired runtime subscriptions.
                 f"wrong-prefix.__t.{contract.event_bus.subscribe_topics[0]}",
-                expected.group_id,
+                expected.effective_group,
             ],
             empty_groups=set(),
         )
-        monitor = ServiceRuntimeHealthMonitor(bootstrap_servers="localhost:9092")
+        monitor = ServiceRuntimeHealthMonitor(
+            **monitor_args(), bootstrap_servers="localhost:9092"
+        )
 
         with (
             patch(
@@ -428,7 +418,9 @@ class TestRunOnceWithKafka:
         manifest = ModelAutoWiringManifest(contracts=(contract,), errors=())
         topic = contract.event_bus.subscribe_topics[0]
         snapshots = self._mock_admin([f"wrong-prefix.__t.{topic}"], empty_groups=set())
-        monitor = ServiceRuntimeHealthMonitor(bootstrap_servers="localhost:9092")
+        monitor = ServiceRuntimeHealthMonitor(
+            **monitor_args(), bootstrap_servers="localhost:9092"
+        )
 
         with (
             patch(
@@ -466,6 +458,7 @@ class TestRunOnceWithKafka:
             (topic, "runtime.projection.consume.v1"): live_group
         }
         monitor = ServiceRuntimeHealthMonitor(
+            **monitor_args(),
             event_bus=bus,
             bootstrap_servers="localhost:9092",
         )
@@ -502,11 +495,15 @@ class TestRunOnceWithKafka:
             contracts=(main_contract, effects_contract),
             errors=(),
         )
-        expected_main = _expected_consumer_groups_from_manifest(
+        expected_main = expected_groups(
             ModelAutoWiringManifest(contracts=(main_contract,), errors=())
         )[0]
-        snapshots = self._mock_admin([expected_main.group_id], empty_groups=set())
-        monitor = ServiceRuntimeHealthMonitor(bootstrap_servers="localhost:9092")
+        snapshots = self._mock_admin(
+            [expected_main.effective_group], empty_groups=set()
+        )
+        monitor = ServiceRuntimeHealthMonitor(
+            **monitor_args(), bootstrap_servers="localhost:9092"
+        )
 
         with (
             patch.dict("os.environ", {"RUNTIME_PROFILE": "main"}),
@@ -537,7 +534,10 @@ class TestEventEmission:
         bus = AsyncMock(spec=ProtocolEventBusLike)
         manifest = _make_manifest()
         monitor = ServiceRuntimeHealthMonitor(
-            event_bus=bus, bootstrap_servers="", boot_grace_seconds=0.0
+            **monitor_args(),
+            event_bus=bus,
+            bootstrap_servers="",
+            boot_grace_seconds=0.0,
         )
 
         with patch(
@@ -558,7 +558,10 @@ class TestEventEmission:
         bus.publish_envelope.side_effect = RuntimeError("kafka down")
         manifest = _make_manifest()
         monitor = ServiceRuntimeHealthMonitor(
-            event_bus=bus, bootstrap_servers="", boot_grace_seconds=0.0
+            **monitor_args(),
+            event_bus=bus,
+            bootstrap_servers="",
+            boot_grace_seconds=0.0,
         )
 
         with patch(
@@ -573,7 +576,9 @@ class TestEventEmission:
     @pytest.mark.asyncio
     async def test_no_emission_when_no_bus(self):
         manifest = _make_manifest()
-        monitor = ServiceRuntimeHealthMonitor(event_bus=None, bootstrap_servers="")
+        monitor = ServiceRuntimeHealthMonitor(
+            **monitor_args(), event_bus=None, bootstrap_servers=""
+        )
 
         with patch(
             "omnibase_infra.services.service_runtime_health_monitor._discover_contracts",
@@ -594,7 +599,7 @@ class TestLifecycle:
     async def test_start_stop(self):
         manifest = _make_manifest(contracts=5, errors=0)
         monitor = ServiceRuntimeHealthMonitor(
-            bootstrap_servers="", check_interval_seconds=9999.0
+            **monitor_args(), bootstrap_servers="", check_interval_seconds=9999.0
         )
         with patch(
             "omnibase_infra.services.service_runtime_health_monitor._discover_contracts",
@@ -611,7 +616,7 @@ class TestLifecycle:
     async def test_start_idempotent(self):
         manifest = _make_manifest(contracts=5, errors=0)
         monitor = ServiceRuntimeHealthMonitor(
-            bootstrap_servers="", check_interval_seconds=9999.0
+            **monitor_args(), bootstrap_servers="", check_interval_seconds=9999.0
         )
         with patch(
             "omnibase_infra.services.service_runtime_health_monitor._discover_contracts",
@@ -626,7 +631,7 @@ class TestLifecycle:
     @pytest.mark.asyncio
     async def test_start_does_not_run_health_check_synchronously(self):
         monitor = ServiceRuntimeHealthMonitor(
-            bootstrap_servers="", check_interval_seconds=9999.0
+            **monitor_args(), bootstrap_servers="", check_interval_seconds=9999.0
         )
 
         with patch.object(monitor, "run_once", new=AsyncMock()) as run_once:
@@ -637,7 +642,7 @@ class TestLifecycle:
 
     @pytest.mark.asyncio
     async def test_stop_idempotent_without_start(self):
-        monitor = ServiceRuntimeHealthMonitor(bootstrap_servers="")
+        monitor = ServiceRuntimeHealthMonitor(**monitor_args(), bootstrap_servers="")
         await monitor.stop()  # should not raise
         assert not monitor._running
 
@@ -666,29 +671,34 @@ class TestBootGracePeriod:
     """_emit() is suppressed while time.monotonic() - _started_at < boot_grace_seconds."""
 
     def test_default_boot_grace_is_positive(self):
-        monitor = ServiceRuntimeHealthMonitor()
+        monitor = ServiceRuntimeHealthMonitor(**monitor_args())
         assert monitor._boot_grace_seconds > 0
 
     def test_custom_boot_grace_accepted(self):
-        monitor = ServiceRuntimeHealthMonitor(boot_grace_seconds=120.0)
+        monitor = ServiceRuntimeHealthMonitor(
+            **monitor_args(), boot_grace_seconds=120.0
+        )
         assert monitor._boot_grace_seconds == 120.0
 
     def test_zero_boot_grace_accepted(self):
-        monitor = ServiceRuntimeHealthMonitor(boot_grace_seconds=0.0)
+        monitor = ServiceRuntimeHealthMonitor(**monitor_args(), boot_grace_seconds=0.0)
         assert monitor._boot_grace_seconds == 0.0
 
     def test_negative_boot_grace_rejected(self):
         with pytest.raises(ValueError, match="boot_grace_seconds"):
-            ServiceRuntimeHealthMonitor(boot_grace_seconds=-1.0)
+            ServiceRuntimeHealthMonitor(**monitor_args(), boot_grace_seconds=-1.0)
 
     def test_boot_grace_not_started_at_construction(self):
-        monitor = ServiceRuntimeHealthMonitor(boot_grace_seconds=120.0)
+        monitor = ServiceRuntimeHealthMonitor(
+            **monitor_args(), boot_grace_seconds=120.0
+        )
         assert monitor._started_at is None
 
     @pytest.mark.asyncio
     async def test_start_anchors_boot_grace_timer(self):
         mock_bus = AsyncMock(spec=ProtocolEventBusLike)
         monitor = ServiceRuntimeHealthMonitor(
+            **monitor_args(),
             event_bus=mock_bus,
             bootstrap_servers="",
             boot_grace_seconds=9999.0,
@@ -709,6 +719,7 @@ class TestBootGracePeriod:
         """_emit() must not call publish_envelope while inside the grace window."""
         mock_bus = AsyncMock(spec=ProtocolEventBusLike)
         monitor = ServiceRuntimeHealthMonitor(
+            **monitor_args(),
             event_bus=mock_bus,
             boot_grace_seconds=9999.0,  # effectively infinite
         )
@@ -725,6 +736,7 @@ class TestBootGracePeriod:
         """_emit() must call publish_envelope once the grace window has passed."""
         mock_bus = AsyncMock(spec=ProtocolEventBusLike)
         monitor = ServiceRuntimeHealthMonitor(
+            **monitor_args(),
             event_bus=mock_bus,
             boot_grace_seconds=0.0,  # grace already expired at first emit
         )

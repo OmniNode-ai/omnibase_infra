@@ -37,6 +37,7 @@ from omnibase_infra.runtime.auto_wiring.models import (
 from omnibase_infra.runtime.health.contract_attach_readiness_gate import (
     ContractAttachReadinessGate,
 )
+from tests.helpers.consumer_attach_caller_args import gate_for_names
 
 pytestmark = pytest.mark.unit
 
@@ -112,7 +113,7 @@ def front_door(tmp_path: Path) -> Iterator[LazyStartFrontDoor]:
 
 
 def _lazy_start_block() -> dict[str, object]:
-    gate = ContractAttachReadinessGate(())
+    gate = gate_for_names(())
     gate.record(())
     ready, detail = gate.probe()
     assert ready is True, "the serving read must never change readiness"
@@ -155,7 +156,7 @@ async def test_ready_reports_a_failed_wake_by_contract_and_reason(
 
 def test_ready_carries_no_lazy_start_block_without_a_front_door() -> None:
     StoreLazyStartDormant.clear()
-    gate = ContractAttachReadinessGate(())
+    gate = gate_for_names(())
     gate.record(())
     ready, detail = gate.probe()
     assert ready is True

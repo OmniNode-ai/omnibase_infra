@@ -4,9 +4,11 @@
 
 The frame program (omnimarket node_node_frame_compute) turns
 ``frame_request.json`` into a frame output. This script lays that output out the
-way this repository wants it, one model or enum per file, and carries the four
-decision bodies, the request validator and the protocol method over from the
-files of an earlier run, which may be its own output. The frame request's
+way this repository wants it, one model or enum per file, and carries the finished
+decision bodies and the request validator over from the files of an earlier run,
+which may be its own output. A decision named in ``open_decisions`` of
+``layout.json`` gets no body: the frame's own docstring, which is its whole
+requirement, and ``raise NotImplementedError``. The frame request's
 ``ModelHandlerProperties`` supplies the enum members for the handler properties.
 Folders, imports, request defaults and renames come from ``layout.json``.
 
@@ -223,14 +225,6 @@ def assemble(
     old_functions = {
         node.name: node for node in old_tree.body if isinstance(node, ast.FunctionDef)
     }
-    methods = "".join(
-        "\n" + _segment(old_handler, item)
-        for node in old_tree.body
-        if isinstance(node, ast.ClassDef)
-        for item in node.body
-        if isinstance(item, ast.AsyncFunctionDef)
-    )
-
     decisions: list[str] = []
     for name, function in frame_handler.items():
         if not isinstance(function, ast.FunctionDef):
@@ -248,17 +242,22 @@ def assemble(
             )
             signature += ","
         assert function.returns is not None
-        body = _renamed_body(
-            old_handler,
-            old_functions[name],
-            facts,
-            layout["attribute_renames"].get(name, {}),
-        )
+        if name in layout.get("open_decisions", []):
+            lines = handler_source.splitlines(keepends=True)
+            last = function.end_lineno
+            body = "".join(lines[function.body[0].lineno - 1 : last])
+        else:
+            body = _renamed_body(
+                old_handler,
+                old_functions[name],
+                facts,
+                layout["attribute_renames"].get(name, {}),
+            )
         decisions.append(
             f"def {name}({signature}) -> {ast.unparse(function.returns)}:\n{body}"
         )
 
-    code = "\n\n".join((class_text + properties + methods, *decisions))
+    code = "\n\n".join((class_text + properties, *decisions))
     out.write(
         layout["handler_module"],
         f'{_HEADER}"""Handler of node_consumer_attach_verdict_compute."""\n\n'

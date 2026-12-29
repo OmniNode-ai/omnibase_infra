@@ -35,6 +35,7 @@ from omnibase_infra.services.service_runtime_health_monitor import (
 )
 from omnibase_infra.topics import topic_keys
 from omnibase_infra.topics.service_topic_registry import ServiceTopicRegistry
+from tests.helpers.consumer_attach_caller_args import monitor_args
 
 pytestmark = [
     pytest.mark.integration,
@@ -70,6 +71,7 @@ async def kafka_consumer() -> AsyncGenerator[AIOKafkaConsumer, None]:
 async def test_run_once_returns_event() -> None:
     """run_once() must return a valid ModelRuntimeHealthCheckEvent."""
     monitor = ServiceRuntimeHealthMonitor(
+        **monitor_args(),
         bootstrap_servers=BOOTSTRAP_SERVERS,
     )
     event = await monitor.run_once()
@@ -93,6 +95,7 @@ async def test_run_once_emits_to_kafka(kafka_consumer: AIOKafkaConsumer) -> None
     await bus.start()
     try:
         monitor = ServiceRuntimeHealthMonitor(
+            **monitor_args(),
             event_bus=bus,
             bootstrap_servers=BOOTSTRAP_SERVERS,
             # The default 120s boot grace (OMN-9551) suppresses every emit made

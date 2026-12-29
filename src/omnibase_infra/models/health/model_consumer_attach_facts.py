@@ -44,3 +44,6 @@ class ModelConsumerAttachFacts(BaseModel):
     grade_attach_readiness: ModelContractAttachGateStatus
     grade_consumer_sync: ModelRuntimeHealthDimension
     grade_dispatch_deadline: ModelRuntimeHealthDimension
+    dimensions_before_coverage: tuple[ModelRuntimeHealthDimension, ...]
+    dimensions_after_attachment: tuple[ModelRuntimeHealthDimension, ...]
+    dimensions_after_deadline: tuple[ModelRuntimeHealthDimension, ...]
