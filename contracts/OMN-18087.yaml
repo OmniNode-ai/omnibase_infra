@@ -50,6 +50,39 @@ requirements:
     acceptance:
       - id: AC7
         statement: "AC7: Considered and either done or explicitly declined with a reason: putting the 14,301-byte /ready body behind a verbosity flag, so the default probe response is small."
+  - id: req-omn18087-contract-owned-limits
+    statement: The join limit, join priority and main's memory limit are declared in the runtime policy contract.
+    acceptance:
+      - id: AC9
+        statement: >-
+          AC9: the priority contracts declared in the runtime policy contract subscribe before every other contract, and a contract off the list never precedes one on it
+      - id: AC10
+        statement: >-
+          AC10: main's join limit and memory limit are rendered from runtime_policy.contract.yaml, and no compose file carries a literal ONEX_MAX_CONCURRENT_CONTRACT_ATTACH or a 1536M memory limit on main
+  - id: req-omn18087-prepr-slot-first-party-audit
+    statement: The pre-PR slot build passes the first-party audit for the branch under test, with siblings at dev-merge tags.
+    acceptance:
+      - id: AC12
+        statement: >-
+          AC12: the first-party audit accepts a branch-staged target only in the pre-PR slot context declared in first_party_sources.yaml, the same record fails with kind branch in the dev-lane context, and a sibling staged from a branch still fails on the slot
+  - id: req-omn18087-runtime-http-provider
+    statement: Runtime HTTP consumers materialize their transport through the runtime provider.
+    acceptance:
+      - id: AC13
+        statement: >-
+          AC13: the HTTP handler and tool adapter use ProviderHttpClient, complete requests over a real socket, close clients they own and leave a supplied adapter client open
+  - id: req-omn18087-runtime-account-paths
+    statement: Compose runtime account paths follow the configured runtime user.
+    acceptance:
+      - id: AC14
+        statement: >-
+          AC14: credential and workspace paths render under the same home for the default and an alternate runtime account, in the infra compose and service catalog
+  - id: req-omn18087-bounded-contract-attach
+    statement: The boot interleave attaches contracts concurrently up to the declared join limit and no further.
+    acceptance:
+      - id: AC15
+        statement: >-
+          AC15: with the declared max_concurrent_contract_attach above one, that many contracts are inside the broker join together and no more are, counted without a clock, and the priority contracts are the first wave
   - id: req-omn18087-ticket-ac16
     statement: "Ticket criterion AC16."
     acceptance:
@@ -311,44 +344,8 @@ dod_evidence:
         reason: "The ticket's criterion under this label says something else; the item is unchanged and still runs."
         retired_by: "q-contract18087-0548"
         retired_at: "2026-12-29T06:11:16Z"
-      - item: "dod-omn18087-ac9-priority"
-        label: "AC9"
-        reason_kind: "no_longer_applicable"
-        reason: "The live ticket does not carry this label; the item is unchanged and still runs."
-        retired_by: "q-contract18087-0548"
-        retired_at: "2026-12-29T06:11:16Z"
-      - item: "dod-omn18087-ac10-contract-owned-limits"
-        label: "AC10"
-        reason_kind: "no_longer_applicable"
-        reason: "The live ticket does not carry this label; the item is unchanged and still runs."
-        retired_by: "q-contract18087-0548"
-        retired_at: "2026-12-29T06:11:16Z"
-      - item: "dod-omn18087-ac15-bounded-contract-attach"
-        label: "AC15"
-        reason_kind: "no_longer_applicable"
-        reason: "The live ticket does not carry this label; the item is unchanged and still runs."
-        retired_by: "q-contract18087-0548"
-        retired_at: "2026-12-29T06:11:16Z"
       - item: "dod-omn18087-ac11-no-shared-kernel-groups"
         label: "AC11"
-        reason_kind: "no_longer_applicable"
-        reason: "The live ticket does not carry this label; the item is unchanged and still runs."
-        retired_by: "q-contract18087-0548"
-        retired_at: "2026-12-29T06:11:16Z"
-      - item: "dod-omn18087-ac12-prepr-slot-first-party-audit"
-        label: "AC12"
-        reason_kind: "no_longer_applicable"
-        reason: "The live ticket does not carry this label; the item is unchanged and still runs."
-        retired_by: "q-contract18087-0548"
-        retired_at: "2026-12-29T06:11:16Z"
-      - item: "dod-omn18087-deploy-http-provider-readback"
-        label: "AC13"
-        reason_kind: "no_longer_applicable"
-        reason: "The live ticket does not carry this label; the item is unchanged and still runs."
-        retired_by: "q-contract18087-0548"
-        retired_at: "2026-12-29T06:11:16Z"
-      - item: "dod-omn18087-deploy-runtime-account-paths"
-        label: "AC14"
         reason_kind: "no_longer_applicable"
         reason: "The live ticket does not carry this label; the item is unchanged and still runs."
         retired_by: "q-contract18087-0548"

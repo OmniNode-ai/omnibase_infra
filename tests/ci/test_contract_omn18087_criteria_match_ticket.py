@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """OMN-18087: the contract declares the ticket's criteria and no other.
 
-The ticket carries AC1 to AC8 and AC16. AC8 is not restated in the contract: its text
+The ticket carries AC1 to AC10 and AC12 to AC16. AC8 is not restated in the contract: its text
 names a path this public repository's hygiene gate refuses, and ``delivers`` leaves it
 out of the drift judgment. The read is of the contract as committed at
 ``HEAD``: the hosted control copies the new contract over the merge base's tree, so a
@@ -36,6 +36,12 @@ _TICKET_CRITERIA = {
     "AC5": "ac9bdaf2119b173de82d2cd33a6602e7796554e072ef279fbec22e51a7d5cc0b",
     "AC6": "6b4c37f8cad48a5beb590a37797c1ae78540f0a2e55ddd68375b393647eac2bc",
     "AC7": "88092c1ba1963726949637ecfdda3fb89d14870a8fa9f240777ecda8a5d31713",
+    "AC9": "39cb8fdd8d10e555d66583ee2684d5498aa3f45e704e3456a93e36922ff79bc0",
+    "AC10": "2c4b957621dcf8b1c724a8cab83ee56ff1b7f0125eb90f693f108d24697d36a4",
+    "AC12": "aeb731bec5ba6768d821af38c31da97f522c925df11ebc1c1930696ebc7251fc",
+    "AC13": "41b3e913f9292a92c6ef30637ea0df09121e7b78b57dc3864ddd36ecac67a16a",
+    "AC14": "7f16da35532871b2cbceab4b8087376da41e645b6e17b2a4ba92e08b4c00e561",
+    "AC15": "b4137c610f84adfb492491c2efb2ab6631a9b598359660d98c04f043f8ab63e3",
     "AC16": "bf2f25a2692e1e1a31c6fdfd7153c81dc496fb130a0ea9a6c283fc2d138db936",
 }
 
