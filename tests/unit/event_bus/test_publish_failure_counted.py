@@ -9,11 +9,18 @@ import functools
 from collections.abc import AsyncIterator
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
+from uuid import uuid4
 
 import pytest
 from aiokafka.errors import KafkaConnectionError, UnknownTopicOrPartitionError
+from pydantic import ValidationError
 
-from omnibase_infra.errors import InfraConnectionError, ProtocolConfigurationError
+from omnibase_infra.errors import (
+    InfraConnectionError,
+    InfraTimeoutError,
+    InfraUnavailableError,
+    ProtocolConfigurationError,
+)
 from omnibase_infra.event_bus.event_bus_kafka import EventBusKafka
 from omnibase_infra.event_bus.models import ModelEventMessage
 from omnibase_infra.event_bus.models.config import ModelKafkaEventBusConfig
@@ -141,8 +148,8 @@ async def test_the_limit_is_read_from_the_settings_store() -> None:
     assert health["publish"]["status"] == "degraded"
 
 
-async def test_a_dead_letter_send_that_fails_is_counted(bus: EventBusKafka) -> None:
-    bus._producer.send_and_wait = AsyncMock(side_effect=KafkaConnectionError())
+async def _dead_letter(event_bus: EventBusKafka) -> bool:
+    """Send one record a handler refused with ``ValueError`` to the dead letter."""
     message = ModelEventMessage(
         topic=TOPIC,
         value=b"{}",
@@ -152,8 +159,7 @@ async def test_a_dead_letter_send_that_fails_is_counted(bus: EventBusKafka) -> N
             "timestamp": "2026-01-01T00:00:00Z",
         },
     )
-
-    published = await bus._publish_to_dlq(
+    return await event_bus._publish_to_dlq(
         original_topic=TOPIC,
         failed_message=message,
         error=ValueError("handler failed"),
@@ -161,6 +167,116 @@ async def test_a_dead_letter_send_that_fails_is_counted(bus: EventBusKafka) -> N
         consumer_group="test-group",
     )
 
-    assert published is False
+
+@pytest.mark.parametrize(
+    "send_error", [KafkaConnectionError, UnknownTopicOrPartitionError]
+)
+async def test_a_failed_dead_letter_send_is_counted_under_the_send_error_kind(
+    bus: EventBusKafka, send_error: type[Exception]
+) -> None:
+    bus._producer.send_and_wait = AsyncMock(side_effect=send_error())
+
+    assert await _dead_letter(bus) is False
+
     failed = (await bus.health_check())["publish"]["failed_sends"]
-    assert [kinds for topic, kinds in failed.items() if "dlq" in topic]
+    assert failed == {bus._resolve_dlq_topic(): {send_error.__name__: 1}}
+
+
+async def test_a_sent_dead_letter_record_is_not_counted_and_ends_the_run(
+    bus: EventBusKafka,
+) -> None:
+    bus._producer.send_and_wait = AsyncMock()
+    assert await _dead_letter(bus) is True
+    assert (await bus.health_check())["publish"]["failed_sends"] == {}
+
+    bus._producer.send_and_wait = AsyncMock(side_effect=KafkaConnectionError())
+    for _ in range(3):
+        await _dead_letter(bus)
+    assert (await bus.health_check())["publish"]["status"] == "degraded"
+    bus._producer.send_and_wait = AsyncMock()
+    await _dead_letter(bus)
+
+    publish = (await bus.health_check())["publish"]
+    assert publish["status"] == "healthy"
+    assert publish["failed_sends"] == {
+        bus._resolve_dlq_topic(): {"KafkaConnectionError": 3}
+    }
+
+
+async def test_a_send_the_caller_cancels_is_counted(bus: EventBusKafka) -> None:
+    sending = asyncio.Event()
+
+    async def _never_acked(*_args: object, **_kwargs: object) -> None:
+        sending.set()
+        await asyncio.Event().wait()
+
+    bus._producer.send = _never_acked
+    publish = asyncio.create_task(bus.publish(TOPIC, None, b"{}"))
+    await asyncio.wait_for(sending.wait(), timeout=5)
+    publish.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await publish
+
+    failed = (await bus.health_check())["publish"]["failed_sends"]
+    assert failed == {TOPIC: {"CancelledError": 1}}
+
+
+async def test_a_send_the_open_circuit_breaker_refuses_is_counted() -> None:
+    with patch(
+        "omnibase_infra.event_bus.event_bus_kafka.AIOKafkaProducer",
+        return_value=_producer(),
+    ):
+        event_bus = EventBusKafka(
+            config=ModelKafkaEventBusConfig(
+                bootstrap_servers="localhost:9092",
+                environment="test",
+                max_retry_attempts=0,
+                circuit_breaker_threshold=1,
+            )
+        )
+        await event_bus.start()
+        await _fail(event_bus, KafkaConnectionError())
+        send = AsyncMock()
+        event_bus._producer.send = send
+        with pytest.raises(InfraUnavailableError):
+            await event_bus.publish(TOPIC, None, b"{}")
+
+        health = await event_bus.health_check()
+        await event_bus.close()
+
+    send.assert_not_called()
+    assert health["publish"]["failed_sends"] == {
+        TOPIC: {"KafkaConnectionError": 1, "InfraUnavailableError": 1}
+    }
+
+
+async def test_degraded_topics_are_listed_in_name_order(bus: EventBusKafka) -> None:
+    for topic in (TOPIC, OTHER):
+        for _ in range(3):
+            await _fail(bus, KafkaConnectionError(), topic)
+
+    publish = (await bus.health_check())["publish"]
+
+    assert publish["degraded_topics"] == [OTHER, TOPIC]
+
+
+def test_a_limit_below_one_failure_is_refused() -> None:
+    with pytest.raises(ValidationError):
+        ModelPublishFailureLimitSetting(degraded_after=0)
+
+
+async def test_a_closed_producer_is_not_healthy(bus: EventBusKafka) -> None:
+    bus._producer._closed = True
+
+    assert (await bus.health_check())["healthy"] is False
+
+
+async def test_a_producer_recreation_that_times_out_raises_a_timeout(
+    bus: EventBusKafka,
+) -> None:
+    bus._producer.start = AsyncMock(side_effect=TimeoutError())
+    bus._producer = None
+
+    async with bus._producer_lock:
+        with pytest.raises(InfraTimeoutError):
+            await bus._ensure_producer(uuid4())
