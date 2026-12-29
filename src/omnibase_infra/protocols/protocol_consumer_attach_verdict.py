@@ -7,8 +7,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
-    from omnibase_infra.nodes.node_consumer_attach_verdict_compute.models.model_consumer_attach_verdict_compute import (
+    from omnibase_infra.models.health.model_attach_grading_verdict import (
         ModelAttachGradingVerdict,
+    )
+    from omnibase_infra.models.health.model_consumer_attach_verdict_compute_request import (
         ModelConsumerAttachVerdictComputeRequest,
     )
 

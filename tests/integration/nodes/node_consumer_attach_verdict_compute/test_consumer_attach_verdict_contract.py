@@ -33,10 +33,10 @@ async def test_the_declared_handler_grades_the_declared_request() -> None:
         {
             "expected_groups": (
                 {
-                    "contract_name": "lost",
+                    "contract": "lost",
                     "topic": "topic-lost",
-                    "base_group_id": "base-lost",
-                    "effective_group_id": "group-lost",
+                    "base_group": "base-lost",
+                    "effective_group": "group-lost",
                 },
             ),
         }

@@ -1,127 +1,35 @@
 # SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
 # SPDX-License-Identifier: MIT
-"""Models of node_consumer_attach_verdict_compute."""
+"""ModelConsumerAttachVerdictComputeRequest (OMN-28648)."""
 
 from __future__ import annotations
 
-from enum import StrEnum
-
 from pydantic import BaseModel, ConfigDict, model_validator
 
+from omnibase_infra.enums.enum_attach_reading import EnumAttachReading
+from omnibase_infra.enums.enum_reading_source import EnumReadingSource
 from omnibase_infra.event_bus.model_contract_attach_exclusion import (
     ModelContractAttachExclusion,
 )
-from omnibase_infra.event_bus.model_contract_attach_result import (
-    ModelContractAttachResult,
+from omnibase_infra.models.health.model_attach_attempt import ModelAttachAttempt
+from omnibase_infra.models.health.model_attach_contract_facts import (
+    ModelAttachContractFacts,
 )
+from omnibase_infra.models.health.model_attach_read_failure import (
+    ModelAttachReadFailure,
+)
+from omnibase_infra.models.health.model_broker_group import ModelBrokerGroup
 from omnibase_infra.models.health.model_consumer_sync_status import (
     ModelConsumerSyncStatus,
 )
 from omnibase_infra.models.health.model_dispatch_deadline_status import (
     ModelDispatchDeadlineStatus,
 )
+from omnibase_infra.models.health.model_expected_group import ModelExpectedGroup
+from omnibase_infra.models.health.model_malformed_entry import ModelMalformedEntry
 from omnibase_infra.models.health.model_projection_contract_ref import (
     ModelProjectionContractRef,
 )
-from omnibase_infra.models.health.model_runtime_health_dimension import (
-    ModelRuntimeHealthDimension,
-)
-from omnibase_infra.runtime.models.model_contract_attach_gate_status import (
-    ModelContractAttachGateStatus,
-)
-
-
-class EnumAttachReading(StrEnum):
-    """One closed set of the protocol."""
-
-    ANSWERED = "answered"
-    NOT_AVAILABLE = "not_available"
-    FAILED = "failed"
-
-
-class EnumReadingSource(StrEnum):
-    """One closed set of the protocol."""
-
-    SYNC = "sync"
-    DEADLINE = "deadline"
-    LIVE = "live"
-
-
-class EnumAttachGrade(StrEnum):
-    """One closed set of the protocol."""
-
-    HEALTHY = "HEALTHY"
-    DEGRADED = "DEGRADED"
-    CRITICAL = "CRITICAL"
-
-
-class ModelAttachReadFailure(BaseModel):
-    """A record of the protocol."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    error_type: str
-    error_text: str
-
-
-class ModelMalformedEntry(BaseModel):
-    """A record of the protocol."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    source: EnumReadingSource
-    index: int
-    identity: str | None
-    detail: str
-
-
-class ModelExpectedGroup(BaseModel):
-    """A record of the protocol."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    contract_name: str
-    topic: str
-    base_group_id: str
-    effective_group_id: str
-
-
-class ModelBrokerGroup(BaseModel):
-    """A record of the protocol."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    group_id: str
-    state: str
-
-
-class ModelAttachContractFacts(BaseModel):
-    """A record of the protocol."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    name: str
-    subscribe_topics: tuple[str, ...]
-    plugin_managed: bool = False
-    has_handler_routing: bool = True
-
-
-class ModelAttachAttempt(BaseModel):
-    """A record of the protocol."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    results: tuple[ModelContractAttachResult, ...]
-
-
-class ModelAttachGradingVerdict(BaseModel):
-    """A record of the protocol."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    grade: EnumAttachGrade
-    dimensions: tuple[ModelRuntimeHealthDimension, ...]
-    gate: ModelContractAttachGateStatus
 
 
 class ModelConsumerAttachVerdictComputeRequest(BaseModel):
@@ -197,11 +105,3 @@ class ModelConsumerAttachVerdictComputeRequest(BaseModel):
                 "deadline: answered without a record needs a malformed entry"
             )
         return self
-
-
-class ModelConsumerAttachVerdictComputeResult(BaseModel):
-    """The declared output of the node."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    grade_consumer_attach: ModelAttachGradingVerdict

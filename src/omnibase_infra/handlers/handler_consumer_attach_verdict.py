@@ -4,17 +4,11 @@
 
 from __future__ import annotations
 
-from omnibase_infra.event_bus.enum_contract_attach_exclusion_reason import (
-    EnumContractAttachExclusionReason,
-)
+from omnibase_infra.enums.enum_attach_grade import EnumAttachGrade
+from omnibase_infra.enums.enum_attach_reading import EnumAttachReading
+from omnibase_infra.enums.enum_reading_source import EnumReadingSource
 from omnibase_infra.event_bus.enum_contract_attach_status import (
     EnumContractAttachStatus,
-)
-from omnibase_infra.event_bus.enum_topic_readiness_failure_reason import (
-    EnumTopicReadinessFailureReason,
-)
-from omnibase_infra.event_bus.enum_topic_readiness_status import (
-    EnumTopicReadinessStatus,
 )
 from omnibase_infra.event_bus.model_contract_attach_exclusion import (
     ModelContractAttachExclusion,
@@ -22,14 +16,25 @@ from omnibase_infra.event_bus.model_contract_attach_exclusion import (
 from omnibase_infra.event_bus.model_contract_attach_result import (
     ModelContractAttachResult,
 )
-from omnibase_infra.event_bus.model_topic_readiness_failure import (
-    ModelTopicReadinessFailure,
+from omnibase_infra.models.health.model_attach_attempt import ModelAttachAttempt
+from omnibase_infra.models.health.model_attach_contract_facts import (
+    ModelAttachContractFacts,
 )
-from omnibase_infra.event_bus.model_topic_set_readiness import (
-    ModelTopicSetReadiness,
+from omnibase_infra.models.health.model_attach_grading_verdict import (
+    ModelAttachGradingVerdict,
 )
-from omnibase_infra.models.health.enum_consumer_stall_reason import (
-    EnumConsumerStallReason,
+from omnibase_infra.models.health.model_attach_read_failure import (
+    ModelAttachReadFailure,
+)
+from omnibase_infra.models.health.model_broker_group import ModelBrokerGroup
+from omnibase_infra.models.health.model_consumer_attach_facts import (
+    ModelConsumerAttachFacts,
+)
+from omnibase_infra.models.health.model_consumer_attach_verdict_compute_request import (
+    ModelConsumerAttachVerdictComputeRequest,
+)
+from omnibase_infra.models.health.model_consumer_attach_verdict_compute_result import (
+    ModelConsumerAttachVerdictComputeResult,
 )
 from omnibase_infra.models.health.model_consumer_sync_status import (
     ModelConsumerSyncStatus,
@@ -37,25 +42,12 @@ from omnibase_infra.models.health.model_consumer_sync_status import (
 from omnibase_infra.models.health.model_dispatch_deadline_status import (
     ModelDispatchDeadlineStatus,
 )
+from omnibase_infra.models.health.model_malformed_entry import ModelMalformedEntry
 from omnibase_infra.models.health.model_projection_contract_ref import (
     ModelProjectionContractRef,
 )
 from omnibase_infra.models.health.model_runtime_health_dimension import (
     ModelRuntimeHealthDimension,
-)
-from omnibase_infra.nodes.node_consumer_attach_verdict_compute.models.model_consumer_attach_verdict_compute import (
-    EnumAttachGrade,
-    EnumAttachReading,
-    EnumReadingSource,
-    ModelAttachAttempt,
-    ModelAttachContractFacts,
-    ModelAttachGradingVerdict,
-    ModelAttachReadFailure,
-    ModelBrokerGroup,
-    ModelConsumerAttachVerdictComputeRequest,
-    ModelConsumerAttachVerdictComputeResult,
-    ModelExpectedGroup,
-    ModelMalformedEntry,
 )
 from omnibase_infra.runtime.enums.enum_contract_attach_gate_phase import (
     EnumContractAttachGatePhase,
@@ -90,21 +82,23 @@ class HandlerConsumerAttachVerdictCompute:
             malformed=request.malformed,
         )
         grade_consumer_attach_value = grade_consumer_attach(
-            broker_reading=request.broker_reading,
-            broker_groups=request.broker_groups,
-            broker_failure=request.broker_failure,
-            broker_client_missing=request.broker_client_missing,
-            live_reading=request.live_reading,
-            live_groups=request.live_groups,
-            live_failure=request.live_failure,
-            expected_groups=request.expected_groups,
-            projections=request.projections,
-            idle_topics=request.idle_topics,
-            awaiting_first_request=request.awaiting_first_request,
-            malformed=request.malformed,
-            grade_attach_readiness=grade_attach_readiness_value,
-            grade_consumer_sync=grade_consumer_sync_value,
-            grade_dispatch_deadline=grade_dispatch_deadline_value,
+            facts=ModelConsumerAttachFacts(
+                broker_reading=request.broker_reading,
+                broker_groups=request.broker_groups,
+                broker_failure=request.broker_failure,
+                broker_client_missing=request.broker_client_missing,
+                live_reading=request.live_reading,
+                live_groups=request.live_groups,
+                live_failure=request.live_failure,
+                expected_groups=request.expected_groups,
+                projections=request.projections,
+                idle_topics=request.idle_topics,
+                awaiting_first_request=request.awaiting_first_request,
+                malformed=request.malformed,
+                grade_attach_readiness=grade_attach_readiness_value,
+                grade_consumer_sync=grade_consumer_sync_value,
+                grade_dispatch_deadline=grade_dispatch_deadline_value,
+            )
         )
         return ModelConsumerAttachVerdictComputeResult(
             grade_consumer_attach=grade_consumer_attach_value,
@@ -356,23 +350,7 @@ def grade_dispatch_deadline(
     )
 
 
-def grade_consumer_attach(
-    broker_reading: EnumAttachReading,
-    broker_groups: tuple[ModelBrokerGroup, ...],
-    broker_failure: ModelAttachReadFailure | None,
-    broker_client_missing: bool,
-    live_reading: EnumAttachReading,
-    live_groups: tuple[ModelExpectedGroup, ...],
-    live_failure: ModelAttachReadFailure | None,
-    expected_groups: tuple[ModelExpectedGroup, ...],
-    projections: tuple[ModelProjectionContractRef, ...],
-    idle_topics: tuple[str, ...],
-    awaiting_first_request: tuple[str, ...],
-    malformed: tuple[ModelMalformedEntry, ...],
-    grade_attach_readiness: ModelContractAttachGateStatus,
-    grade_consumer_sync: ModelRuntimeHealthDimension,
-    grade_dispatch_deadline: ModelRuntimeHealthDimension,
-) -> ModelAttachGradingVerdict:
+def grade_consumer_attach(facts: ModelConsumerAttachFacts) -> ModelAttachGradingVerdict:
     def _dim(name: str, status: str, detail: str) -> ModelRuntimeHealthDimension:
         return ModelRuntimeHealthDimension(name=name, status=status, detail=detail)
 
@@ -382,19 +360,21 @@ def grade_consumer_attach(
         return f"index {entry.index}"
 
     dimensions: list[ModelRuntimeHealthDimension] = []
-    if broker_reading == EnumAttachReading.NOT_AVAILABLE:
-        if broker_client_missing:
+    if facts.broker_reading == EnumAttachReading.NOT_AVAILABLE:
+        if facts.broker_client_missing:
             detail = "confluent-kafka not installed — consumer checks skipped"
         else:
             detail = "No bootstrap_servers configured — consumer checks skipped"
         dimensions.append(_dim("consumer_coverage", "HEALTHY", detail))
-    elif broker_reading == EnumAttachReading.FAILED:
-        error_type = broker_failure.error_type if broker_failure is not None else ""
+    elif facts.broker_reading == EnumAttachReading.FAILED:
+        error_type = (
+            facts.broker_failure.error_type if facts.broker_failure is not None else ""
+        )
         dimensions.append(
             _dim("consumer_coverage", "DEGRADED", f"Admin client error: {error_type}")
         )
     else:
-        filtered = [g for g in broker_groups if g.group_id]
+        filtered = [g for g in facts.broker_groups if g.group]
         listed = len(filtered)
 
         def _state(g: ModelBrokerGroup) -> str:
@@ -403,23 +383,26 @@ def grade_consumer_attach(
         empty_groups = [
             g for g in filtered if _state(g) in ("DEAD", "EMPTY", "UNKNOWN")
         ]
-        empty_ids = {g.group_id for g in empty_groups}
+        empty_ids = {g.group for g in empty_groups}
         covering_ids = {
-            g.group_id
+            g.group
             for g in filtered
             if _state(g) not in ("DEAD", "EMPTY", "UNKNOWN")
-            and g.group_id not in empty_ids
+            and g.group not in empty_ids
         }
-        if live_reading == EnumAttachReading.ANSWERED and len(live_groups) >= 1:
-            expected = list(live_groups)
+        if (
+            facts.live_reading == EnumAttachReading.ANSWERED
+            and len(facts.live_groups) >= 1
+        ):
+            expected = list(facts.live_groups)
             is_live = True
         else:
-            expected = list(expected_groups)
+            expected = list(facts.expected_groups)
             is_live = False
-        expected_ids = {e.effective_group_id for e in expected}
+        expected_ids = {e.effective_group for e in expected}
         if expected:
             empty_count = len(
-                {g.group_id for g in empty_groups if g.group_id in expected_ids}
+                {g.group for g in empty_groups if g.group in expected_ids}
             )
         else:
             empty_count = len(empty_ids)
@@ -439,13 +422,13 @@ def grade_consumer_attach(
                     f"All {listed} consumer groups active",
                 )
             )
-        awaiting_set_pre = set(awaiting_first_request)
-        idle_set_pre = set(idle_topics)
+        awaiting_set_pre = set(facts.awaiting_first_request)
+        idle_set_pre = set(facts.idle_topics)
         missing = [
             e
             for e in expected
-            if e.effective_group_id not in covering_ids
-            and e.contract_name not in awaiting_set_pre
+            if e.effective_group not in covering_ids
+            and e.contract not in awaiting_set_pre
             and (e.topic not in idle_set_pre)
         ]
         if not missing:
@@ -462,17 +445,17 @@ def grade_consumer_attach(
             else:
                 contract_order: list[str] = []
                 for e in missing:
-                    if e.contract_name not in contract_order:
-                        contract_order.append(e.contract_name)
+                    if e.contract not in contract_order:
+                        contract_order.append(e.contract)
                 ordered_missing = []
                 for contract in contract_order:
                     for e in missing:
-                        if e.contract_name == contract:
+                        if e.contract == contract:
                             ordered_missing.append(e)
             items: list[str] = []
             for e in ordered_missing:
-                name = e.base_group_id if is_live else e.contract_name
-                items.append(f"{e.topic} ({name}: {e.effective_group_id})")
+                name = e.base_group if is_live else e.contract
+                items.append(f"{e.topic} ({name}: {e.effective_group})")
             shown = items[:5]
             text = ", ".join(shown)
             if len(items) > 5:
@@ -485,19 +468,24 @@ def grade_consumer_attach(
                     f"{len(missing)} subscribe topic(s) have no active consumer group: {text}",
                 )
             )
-    idle_set = set(idle_topics)
+    idle_set = set(facts.idle_topics)
     remaining: list[ModelProjectionContractRef] = []
-    for proj in projections:
+    for proj in facts.projections:
         if proj.subscribe_topics and all(t in idle_set for t in proj.subscribe_topics):
             continue
         remaining.append(proj)
-    if live_reading == EnumAttachReading.ANSWERED:
-        attached_topics = {g.topic for g in live_groups}
+    if facts.live_reading == EnumAttachReading.ANSWERED:
+        attached_topics = {g.topic for g in facts.live_groups}
     else:
         attached_topics = set()
-    live_malformed = [m for m in malformed if m.source == EnumReadingSource.LIVE]
-    live_error_type = live_failure.error_type if live_failure is not None else ""
-    live_failed = live_reading == EnumAttachReading.FAILED and live_failure is not None
+    live_malformed = [m for m in facts.malformed if m.source == EnumReadingSource.LIVE]
+    live_error_type = (
+        facts.live_failure.error_type if facts.live_failure is not None else ""
+    )
+    live_failed = (
+        facts.live_reading == EnumAttachReading.FAILED
+        and facts.live_failure is not None
+    )
 
     def _force_degraded(detail: str) -> tuple[str, str]:
         extras: list[str] = []
@@ -517,7 +505,7 @@ def grade_consumer_attach(
             status, detail = ("HEALTHY", base_detail)
         dimensions.append(_dim("projection_attachment", status, detail))
     else:
-        awaiting_set = set(awaiting_first_request)
+        awaiting_set = set(facts.awaiting_first_request)
         unattached_names: list[str] = []
         dormant_names: list[str] = []
         for proj in remaining:
@@ -552,8 +540,8 @@ def grade_consumer_attach(
         if live_failed or live_malformed:
             status, detail = _force_degraded(detail)
         dimensions.append(_dim("projection_attachment", status, detail))
-    dimensions.append(grade_consumer_sync)
-    dimensions.append(grade_dispatch_deadline)
+    dimensions.append(facts.grade_consumer_sync)
+    dimensions.append(facts.grade_dispatch_deadline)
     rank = {"HEALTHY": 0, "DEGRADED": 1, "CRITICAL": 2}
     worst = "HEALTHY"
     for d in dimensions:
@@ -561,21 +549,8 @@ def grade_consumer_attach(
             worst = d.status
     grade = EnumAttachGrade(worst)
     return ModelAttachGradingVerdict(
-        grade=grade, dimensions=tuple(dimensions), gate=grade_attach_readiness
+        grade=grade, dimensions=tuple(dimensions), gate=facts.grade_attach_readiness
     )
 
 
-__all__ = [
-    "EnumAttachGrade",
-    "EnumContractAttachGatePhase",
-    "EnumContractAttachStatus",
-    "EnumReadingSource",
-    "HandlerConsumerAttachVerdictCompute",
-    "EnumConsumerStallReason",
-    "EnumContractAttachExclusionReason",
-    "EnumTopicReadinessFailureReason",
-    "EnumTopicReadinessStatus",
-    "ModelContractAttachResult",
-    "ModelTopicReadinessFailure",
-    "ModelTopicSetReadiness",
-]
+__all__ = ["HandlerConsumerAttachVerdictCompute"]

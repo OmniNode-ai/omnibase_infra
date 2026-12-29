@@ -13,11 +13,11 @@ descriptor:
 description: Grade whether the runtime's consumers are attached, from readings already taken, without I/O.
 input_model:
   name: ModelConsumerAttachVerdictComputeRequest
-  module: omnibase_infra.nodes.node_consumer_attach_verdict_compute.models.model_consumer_attach_verdict_compute
+  module: omnibase_infra.models.health.model_consumer_attach_verdict_compute_request
   description: The sync, deadline, broker, live-registry and attach readings of one moment.
 output_model:
   name: ModelConsumerAttachVerdictComputeResult
-  module: omnibase_infra.nodes.node_consumer_attach_verdict_compute.models.model_consumer_attach_verdict_compute
+  module: omnibase_infra.models.health.model_consumer_attach_verdict_compute_result
   description: The grade, the health dimensions and the readiness gate status.
 capabilities:
   - name: consumer_attach.grade
@@ -28,12 +28,12 @@ handler_routing:
     - operation: consumer_attach.grade
       handler:
         name: HandlerConsumerAttachVerdictCompute
-        module: omnibase_infra.nodes.node_consumer_attach_verdict_compute.handler
+        module: omnibase_infra.handlers.handler_consumer_attach_verdict
       description: Pure grading of one set of readings.
       supported_operations: [consumer_attach.grade]
       input_model:
         name: ModelConsumerAttachVerdictComputeRequest
-        module: omnibase_infra.nodes.node_consumer_attach_verdict_compute.models.model_consumer_attach_verdict_compute
+        module: omnibase_infra.models.health.model_consumer_attach_verdict_compute_request
         description: The readings of one moment.
 error_handling:
   retry_policy:

@@ -9,11 +9,14 @@ from collections.abc import Callable
 import pytest
 from pydantic import ValidationError
 
-from omnibase_infra.nodes.node_consumer_attach_verdict_compute.handler import (
+from omnibase_infra.handlers.handler_consumer_attach_verdict import (
     HandlerConsumerAttachVerdictCompute,
 )
-from omnibase_infra.nodes.node_consumer_attach_verdict_compute.models.model_consumer_attach_verdict_compute import (
+from omnibase_infra.models.health.model_consumer_attach_verdict_compute_request import (
     ModelConsumerAttachVerdictComputeRequest,
+)
+from omnibase_infra.models.health.model_dispatch_deadline_status import (
+    ModelDispatchDeadlineStatus,
 )
 from tests.helpers.consumer_attach_verdict_checks import (
     AttachGrading,
@@ -21,6 +24,7 @@ from tests.helpers.consumer_attach_verdict_checks import (
     ConsumerAttachVerdictDifferenceChecks,
 )
 from tests.helpers.consumer_attach_verdict_records import (
+    EnumAttachReading,
     ModelAttachGradingRequest,
     ModelAttachGradingVerdict,
 )
@@ -45,12 +49,31 @@ _POINT_AND_PLANTED = [
 ]
 
 
+# The node's records name a word as a word; the shared records call it an id or name.
+_NODE_NAMES = {
+    "contract_name": "contract",
+    "base_group_id": "base_group",
+    "effective_group_id": "effective_group",
+    "group_id": "group",
+}
+
+
+def _node_readings(request: ModelAttachGradingRequest) -> dict[str, object]:
+    data = request.model_dump()
+    for field in ("expected_groups", "live_groups", "broker_groups"):
+        data[field] = tuple(
+            {_NODE_NAMES.get(key, key): value for key, value in group.items()}
+            for group in data[field]
+        )
+    return data
+
+
 async def grade_with_node(
     request: ModelAttachGradingRequest,
 ) -> ModelAttachGradingVerdict:
     """The node's verdict of ``request``, in the records the shared checks speak."""
     node_request = ModelConsumerAttachVerdictComputeRequest.model_validate(
-        request.model_dump()
+        _node_readings(request)
     )
     verdict = await HandlerConsumerAttachVerdictCompute().grade(node_request)
     return ModelAttachGradingVerdict.model_validate(verdict.model_dump())
@@ -99,3 +122,36 @@ async def test_planted_fault_over_the_node_turns_a_difference_red(
         refusal, words = ValidationError, "needs a malformed entry"
     with pytest.raises(refusal, match=words):
         await getattr(ConsumerAttachVerdictDifferenceChecks(wrong), check_name)()
+
+
+@pytest.mark.asyncio
+async def test_node_names_three_abandoned_dispatches_and_counts_the_rest() -> None:
+    orphans = ("orphan-a", "orphan-b", "orphan-c", "orphan-d", "orphan-e")
+    record = ModelDispatchDeadlineStatus(
+        deadline_seconds=30.0,
+        orphan_limit=10,
+        orphaned_dispatches=len(orphans),
+        degrading_orphans=0,
+        deadline_expiries_total=len(orphans),
+        oldest_orphan_age_seconds=40.0,
+        orphans=orphans,
+    )
+
+    verdict = await grade_with_node(
+        ModelAttachGradingRequest(
+            deadline_reading=EnumAttachReading.ANSWERED, deadline_status=record
+        )
+    )
+
+    detail = verdict.dimensions[-1].detail
+    assert detail.endswith(": orphan-a; orphan-b; orphan-c; +2 more")
+
+
+@pytest.mark.asyncio
+async def test_node_puts_sync_before_deadline() -> None:
+    verdict = await grade_with_node(ModelAttachGradingRequest())
+
+    assert [d.name for d in verdict.dimensions[-2:]] == [
+        "consumer_sync",
+        "dispatch_deadline",
+    ]

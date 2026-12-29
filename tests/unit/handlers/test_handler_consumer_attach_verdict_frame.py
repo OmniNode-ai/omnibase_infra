@@ -11,8 +11,8 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
-from omnibase_infra.nodes.node_consumer_attach_verdict_compute.models.model_consumer_attach_verdict_compute import (
-    EnumAttachReading,
+from omnibase_infra.enums.enum_attach_reading import EnumAttachReading
+from omnibase_infra.models.health.model_consumer_attach_verdict_compute_request import (
     ModelConsumerAttachVerdictComputeRequest,
 )
 from omnibase_infra.protocols.protocol_consumer_attach_verdict import (
@@ -45,7 +45,7 @@ def test_contract_names_a_handler_that_meets_the_protocol() -> None:
         {"sync_failure": {"error_type": "E", "error_text": "t"}},
         {
             "broker_reading": EnumAttachReading.NOT_AVAILABLE,
-            "broker_groups": ({"group_id": "g", "state": "STABLE"},),
+            "broker_groups": ({"group": "g", "state": "STABLE"},),
         },
         {"deadline_reading": EnumAttachReading.ANSWERED},
     ],
