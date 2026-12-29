@@ -6,6 +6,7 @@
 A checkout that hangs runs until the job's own limit ends it, and in the merge
 queue that fails the whole entry. Every ``ci.yml`` job that checks out this
 repository must cut the checkout off after a few minutes and try it once more.
+The two limits together stay under the job's limit, so the second try can run.
 A second failure still fails the job.
 
 Some jobs keep a single try for now: an existing test or commit hook on each of
@@ -32,7 +33,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 CI_WORKFLOW = REPO_ROOT / ".github/workflows/ci.yml"
 CHECKOUT = "actions/checkout@"
 # Normal checkouts finish within a minute; two attempts must still fit inside
-# the 15 minute limit most jobs carry.
+# the job's own limit, which is checked per job below.
 MAX_STEP_MINUTES = 5
 # job -> the existing test or hook script that holds its steps. Shrink only.
 ONE_TRY_JOBS = {
@@ -79,6 +80,16 @@ def _first_tries() -> list[tuple[str, int]]:
     ]
 
 
+def _fits(first_minutes: int, second_minutes: int, job_minutes: int) -> bool:
+    return first_minutes + second_minutes < job_minutes
+
+
+def test_limits_that_add_up_to_the_job_limit_do_not_fit() -> None:
+    """Control: no job sits on this boundary, so it is pinned here."""
+    assert _fits(4, 5, 10)
+    assert not _fits(5, 5, 10)
+
+
 def test_the_workflow_has_checkouts_to_judge() -> None:
     """Positive control: an empty list would make the cases below pass unread."""
     first_tries = _first_tries()
@@ -109,6 +120,24 @@ def test_checkout_is_limited_and_tried_once_more(job_id: str, index: int) -> Non
     assert 0 < second.get("timeout-minutes", 0) <= MAX_STEP_MINUTES
     assert "continue-on-error" not in second, (
         "a second failed checkout must still fail the job"
+    )
+
+
+@pytest.mark.parametrize(
+    ("job_id", "index"),
+    _first_tries(),
+    ids=[f"{job_id}-{index}" for job_id, index in _first_tries()],
+)
+def test_both_tries_fit_under_the_job_limit(job_id: str, index: int) -> None:
+    """A job ended by its own limit never gets to the second try."""
+    job = _jobs()[job_id]
+    first, second = job["steps"][index : index + 2]
+
+    assert _fits(
+        first["timeout-minutes"], second["timeout-minutes"], job["timeout-minutes"]
+    ), (
+        f"checkout limits {first['timeout-minutes']} + {second['timeout-minutes']} "
+        f"minutes reach the job limit of {job['timeout-minutes']}"
     )
 
 

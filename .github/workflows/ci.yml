@@ -714,7 +714,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      # OMN-28732: a hung checkout is cut off after 5 minutes and tried once more;
+      # OMN-28732: a hung checkout is cut off after a few minutes and tried once more;
       # a second failure still fails the job. Every checkout below does the same.
       - name: Checkout code
         id: checkout
@@ -1158,14 +1158,15 @@ jobs:
     timeout-minutes: 5
 
     steps:
+      # OMN-28732: 2 + 2 minutes, so the second try ends before the 5 minute job limit.
       - name: Checkout code
         id: checkout
-        timeout-minutes: 5
+        timeout-minutes: 2
         continue-on-error: true
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
       - name: Checkout code (second try)
         if: steps.checkout.outcome == 'failure'
-        timeout-minutes: 5
+        timeout-minutes: 2
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
       - name: Reject unallowlisted infra node handlers
@@ -1506,14 +1507,15 @@ jobs:
     timeout-minutes: 5
 
     steps:
+      # OMN-28732: 2 + 2 minutes, so the second try ends before the 5 minute job limit.
       - name: Checkout code
         id: checkout
-        timeout-minutes: 5
+        timeout-minutes: 2
         continue-on-error: true
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
       - name: Checkout code (second try)
         if: steps.checkout.outcome == 'failure'
-        timeout-minutes: 5
+        timeout-minutes: 2
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
       - name: Validate .trivyignore expiry
@@ -3687,14 +3689,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      # OMN-28732: 2 + 2 minutes, so the second try ends before the 5 minute job limit.
       - name: Checkout repo
         id: checkout
-        timeout-minutes: 5
+        timeout-minutes: 2
         continue-on-error: true
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
       - name: Checkout repo (second try)
         if: steps.checkout.outcome == 'failure'
-        timeout-minutes: 5
+        timeout-minutes: 2
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
       - name: Every reconciler proves movement by reading the surface back
@@ -4864,16 +4867,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      # OMN-28732: 4 + 4 minutes, so the second try ends before the 10 minute job limit.
       - name: Checkout code
         id: checkout
-        timeout-minutes: 5
+        timeout-minutes: 4
         continue-on-error: true
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           fetch-depth: 0
       - name: Checkout code (second try)
         if: steps.checkout.outcome == 'failure'
-        timeout-minutes: 5
+        timeout-minutes: 4
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           fetch-depth: 0
@@ -5824,14 +5828,15 @@ jobs:
     timeout-minutes: 10
 
     steps:
+      # OMN-28732: 4 + 4 minutes, so the second try ends before the 10 minute job limit.
       - name: Checkout code
         id: checkout
-        timeout-minutes: 5
+        timeout-minutes: 4
         continue-on-error: true
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
       - name: Checkout code (second try)
         if: steps.checkout.outcome == 'failure'
-        timeout-minutes: 5
+        timeout-minutes: 4
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
       - name: Setup Python and uv
