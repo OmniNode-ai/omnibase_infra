@@ -2628,16 +2628,24 @@ jobs:
           uv run --frozen pytest tests/ci/test_check_lab_runtime_tiers_omn27237.py -q --no-cov
           uv run --frozen pytest tests/ci/test_lab_runtime_one_build_omn27237.py -q --no-cov
 
+      # OMN-23145: once per run is enough for these four named checks, so one
+      # split runs them. This job's result feeds "CI Summary" through "CI Tests
+      # Gate". tests/ci/test_contract_criterion_labels_wired_omn21279.py holds
+      # the wiring.
       - name: Verify lab-pass criterion bindings and closer pins (OMN-18488)
+        if: matrix.split == 1
         run: uv run --frozen pytest tests/scripts/ci/test_lab_pass_criterion_bindings_omn18488.py -q
 
       - name: Verify persistent lab receipt and candidate smoke isolation (OMN-18276)
+        if: matrix.split == 1
         run: uv run --frozen pytest tests/scripts/ci/test_persistent_lab_receipt_omn18276.py -q --no-cov
 
       - name: Verify D11 workflow verdict lane matching (OMN-19311)
+        if: matrix.split == 1
         run: uv run --frozen pytest tests/ci/test_workflow_verdict_omn_d11.py -q --no-cov
 
       - name: Verify cloud migration failure scope (OMN-18496)
+        if: matrix.split == 1
         run: uv run --frozen pytest tests/scripts/test_deploy_runtime_cloud_gate_omn18496.py -q
 
       # OMN-20715: the change-aware selector does not pick tests/scripts/ for a
