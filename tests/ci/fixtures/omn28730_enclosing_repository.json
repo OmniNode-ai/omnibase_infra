@@ -1,0 +1,12 @@
+{
+  "_provenance": {
+    "source": "GIT_TRACE from scripts/ci/normalize_product_clone.sh --no-move at a5d09d1ae3ea0619537681aa2bca9492daf5d417 on a plain child directory in a disposable checkout, with and without origin.",
+    "captured_utc": "2026-12-29T09:17:52Z",
+    "note": "Distinct command prefixes from the enclosing repository's remote updates and fetches. Local URLs and fetch arguments are omitted."
+  },
+  "mutating_commands": [
+    "git remote set-url origin",
+    "git remote add origin",
+    "git fetch"
+  ]
+}
