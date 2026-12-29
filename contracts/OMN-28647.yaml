@@ -29,6 +29,24 @@ context:
         proposed_by: lane=q-rsd-attachfix-0145
         accepted_by: lane=q-rsd-attachreader2-0340
         accepted_at: "2026-12-28T04:13:41Z"
+    dod-omn28647-list-whole:
+      - label: AC1
+        criterion_hash: 63ba01ed25a833cba4cf556a295c80afcaa4240680cea03efae42883c39e6e8e
+        proposed_by: lane=q-rsd-attachlist-1110
+        accepted_by: lane=q-rd7083-2312
+        accepted_at: "2026-12-29T00:42:51Z"
+    dod-omn28647-list-order:
+      - label: AC1
+        criterion_hash: 63ba01ed25a833cba4cf556a295c80afcaa4240680cea03efae42883c39e6e8e
+        proposed_by: lane=q-rsd-attachlistfix-1350
+        accepted_by: lane=q-rd7083-2312
+        accepted_at: "2026-12-29T00:42:51Z"
+    dod-omn28647-dimension-lookup:
+      - label: AC1
+        criterion_hash: 63ba01ed25a833cba4cf556a295c80afcaa4240680cea03efae42883c39e6e8e
+        proposed_by: lane=q-rsd-attachlistfix3-1540
+        accepted_by: lane=q-rd7083-2312
+        accepted_at: "2026-12-29T00:42:51Z"
     dod-omn28647-planted-record:
       - label: AC2
         criterion_hash: ac4d9ba310b0dd1f397ae424577e3ea33dd66cc3366abc4616df4745430d9c7e
