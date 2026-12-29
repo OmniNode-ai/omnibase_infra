@@ -100,6 +100,7 @@ def test_a_503_then_202_is_graded_on_the_second_run_with_both_attempts_recorded(
         "healthy"
     ]
     assert observations.healthy_correlation_id == second["correlation_id"]
+    assert first["correlation_id"] != second["correlation_id"]
 
 
 @pytest.mark.unit
@@ -233,6 +234,45 @@ def test_a_run_already_sent_again_is_not_resubmitted_for_a_deploy(
     assert len(gateway.posts["healthy"]) == 2
     assert reads == []
     assert probe.grade(observations).verdict == "fail"
+
+
+def _submit_once(
+    monkeypatch: pytest.MonkeyPatch, gateway: _Gateway, **send: Any
+) -> Any:
+    monkeypatch.setattr(probe, "_http", gateway.http)
+    return probe._submit(
+        "http://gateway.invalid",
+        probe.HEALTHY_PAYLOAD,
+        api_key="test",
+        timeout=1.0,
+        **send,
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(("pause", "posts"), [(None, 1), (2.5, 2)])
+def test_the_second_send_follows_the_pause_and_no_pause_means_no_second_send(
+    monkeypatch: pytest.MonkeyPatch, pause: float | None, posts: int
+) -> None:
+    """The resubmission after a redeploy passes no pause."""
+    gateway = _Gateway({"healthy": [AUTH_503]})
+    slept: list[float] = []
+    monkeypatch.setattr("time.sleep", slept.append)
+
+    _submit_once(monkeypatch, gateway, refusal_pause_seconds=pause)
+
+    assert len(gateway.posts["healthy"]) == posts
+    assert slept == ([] if pause is None else [pause])
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("workflow_id", ["  ", 7])
+def test_a_workflow_id_that_is_not_text_is_no_workflow(
+    monkeypatch: pytest.MonkeyPatch, workflow_id: object
+) -> None:
+    gateway = _Gateway({"healthy": [(202, {"workflow_id": workflow_id}, None)]})
+
+    assert _submit_once(monkeypatch, gateway).workflow_id is None
 
 
 @pytest.mark.unit
