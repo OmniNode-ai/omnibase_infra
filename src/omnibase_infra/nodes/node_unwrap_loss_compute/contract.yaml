@@ -1,0 +1,55 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+name: node_unwrap_loss_compute
+contract_name: node_unwrap_loss_compute
+node_name: node_unwrap_loss_compute
+contract_version: {major: 1, minor: 0, patch: 0}
+node_version: {major: 1, minor: 0, patch: 0}
+node_type: COMPUTE_GENERIC
+descriptor:
+  node_archetype: compute
+  purity: pure
+  idempotent: true
+description: Say, for one peeled level of a message, which key names would be lost and whether each is known as transport. Names only, never values, without I/O.
+input_model:
+  name: ModelUnwrapLossComputeRequest
+  module: omnibase_infra.models.dispatch.model_unwrap_loss_compute_request
+  description: The key names of one peeled level.
+output_model:
+  name: ModelUnwrapLossComputeResult
+  module: omnibase_infra.models.dispatch.model_unwrap_loss_compute_result
+  description: Transport keys, domain keys lost, unknown keys and the verdict.
+capabilities:
+  - name: unwrap_loss.judge
+    description: Judge one peeled level by its key names.
+handler_routing:
+  routing_strategy: operation_match
+  handlers:
+    - operation: unwrap_loss.judge
+      handler:
+        name: NodeUnwrapLossCompute
+        module: omnibase_infra.nodes.node_unwrap_loss_compute.handler
+      description: Pure judgement of one level.
+      supported_operations: [unwrap_loss.judge]
+      input_model:
+        name: ModelUnwrapLossComputeRequest
+        module: omnibase_infra.models.dispatch.model_unwrap_loss_compute_request
+        description: The key names of one peeled level.
+error_handling:
+  retry_policy:
+    max_retries: 0
+    initial_delay_ms: 0
+    max_delay_ms: 0
+    exponential_base: 1
+    retry_on: []
+metadata:
+  description: Say, for one peeled level of a message, which key names would be lost and whether each is known as transport. Names only, never values, without I/O.
+  author: OmniNode Team
+  license: MIT
+  tags: [compute, dispatch, envelope]
+  related_tickets: [OMN-28674]
+  declared_wrapper_keys:
+    source_model: omnibase_infra.models.dispatch.model_materialized_dispatch.ModelMaterializedDispatch
+    keys:
+      - "__bindings"
+      - "__debug_trace"

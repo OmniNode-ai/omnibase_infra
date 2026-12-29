@@ -5,8 +5,8 @@
 The node is not built yet. These checks read its names from ``layout.json`` and
 fail with a named reason while it is absent. The count seam they expect is:
 
-``omnibase_infra.runtime.observability.get_unwrap_loss_counter()`` returns an
-object with ``record_delivery(*, consumer_group, topic, state, declared_keys,
+The ``process_unwrap_loss_counter`` that the auto-wiring hands to the ingress
+wrapper returns an object with ``record_delivery(*, consumer_group, topic, state, declared_keys,
 unknown_key_count)``. It is called once per delivery, when the ingress callback
 leaves, by whatever way. ``state`` is one of ``STATES`` (a ``StrEnum`` value
 compares equal). ``declared_keys`` holds only names that a schema declares.
@@ -25,7 +25,7 @@ import pytest
 from omnibase_core.models.events.model_event_envelope import ModelEventEnvelope
 
 FIXTURES = Path(__file__).parents[1] / "unit/runtime/fixtures/unwrap_loss_frame"
-COUNTER_ACCESSOR = "get_unwrap_loss_counter"
+COUNTER_ACCESSOR = "process_unwrap_loss_counter"
 STATES = (
     "no_level_peeled",
     "nothing_lost",
@@ -36,6 +36,7 @@ STATES = (
     "no_handler_reached",
 )
 WRAPPER_KEYS = frozenset({"__bindings", "__debug_trace"})
+WIRING_MODULE = "omnibase_infra.runtime.auto_wiring.handler_wiring"
 NOT_BUILT = "node_unwrap_loss_compute is not built"
 
 
@@ -60,7 +61,7 @@ def load(module: str) -> Any:
 
 
 def handler_class() -> Any:
-    return load(layout()["handler_module"]).HandlerUnwrapLossCompute
+    return load(layout()["handler_module"]).NodeUnwrapLossCompute
 
 
 def request_model() -> Any:
@@ -88,10 +89,8 @@ class Recorder:
 
 
 def install_recorder(monkeypatch: pytest.MonkeyPatch, recorder: Recorder) -> None:
-    observability = importlib.import_module("omnibase_infra.runtime.observability")
-    monkeypatch.setattr(
-        observability, COUNTER_ACCESSOR, lambda: recorder, raising=False
-    )
+    wiring = importlib.import_module(WIRING_MODULE)
+    monkeypatch.setattr(wiring, COUNTER_ACCESSOR, lambda: recorder)
 
 
 def break_node(monkeypatch: pytest.MonkeyPatch) -> list[int]:

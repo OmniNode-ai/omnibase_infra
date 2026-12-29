@@ -168,6 +168,7 @@ from omnibase_infra.errors import (
 )
 from omnibase_infra.handlers.dispatch_run_line import log_dispatch_run_line
 from omnibase_infra.handlers.dispatch_span import traced_dispatch
+from omnibase_infra.handlers.handler_unwrap_loss_compute import dispatcher_reached
 from omnibase_infra.models.bindings import ModelOperationBindingsSubcontract
 from omnibase_infra.models.dispatch.model_debug_trace_snapshot import (
     ModelDebugTraceSnapshot,
@@ -2335,7 +2336,7 @@ class MessageDispatchEngine:
         delivery_kwargs: dict[str, object] = (
             {"delivery": delivery} if entry.accepts_delivery else {}
         )
-        with bind_dispatch_envelope(envelope):
+        with bind_dispatch_envelope(envelope), dispatcher_reached():
             if inspect.iscoroutinefunction(dispatcher):
                 if context is not None:
                     # NOTE: Dispatcher signature varies - context param may be optional.
@@ -2358,14 +2359,14 @@ class MessageDispatchEngine:
                 #
                 # For blocking I/O operations, use async dispatchers instead.
                 loop = asyncio.get_running_loop()
+                payload_for_sync = cast("dict[str, object]", envelope_for_handler)
+                execution_context = copy_context()
 
                 if context is not None:
                     # Context-aware sync dispatcher
                     sync_ctx_dispatcher = cast(
                         "_SyncContextAwareDispatcherFunc", dispatcher
                     )
-                    payload_for_sync = cast("dict[str, object]", envelope_for_handler)
-                    execution_context = copy_context()
 
                     def _invoke_sync_dispatcher_with_context() -> DispatcherOutput:
                         # OMN-18918: functools.partial rather than a second
@@ -2386,8 +2387,6 @@ class MessageDispatchEngine:
                     # Cast to sync-only type - safe because iscoroutinefunction check above
                     # guarantees this branch only executes for non-async callables
                     sync_dispatcher = cast("_SyncDispatcherFunc", dispatcher)
-                    payload_for_sync = cast("dict[str, object]", envelope_for_handler)
-                    execution_context = copy_context()
 
                     def _invoke_sync_dispatcher() -> DispatcherOutput:
                         # See the note above: Context.run consumes keyword

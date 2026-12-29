@@ -138,6 +138,13 @@ from omnibase_infra.handlers.handler_projection_derived_write import (
 from omnibase_infra.handlers.handler_projection_write_cursor import (
     HandlerProjectionWriteCursor,
 )
+from omnibase_infra.handlers.handler_unwrap_loss_compute import (
+    _ENVELOPE_MARKER_KEYS,
+    _model_declared_wire_keys,
+    count_unwrap_loss,
+    note_unwrap,
+    process_unwrap_loss_counter,
+)
 from omnibase_infra.handlers.projection_database_ownership import (
     run_projection_blocking,
     serves_its_own_database,
@@ -1023,6 +1030,7 @@ def _make_dispatch_callback(
             dispatch_arg: object = envelope
             if _handler_declares_typed_event_envelope(handle_method):
                 raw_payload = _extract_dispatch_payload(envelope)
+                note_unwrap(_callback, envelope, raw_payload, None)
                 dispatch_arg = _materialize_raw_event_envelope(
                     envelope, raw_payload, fallback_event_type="unknown"
                 )
@@ -1035,6 +1043,7 @@ def _make_dispatch_callback(
                     # through it and handed the handler the caller's inner
                     # payload — every node_event_emit_effect command DLQ'd.
                     payload = _extract_dispatch_payload(envelope, target_model)
+                    note_unwrap(_callback, envelope, payload, target_model)
                     if isinstance(payload, target_model):
                         dispatch_arg = payload
                     elif isinstance(payload, Mapping):
@@ -1069,6 +1078,7 @@ def _make_dispatch_callback(
         # keeps its pre-OMN-16050 structural behaviour.
         payload_target_model = _safe_import_event_model_class(event_model)
         payload = _extract_dispatch_payload(envelope, payload_target_model)
+        note_unwrap(_callback, envelope, payload, payload_target_model)
         try:
             model_cls = _import_event_model_class(event_model)
             typed_payload: object = (
@@ -1810,36 +1820,6 @@ def _materialize_typed_event_envelope(
     )
 
 
-# Transport-envelope keys the runtime adds around the domain payload. When the
-# dispatch engine materializes a ModelEventEnvelope to a dict it nests the domain
-# fields under ``payload`` and carries routing metadata (``partition_key`` etc.)
-# alongside, so a mapping that carries a ``payload`` mapping plus any marker MAY
-# be a transport envelope to unwrap. Mirrors omnimarket's
-# ``_ENVELOPE_MARKER_KEYS`` predicate (OMN-12935/12936); the auto-wiring kernel
-# unwraps here because it constructs the typed model itself, upstream of the
-# handler's own coercion (OMN-12940).
-#
-# OMN-16050 — this marker set is a NECESSARY, NOT SUFFICIENT signal. The earlier
-# text here asserted "domain models never declare these keys"; that invariant is
-# FALSE. ``ModelEmitRequest`` (node_event_emit_effect) declares ``payload`` plus
-# four of these markers (``event_type``, ``correlation_id``, ``partition_key``,
-# ``event_id``), is structurally indistinguishable from a transport envelope, and
-# was therefore unwrapped THROUGH — the handler got the caller's inner payload,
-# ``model_validate`` raised, and every command DLQ'd. The registered-input-model
-# stop condition below (``_is_registered_input_payload``) is what makes the
-# heuristic safe: structure alone can never decide this.
-_ENVELOPE_MARKER_KEYS: frozenset[str] = frozenset(
-    {
-        "partition_key",
-        "event_type",
-        "envelope_id",
-        "event_id",
-        "correlation_id",
-        "__debug_trace",
-    }
-)
-
-
 def _is_transport_envelope(value: object) -> bool:
     """True when ``value`` is envelope-SHAPED: a ``payload`` mapping plus a marker.
 
@@ -1854,45 +1834,6 @@ def _is_transport_envelope(value: object) -> bool:
         and isinstance(value.get("payload"), Mapping)
         and bool(_ENVELOPE_MARKER_KEYS & value.keys())
     )
-
-
-def _validation_alias_wire_keys(alias: object) -> set[str]:
-    """Top-level wire keys a pydantic ``validation_alias`` can consume.
-
-    ``validation_alias`` has three shapes and only the plain-string one is a
-    single key. ``AliasPath("meta", "id")`` consumes the TOP-LEVEL key ``meta``
-    (the remaining segments index inside that value), and ``AliasChoices`` holds
-    a list of alternatives, each itself a string or an ``AliasPath``.
-
-    Missing the non-string shapes is fail-OPEN for OMN-16050: a model aliased
-    that way would fail ``_is_registered_input_payload``'s key-containment check
-    even when the candidate IS the registered model, the unwrap would continue
-    into the caller's payload, and the DLQ defect would return for exactly the
-    contracts that use richer aliases.
-    """
-    if isinstance(alias, str):
-        return {alias}
-    if isinstance(alias, AliasPath):
-        first = alias.path[0] if alias.path else None
-        return {first} if isinstance(first, str) else set()
-    if isinstance(alias, AliasChoices):
-        keys: set[str] = set()
-        for choice in alias.choices:
-            keys |= _validation_alias_wire_keys(choice)
-        return keys
-    return set()
-
-
-@lru_cache(maxsize=512)
-def _model_declared_wire_keys(model: type[BaseModel]) -> frozenset[str]:
-    """Every wire key ``model`` can accept: field names plus their input aliases."""
-    keys: set[str] = set()
-    for field_name, model_field in model.model_fields.items():
-        keys.add(field_name)
-        if isinstance(model_field.alias, str):
-            keys.add(model_field.alias)
-        keys |= _validation_alias_wire_keys(model_field.validation_alias)
-    return frozenset(keys)
 
 
 def _is_registered_input_payload(
@@ -8128,7 +8069,9 @@ def _make_event_bus_callback(
         except Exception as exc:  # noqa: BLE001 — boundary: never unsubscribe; route to _route_swallowed_exception
             await _route_swallowed_exception(exc, message, correlation_id)
 
-    return callback
+    return count_unwrap_loss(
+        callback, topic, consumer_group, process_unwrap_loss_counter
+    )
 
 
 def _stamp_tenant_id_from_topic_prefix(

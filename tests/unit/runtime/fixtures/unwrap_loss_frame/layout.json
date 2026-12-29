@@ -3,7 +3,7 @@
   "node_package": "omnibase_infra.nodes.node_unwrap_loss_compute",
   "enum_package": "omnibase_infra.enums",
   "model_package": "omnibase_infra.models.dispatch",
-  "handler_module": "omnibase_infra.handlers.handler_unwrap_loss_compute",
+  "handler_module": "omnibase_infra.nodes.node_unwrap_loss_compute.handler",
   "ticket": "OMN-28674",
   "description": "Say, for one peeled level of a message, which key names would be lost and whether each is known as transport. Names only, never values, without I/O.",
   "operation": "unwrap_loss.judge",
