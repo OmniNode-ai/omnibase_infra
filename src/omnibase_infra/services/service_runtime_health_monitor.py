@@ -44,9 +44,6 @@ from omnibase_infra.errors import InfraConnectionError, ModelInfraErrorContext
 from omnibase_infra.event_bus.models.config import ModelKafkaEventBusConfig
 from omnibase_infra.handlers import lazy_start_projection_deferral as deferral
 from omnibase_infra.handlers import projection_noop_classification as noop
-from omnibase_infra.handlers.handler_consumer_attach_verdict import (
-    effective_topic_group_id,
-)
 from omnibase_infra.handlers.kafka_idle_topic_watches import idle_watched_topics
 from omnibase_infra.models import ModelNodeIdentity
 from omnibase_infra.models.health.model_attach_read_failure import (
@@ -69,6 +66,9 @@ from omnibase_infra.models.health.model_runtime_health_check_event import (
 )
 from omnibase_infra.models.health.model_runtime_health_dimension import (
     ModelRuntimeHealthDimension,
+)
+from omnibase_infra.nodes.node_consumer_attach_verdict_compute.handler import (
+    effective_topic_group_id,
 )
 from omnibase_infra.protocols import ProtocolTopicRegistry
 from omnibase_infra.protocols.protocol_auto_wiring_manifest_like import (

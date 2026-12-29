@@ -15,7 +15,7 @@ import pytest
 from omnibase_infra.event_bus.event_bus_inmemory import EventBusInmemory
 from omnibase_infra.event_bus.event_bus_kafka import EventBusKafka
 from omnibase_infra.event_bus.models.config import ModelKafkaEventBusConfig
-from omnibase_infra.handlers.handler_consumer_attach_verdict import (
+from omnibase_infra.nodes.node_consumer_attach_verdict_compute.handler import (
     HandlerConsumerAttachVerdictCompute,
     attach_contract_facts,
 )

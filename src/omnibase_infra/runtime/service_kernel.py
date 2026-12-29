@@ -157,10 +157,6 @@ from omnibase_infra.handlers.contract_result_appliers import (
 )
 from omnibase_infra.handlers.deregistered_topic import provision_deregistered_topic
 from omnibase_infra.handlers.event_bus_recovering import EventBusRecovering
-from omnibase_infra.handlers.handler_consumer_attach_verdict import (
-    HandlerConsumerAttachVerdictCompute,
-    attach_contract_facts,
-)
 from omnibase_infra.handlers.handler_package_announcer import (
     build_registered_events,
     run_boot_step0,
@@ -189,6 +185,10 @@ from omnibase_infra.models.node_announce.model_package_announce_result import (
 from omnibase_infra.models.runtime import ModelRuntimeNodeSelection
 from omnibase_infra.models.runtime_kernel_defaults import load_runtime_kernel_defaults
 from omnibase_infra.models.workspace import ModelWorkspaceConfigRootRequest
+from omnibase_infra.nodes.node_consumer_attach_verdict_compute.handler import (
+    HandlerConsumerAttachVerdictCompute,
+    attach_contract_facts,
+)
 from omnibase_infra.nodes.node_contract_registry_reducer.contract_registration_event_router import (
     ContractRegistrationEventRouter,
     ProtocolIntentEffect,

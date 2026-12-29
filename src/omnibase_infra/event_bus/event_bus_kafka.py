@@ -2347,7 +2347,7 @@ class EventBusKafka(
                 value=instance,
             ) from e
 
-        from omnibase_infra.handlers.handler_consumer_attach_verdict import (
+        from omnibase_infra.nodes.node_consumer_attach_verdict_compute.handler import (
             limit_group_id,
         )
 

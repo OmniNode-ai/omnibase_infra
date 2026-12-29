@@ -1,7 +1,7 @@
 {
   "enum_package": "omnibase_infra.enums",
   "model_package": "omnibase_infra.models.health",
-  "handler_module": "omnibase_infra.handlers.handler_consumer_attach_verdict",
+  "handler_module": "omnibase_infra.nodes.node_consumer_attach_verdict_compute.handler",
   "source_root": "src",
   "external_imports": {
     "EnumHandlerType": "omnibase_infra.enums",
