@@ -1,0 +1,32 @@
+schema_version: '1.0.0'
+ticket_id: OMN-28747
+title: 'Emit the projection-withhold stack once per refusal, not per redelivery'
+summary: 'The OMN-17379 withhold arm rendered a full traceback on every redelivery of a withheld record, which cost onex-prod about 13 GB/day of CloudWatch ingestion while the bound worked as designed. The stack is now emitted on a coordinate''s first refusal per failure fingerprint and restated in one line on each repeat.'
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+evidence_requirements:
+  - kind: tests
+    description: The withhold suites prove one stack per refusal, a fresh stack on a changed fingerprint, and an unchanged bound
+    command: uv run pytest tests/unit/event_bus/test_omn17379_projection_wedge_bounded.py tests/unit/event_bus/test_omn17379_projection_offset_withheld.py tests/unit/event_bus/test_omn23024_withhold_fingerprint_stable.py -q
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn28747-stack-once-per-refusal
+    description: >-
+      Four identical refusals of one coordinate emit exactly one traceback and
+      three one-line restatements carrying the fingerprint and repeat number; a
+      changed refusal is a new fingerprint and owns a second traceback; and the
+      quarantine still lands on the delivery past the bound, which is the
+      negative control for recording the withhold count once rather than twice.
+      Red at the merge base 64f606ddd, where logger.exception fires on every
+      redelivery: the first two of the three cases fail there.
+    source: manual
+    binds_ac:
+      - AC5
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/event_bus/test_omn17379_projection_wedge_bounded.py tests/unit/event_bus/test_omn17379_projection_offset_withheld.py tests/unit/event_bus/test_omn23024_withhold_fingerprint_stable.py -q -o addopts=''
+        cwd: ${OMNI_HOME}/omnibase_infra
