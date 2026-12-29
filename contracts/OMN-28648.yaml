@@ -10,6 +10,20 @@ interface_change: false
 interfaces_touched: []
 delivers:
   - AC1
+context:
+  ac_binding_provenance:
+    dod-omn28648-node-checks:
+      - label: AC1
+        criterion_hash: f1d057dfd44daf7312ee2b3d78411864c915aa4c120aa2f00b93aa8c651565c2
+        proposed_by: lane=q-rsd-attachpass2-1935
+        accepted_by: lane=q-rsd-attachlastreader-0810
+        accepted_at: "2026-12-29T08:11:00Z"
+    dod-omn28648-handler-properties:
+      - label: AC1
+        criterion_hash: f1d057dfd44daf7312ee2b3d78411864c915aa4c120aa2f00b93aa8c651565c2
+        proposed_by: lane=q-rsd-attachtype-0445
+        accepted_by: lane=q-rsd-attachlastreader-0810
+        accepted_at: "2026-12-29T08:11:00Z"
 requirements:
   - id: req-omn28648-node-passes-the-shared-checks
     statement: The node grades as the shared checks say.
