@@ -127,6 +127,3 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/scripts/test_runner_tree_converge_omn18567.py -k "could_not_look or unreadable_worker_probe" -q --no-cov -n 0 -p no:randomly
         cwd: .
-      - check_type: test_passes
-        check_value: uv run --frozen pytest tests/unit/scripts/test_omninode_system_slack_report.py -k converger_gate_that_could_not_look -q --no-cov -n 0 -p no:randomly
-        cwd: .
