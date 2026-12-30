@@ -13,6 +13,7 @@ A job that finished is never failed by its own tidy-up, so every case below ends
 
 from __future__ import annotations
 
+import fcntl
 import os
 import re
 import stat
@@ -143,6 +144,8 @@ def _run_completed(
     diag_days: str | None = None,
     shared: Path | None = None,
     cap_mb: str | None = None,
+    keep: str | None = None,
+    in_use_minutes: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     env = dict(os.environ)
     env.pop("RUNNER_DIAG_LOG_MAX_AGE_DAYS", None)
@@ -150,6 +153,13 @@ def _run_completed(
     env.pop("RUNNER_TERRAFORM_PLUGIN_CACHE_MAX_MB", None)
     if cap_mb is not None:
         env["RUNNER_TERRAFORM_PLUGIN_CACHE_MAX_MB"] = cap_mb
+    for name, value in (
+        ("RUNNER_TERRAFORM_PLUGIN_CACHE_KEEP_VERSIONS", keep),
+        ("RUNNER_TERRAFORM_PLUGIN_CACHE_IN_USE_MINUTES", in_use_minutes),
+    ):
+        env.pop(name, None)
+        if value is not None:
+            env[name] = value
     # A CI runner sets these; the hook must only ever act on the scratch runner home here.
     env.pop("RUNNER_TOOL_CACHE", None)
     env.pop("AGENT_TOOLSDIRECTORY", None)
@@ -514,3 +524,216 @@ def test_a_shared_cache_under_its_cap_is_kept(hook: Path, tmp_path: Path) -> Non
 
     assert result.returncode == 0, result.stderr
     assert kept.is_dir()
+
+
+# OMN-28172: the shared cache keeps a declared number of versions of each provider. A version installed inside the
+# declared window stays whatever its number, because a job that started before this one may still be reading it.
+_LONGEST_JOB_MINUTES = 55
+
+
+def _version(shared: Path, provider: str, version: str, age_minutes: int) -> Path:
+    folder = shared / "registry.terraform.io/hashicorp" / provider / version
+    (folder / "linux_amd64").mkdir(parents=True)
+    (folder / "linux_amd64" / f"terraform-provider-{provider}").write_text("x")
+    stamp = time.time() - age_minutes * 60
+    os.utime(folder / "linux_amd64", (stamp, stamp))
+    os.utime(folder, (stamp, stamp))
+    return folder
+
+
+def _versions(shared: Path, provider: str) -> list[str]:
+    folder = shared / "registry.terraform.io/hashicorp" / provider
+    return sorted(p.name for p in folder.iterdir())
+
+
+def _run_keep(
+    compose: str,
+    tmp_path: Path,
+    *,
+    keep: str | None = "2",
+    in_use_minutes: str | None = "120",
+) -> subprocess.CompletedProcess[str]:
+    hook_path = tmp_path / "runner-job-completed.sh"
+    hook_path.write_text(_hook_text(compose), encoding="utf-8")
+    runner_home = tmp_path / "actions-runner"
+    runner_home.mkdir(exist_ok=True)
+    return _run_completed(
+        hook_path,
+        runner_home,
+        shared=tmp_path / "shared-terraform",
+        cap_mb="8192",
+        keep=keep,
+        in_use_minutes=in_use_minutes,
+    )
+
+
+@pytest.mark.parametrize("compose", COMPOSES)
+def test_every_runner_declares_two_cached_versions_and_a_window_longer_than_a_job(
+    compose: str,
+) -> None:
+    for name, service in _document(compose)["services"].items():
+        env = service["environment"]
+        assert env["RUNNER_TERRAFORM_PLUGIN_CACHE_KEEP_VERSIONS"] == "2", name
+        window = int(env["RUNNER_TERRAFORM_PLUGIN_CACHE_IN_USE_MINUTES"])
+        assert window >= 2 * _LONGEST_JOB_MINUTES, name
+
+
+@needs_gnu
+@pytest.mark.parametrize("compose", COMPOSES)
+def test_the_two_highest_versions_of_each_provider_stay(
+    compose: str, tmp_path: Path
+) -> None:
+    shared = tmp_path / "shared-terraform"
+    # 6.9.0 is the lowest by version number and the newest on disk among the old ones: the number decides.
+    for version, age in (("6.9.0", 200), ("6.44.0", 300), ("6.71.0", 900)):
+        _version(shared, "aws", version, age)
+    for version in ("3.3.0", "3.2.0"):
+        _version(shared, "helm", version, 900)
+
+    for _ in range(2):
+        result = _run_keep(compose, tmp_path)
+        assert result.returncode == 0, result.stderr
+
+    assert _versions(shared, "aws") == ["6.44.0", "6.71.0"]
+    assert _versions(shared, "helm") == ["3.2.0", "3.3.0"]
+
+
+@needs_gnu
+def test_an_excess_version_installed_inside_the_window_stays(tmp_path: Path) -> None:
+    shared = tmp_path / "shared-terraform"
+    _version(shared, "aws", "6.44.0", 119)
+    _version(shared, "aws", "6.64.0", 121)
+    _version(shared, "aws", "6.69.0", 900)
+    _version(shared, "aws", "6.71.0", 900)
+
+    result = _run_keep("docker-compose.runners-hp053-ci-runner.yml", tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    assert _versions(shared, "aws") == ["6.44.0", "6.69.0", "6.71.0"]
+
+
+@needs_gnu
+def test_a_platform_folder_written_inside_the_window_keeps_its_version(
+    tmp_path: Path,
+) -> None:
+    """An install still unpacking touches the platform folder, not the version folder."""
+    shared = tmp_path / "shared-terraform"
+    old = _version(shared, "aws", "6.44.0", 900)
+    _version(shared, "aws", "6.69.0", 900)
+    _version(shared, "aws", "6.71.0", 900)
+    os.utime(old / "linux_amd64")
+
+    result = _run_keep("docker-compose.runners-hp053-ci-runner.yml", tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    assert old.is_dir()
+
+
+@needs_gnu
+@pytest.mark.parametrize(
+    ("keep", "window"),
+    [
+        (None, "120"),
+        ("", "120"),
+        ("0", "120"),
+        ("two", "120"),
+        ("2", None),
+        ("2", ""),
+        ("2", "soon"),
+    ],
+)
+def test_an_undeclared_or_unreadable_limit_removes_no_version(
+    keep: str | None, window: str | None, tmp_path: Path
+) -> None:
+    shared = tmp_path / "shared-terraform"
+    for version in ("6.44.0", "6.69.0", "6.71.0"):
+        _version(shared, "aws", version, 900)
+
+    result = _run_keep(
+        "docker-compose.runners-hp053-ci-runner.yml",
+        tmp_path,
+        keep=keep,
+        in_use_minutes=window,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == ""
+    assert len(_versions(shared, "aws")) == 3
+
+
+@needs_gnu
+def test_a_runner_with_no_shared_cache_says_nothing_about_versions(
+    tmp_path: Path,
+) -> None:
+    hook_path = tmp_path / "runner-job-completed.sh"
+    hook_path.write_text(
+        _hook_text("docker-compose.runners-hp053-ci-runner.yml"), encoding="utf-8"
+    )
+    runner_home = tmp_path / "actions-runner"
+    runner_home.mkdir()
+
+    result = _run_completed(hook_path, runner_home, keep="2", in_use_minutes="120")
+
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == ""
+
+
+@needs_gnu
+def test_no_version_is_removed_while_a_job_holds_the_cache_lock(
+    tmp_path: Path,
+) -> None:
+    shared = tmp_path / "shared-terraform"
+    for version in ("6.44.0", "6.69.0", "6.71.0"):
+        _version(shared, "aws", version, 900)
+
+    with (shared / ".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_SH)
+        result = _run_keep("docker-compose.runners-hp053-ci-runner.yml", tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    assert len(_versions(shared, "aws")) == 3
+    assert "locked by another runner" in result.stdout
+
+
+@needs_gnu
+def test_an_empty_cache_and_a_stray_file_are_left_alone(tmp_path: Path) -> None:
+    shared = tmp_path / "shared-terraform"
+    shared.mkdir()
+    result = _run_keep("docker-compose.runners-hp053-ci-runner.yml", tmp_path)
+    assert result.returncode == 0, result.stderr
+
+    for version in ("6.69.0", "6.71.0"):
+        _version(shared, "aws", version, 900)
+    stray = shared / "registry.terraform.io/hashicorp/aws/zz-note"
+    stray.write_text("x")
+
+    result = _run_keep("docker-compose.runners-hp053-ci-runner.yml", tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    assert _versions(shared, "aws") == ["6.69.0", "6.71.0", "zz-note"]
+
+
+@needs_gnu
+def test_a_version_that_cannot_be_removed_does_not_fail_the_job(
+    tmp_path: Path,
+) -> None:
+    shared = tmp_path / "shared-terraform"
+    for version in ("6.44.0", "6.69.0", "6.71.0"):
+        _version(shared, "aws", version, 900)
+    parent = shared / "registry.terraform.io/hashicorp/aws"
+    (shared / ".lock").touch()
+    parent.chmod(0o555)
+    try:
+        result = _run_keep("docker-compose.runners-hp053-ci-runner.yml", tmp_path)
+    finally:
+        parent.chmod(0o755)
+
+    assert result.returncode == 0, result.stderr
+    assert "could not remove" in result.stderr
+
+
+@pytest.mark.parametrize("compose", COMPOSES)
+def test_every_dollar_in_the_hook_is_escaped_for_compose(compose: str) -> None:
+    """Compose reads a lone `$` as its own interpolation; the tests above undo `$$`, so they cannot see one."""
+    raw = str(_document(compose)["configs"]["runner-job-completed"]["content"])
+    assert "$" not in raw.replace("$$", ""), compose
