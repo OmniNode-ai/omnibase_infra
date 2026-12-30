@@ -3,7 +3,7 @@
 #
 # dlq-depth-monitor.yml — OMN-16769
 #
-# Scheduled read-only sweep of every onex.dlq.* topic on the dev lane broker.
+# Manual read-only sweep of every onex.dlq.* topic on the dev lane broker.
 # Measures retained depth and arrivals-in-window per topic, evaluates them
 # against the contract-pinned bounds in node_dlq_depth_evaluate_compute, and
 # EXITS NON-ZERO when a sink takes more than its declared bound allows. A red
@@ -134,8 +134,8 @@ env:
   UV_VERSION: "0.8.3"
   PYTHON_VERSION: "3.12"
 
-# Never let two probes overlap: a delayed run plus the next scheduled tick
-# would measure overlapping windows and report inflated arrival counts.
+# Never let two probes overlap: two manual runs at once would measure
+# overlapping windows and report inflated arrival counts.
 concurrency:
   group: dlq-depth-monitor
   cancel-in-progress: false

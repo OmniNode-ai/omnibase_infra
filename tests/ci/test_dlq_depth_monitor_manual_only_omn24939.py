@@ -23,7 +23,7 @@ WORKFLOW = (
 )
 
 
-def test_the_workflow_has_no_schedule_and_keeps_its_manual_start() -> None:
+def test_dlq_depth_cronjob_replaces_schedule_workflow_runs_by_hand_only() -> None:
     document = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     # YAML 1.1 reads the key `on` as the boolean True.
     triggers = document.get("on", document.get(True))
