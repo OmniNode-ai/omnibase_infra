@@ -859,7 +859,9 @@ _C3_DISK_ADMISSION_MIN_FREE_GB="${RUNNER_DISK_ADMISSION_MIN_FREE_GB:-5}"
 # recreate, which is correct: a freshly recreated runner has observed no disk
 # pressure yet.
 _C3_DISK_ADMISSION_BACKOFF_N="${RUNNER_DISK_ADMISSION_BACKOFF_N:-3}"
-_C3_DISK_ADMISSION_STATE_DIR="${RUNNER_DISK_ADMISSION_STATE_DIR:-${RUNNER_HOME:-${HOME:-}/actions-runner}/.onex-disk-admission}"
+_RUNNER_HOME="${RUNNER_HOME:-${HOME:-}/actions-runner}"
+WORK_ROOT="${_RUNNER_HOME}/${RUNNER_WORK_DIR:-_work}"
+_C3_DISK_ADMISSION_STATE_DIR="${RUNNER_DISK_ADMISSION_STATE_DIR:-${_RUNNER_HOME}/.onex-disk-admission}"
 # Durable pause-marker directory. Bind-mounted host-side
 # (docker-compose.runners.yml) so a host-side companion
 # (scripts/runner-disk-admission-restore.sh) can see which runners this gate
@@ -901,8 +903,6 @@ _c3_disk_usage() {
 # runner's own _work tree). Returns 3 when no workspace is named, 1 on refusal.
 # Sets canonical_workspace. The disk-admission gate calls it too (idempotent).
 reset_job_workspace() {
-    WORK_ROOT="${RUNNER_HOME:-${HOME:-}/actions-runner}/${RUNNER_WORK_DIR:-_work}"
-
     workspace="${GITHUB_WORKSPACE:-${GITHUB_REPOSITORY:+${WORK_ROOT}/${GITHUB_REPOSITORY##*/}/${GITHUB_REPOSITORY##*/}}}"
 
     if [[ -z "${workspace}" ]]; then
@@ -963,18 +963,16 @@ reset_job_workspace() {
 # never hide a known short filesystem. No workspace/cache writes precede this.
 disk_admission_gate() {
     local avail_kb avail_gb_frac min_free_kb runner="${RUNNER_NAME:-unknown}"
-    local runner_home="${RUNNER_HOME:-${HOME:-}/actions-runner}"
-    local work_root="${runner_home}/_work"
+    local work_root="${_RUNNER_HOME}/_work"
     local mount filesystem usage shortest_mount="" minimum_kb=""
-    local -a mounts=("${runner_home}" "${work_root}") unreadable=()
+    local -a mounts=("${_RUNNER_HOME}" "${work_root}") unreadable=()
     local -A free_by_fs=() mount_by_fs=()
-    local own_work="${work_root} ${work_root}/_temp ${runner_home}/${RUNNER_WORK_DIR:-_work} ${runner_home}/${RUNNER_WORK_DIR:-_work}/_temp"
+    local own_work="${work_root} ${work_root}/_temp ${WORK_ROOT} ${WORK_ROOT}/_temp"
     [[ ! -d "${work_root}/_temp" ]] || mounts+=("${work_root}/_temp")
     # RUNNER_WORK_DIR is configurable in the workspace-reset path below.
     if [[ "${RUNNER_WORK_DIR:-_work}" != "_work" ]]; then
-        local configured_work="${runner_home}/${RUNNER_WORK_DIR}"
-        mounts+=("${configured_work}")
-        [[ ! -d "${configured_work}/_temp" ]] || mounts+=("${configured_work}/_temp")
+        mounts+=("${WORK_ROOT}")
+        [[ ! -d "${WORK_ROOT}/_temp" ]] || mounts+=("${WORK_ROOT}/_temp")
     fi
     [[ -z "${_C3_DISK_ADMISSION_MOUNT}" ]] || mounts+=("${_C3_DISK_ADMISSION_MOUNT}")
 
@@ -1390,6 +1388,8 @@ if [[ -n "${fork_verdict}" && ("${fork_verdict}" != "unproven" || "${GITHUB_REF:
 fi
 # <<< fork refusal (OMN-19998, OMN-28212)
 disk_admission_gate || exit 1
+# The installer supplies the cache hook beside this file on the read-only mount.
+[[ -z "${RUNNER_TERRAFORM_PLUGIN_CACHE_KEEP_VERSIONS:-}" ]] || source "${BASH_SOURCE[0]%/*}/terraform-cache.bash" start || true
 
 # Deliberately called before the workspace-reset logic below, and guarded with
 # `|| true`, so neither an unset GITHUB_WORKSPACE nor a workspace-reset failure

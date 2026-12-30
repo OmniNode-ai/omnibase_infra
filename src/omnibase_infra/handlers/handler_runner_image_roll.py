@@ -38,6 +38,9 @@ from omnibase_infra.models.model_runner_image_roll_result import (
 from omnibase_infra.models.model_runner_lab_host_table_policy import (
     ModelRunnerLabHostTablePolicy,
 )
+from omnibase_infra.models.model_runner_terraform_cache_hook import (
+    ModelRunnerTerraformCacheHook,
+)
 from omnibase_infra.observability.runner_health.model_runner_fleet_config import (
     load_runner_fleet_config,
 )
@@ -138,6 +141,7 @@ def _service(runner: str, prefix: str, service_prefix: str) -> str:
 
 def _archive(root: Path, members: tuple[str, ...]) -> bytes:
     """The members as one tar stream, built here so neither end needs a particular rsync."""
+    cache_hook = ModelRunnerTerraformCacheHook()
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w") as archive:
         for member in members:
@@ -149,6 +153,14 @@ def _archive(root: Path, members: tuple[str, ...]) -> bytes:
             info.uname = info.gname = ""
             with path.open("rb") as handle:
                 archive.addfile(info, handle)
+            if (
+                member.startswith("docker/docker-compose.runners")
+                and cache_hook.setting in path.read_text()
+            ):
+                data = cache_hook.content.encode("utf-8")
+                cache = tarfile.TarInfo(cache_hook.relative_path)
+                cache.size = len(data)
+                archive.addfile(cache, io.BytesIO(data))
     return buffer.getvalue()
 
 

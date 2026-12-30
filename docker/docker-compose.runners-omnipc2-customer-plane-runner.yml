@@ -42,6 +42,7 @@ services:
       ACTIONS_RUNNER_HOOK_JOB_COMPLETED: /usr/local/bin/runner-job-completed.sh
       RUNNER_DIAG_LOG_MAX_AGE_DAYS: "3"
       RUNNER_TERRAFORM_PLUGIN_CACHE_MAX_MB: "8192"
+      RUNNER_TERRAFORM_PLUGIN_CACHE_KEEP_VERSIONS: "2"
       # OMN-28212: the host's git mirror, reached through the host gateway alias.
       OMNI_GIT_MIRROR_HOST: host.docker.internal
       UV_CONCURRENT_DOWNLOADS: "1"
@@ -107,6 +108,9 @@ configs:
       # OMN-24054: the cache has its own size cap. CI's cap runs `du -sm` on the tool cache link, which reads 0, so the target
       # is measured here. Oldest provider versions go first; a cache still over the cap is emptied.
       cap="$${RUNNER_TERRAFORM_PLUGIN_CACHE_MAX_MB:-}"
+      if [ -n "$${RUNNER_TERRAFORM_PLUGIN_CACHE_KEEP_VERSIONS:-}" ]; then
+        source "$${ACTIONS_RUNNER_HOOK_JOB_STARTED%/*}/terraform-cache.bash" finish || cap=""
+      fi
       case "$${cap}" in
         ''|*[!0-9]*) ;;
         *)
@@ -114,6 +118,7 @@ configs:
             # OMN-24054: one trim at a time across the pool, and none while a `flock -s` on the cache lock is held.
             (
               flock -n 9 || { echo "[runner-job-completed] terraform plugin cache is locked by another runner; not trimmed"; exit 0; }
+              compgen -G "$${shared}/.active-*" >/dev/null && exit 0
               find "$${shared}/" -mindepth 5 -maxdepth 5 -type d -printf '%T@ %p\n' | sort -n | cut -d' ' -f2- |
                 while IFS= read -r old; do
                   [ "$$(du -sm -- "$${shared}/" | cut -f1)" -gt "$${cap}" ] || break

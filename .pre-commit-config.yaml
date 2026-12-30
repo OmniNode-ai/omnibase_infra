@@ -863,6 +863,14 @@ repos:
         pass_filenames: false
         files: ^(docker/runners/runner-job-started\.sh|tests/ci/test_runner_job_start_package_store_omn24153\.py|tests/ci/fixtures/ci_live_contact/package_store_index_head_omn24153\.json)$
         stages: [pre-commit]
+      - id: runner-terraform-plugin-cache
+        require_serial: true
+        name: Runner hooks share and trim the Terraform plugin cache (OMN-28167)
+        entry: uv run --frozen pytest tests/integration/runner_hooks/test_runner_terraform_cache_hooks_omn24054.py -q --no-cov -n 0
+        language: system
+        pass_filenames: false
+        files: ^(src/omnibase_infra/models/model_runner_terraform_cache_hook\.py|tests/ci/fixtures/ci_live_contact/terraform_provider_versions_omn28167\.json|src/omnibase_infra/handlers/handler_(deploy_runners|runner_image_roll)\.py|docker/runners/runner-job-started\.sh|docker/docker-compose\.runners[^/]*\.yml|tests/integration/runner_hooks/test_runner_terraform_cache_hooks_omn24054\.py)$
+        stages: [pre-commit]
       - id: deploy-agent-health-convergence
         require_serial: true
         name: Deploy-agent health convergence (OMN-17427)

@@ -381,6 +381,9 @@ jobs:
       - name: Runner job-start hook waits for the package store (OMN-24153)
         run: uv run --frozen pytest tests/ci/test_runner_job_start_package_store_omn24153.py -q --no-cov
 
+      - name: Runner hooks share and trim the Terraform plugin cache (OMN-28167)
+        run: uv run --frozen pytest tests/integration/runner_hooks/test_runner_terraform_cache_hooks_omn24054.py -q --no-cov -n 0
+
       # OMN-18713: same focused suite as contract-discovery-reconciliation in pre-commit.
       - name: Contract discovery reconciliation (OMN-18713)
         run: uv run --frozen pytest tests/unit/runtime/auto_wiring/test_discovery.py -q --timeout=60

@@ -30,6 +30,9 @@ from omnibase_infra.models.model_runner_lab_host_table_policy import (
 from omnibase_infra.models.model_runner_lab_host_table_result import (
     ModelRunnerLabHostTableResult,
 )
+from omnibase_infra.models.model_runner_terraform_cache_hook import (
+    ModelRunnerTerraformCacheHook,
+)
 from omnibase_infra.models.model_runner_tmp_compose import ModelRunnerTmpCompose
 from omnibase_infra.models.model_runner_tmp_policy import ModelRunnerTmpPolicy
 from omnibase_infra.observability.runner_health.model_runner_fleet_config import (
@@ -518,6 +521,28 @@ class HandlerDeployRunners:
                 policy.uid,
                 mode,
             )
+        cache_hook = ModelRunnerTerraformCacheHook()
+        if any(
+            service.environment.get(cache_hook.setting) for service in services.values()
+        ):
+            # Publish by rename. A job reading the shared hooks directory
+            # during an install must see a complete copy.
+            target = shlex.quote(str(Path(request.host_dir) / cache_hook.relative_path))
+            try:
+                await self._remote(
+                    request.host,
+                    f"set -eu; dest={target}; "
+                    'stage=$(mktemp "$dest.XXXXXX"); '
+                    f'printf %s {shlex.quote(cache_hook.content)} > "$stage"; '
+                    'chmod 644 "$stage"; mv -f -- "$stage" "$dest"',
+                    policy.timeout_seconds,
+                )
+            except (OSError, TimeoutError):
+                return ModelDeployRunnersResult(
+                    success=False,
+                    prepared=tuple(prepared),
+                    error_message="RUNNER-TERRAFORM-CACHE: cannot install the cache hook.",
+                )
         warnings = await self._sync_action_archive_cache(
             request, policy.timeout_seconds
         )
