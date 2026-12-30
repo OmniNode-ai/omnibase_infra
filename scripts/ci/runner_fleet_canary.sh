@@ -64,6 +64,10 @@
 # the `hosts:` inventory (host rows and their `pools:`), so a fleet spread across
 # hosts (OMN-19895) reads 60 of 60, not 44 of 60.
 #
+# OMN-28167: only runners with the runner_group label are counted. A pool that
+# keeps some runners registered without it on purpose states general_label_count,
+# written after expected_count, and the canary expects that many from it.
+#
 # Required env:
 #   RUNNER_FLEET_STATUS_TOKEN or CROSS_REPO_PAT — token able to read
 #     GET /orgs/{org}/actions/runners (classic PAT: admin:org read;
@@ -132,7 +136,7 @@ declared_action_pools() {
         /^[[:space:]]*-[[:space:]]*host:/ { flush(); next }
         /^[[:space:]]*-[[:space:]]*runner_name_prefix:/ { flush() }
         /runner_name_prefix:/ { v = $0; sub(/.*runner_name_prefix:[[:space:]]*/, "", v); gsub(/["[:space:]]/, "", v); prefix = v }
-        /expected_count:/ { v = $0; sub(/.*expected_count:[[:space:]]*/, "", v); gsub(/["[:space:]]/, "", v); count = v + 0 }
+        /(expected|general_label)_count:/ { v = $0; sub(/.*_count:[[:space:]]*/, "", v); gsub(/["[:space:]]/, "", v); count = v + 0 }
         /classes:/ { is_action = ($0 ~ /[\[,[:space:]]action[],[:space:]]/) }
         END { flush() }
     ' "${RUNNER_FLEET_CONFIG_PATH}"
@@ -142,7 +146,6 @@ ACTION_POOLS="$(declared_action_pools)"
 [[ -n "${ACTION_POOLS}" ]] || fail "no action-class pool declared in ${RUNNER_FLEET_CONFIG_PATH}; a canary with nothing to count is red, not a skip"
 EXPECTED_RUNNERS="$(awk '{ total += $2 } END { print total + 0 }' <<< "${ACTION_POOLS}")"
 POOL_PREFIXES="$(awk '{ print $1 }' <<< "${ACTION_POOLS}" | paste -sd'|' -)"
-RUNNER_NAME_PREFIX="${POOL_PREFIXES}"
 POOL_DECLARATION="$(awk '{ printf "%s%s=%s", sep, $1, $2; sep = " " }' <<< "${ACTION_POOLS}")"
 
 # --- token selection (fail-closed: no token => red run, not a silent skip) --
@@ -178,7 +181,7 @@ while :; do
 done
 
 # --- classify the fleet (name prefix + runner-group label) -------------------
-fleet=$(jq --arg prefix "${RUNNER_NAME_PREFIX}" --arg group "${RUNNER_GROUP}" '
+fleet=$(jq --arg prefix "${POOL_PREFIXES}" --arg group "${RUNNER_GROUP}" '
     [ .[]
       | select(.name | test("^(" + $prefix + ")-[0-9]+$"))
       | select(any(.labels[]; .name == $group))
@@ -253,7 +256,7 @@ slack_alert() {
 # from the registry, so this is unambiguous evidence of real fleet loss.
 if [[ "${missing_count}" -gt 0 ]]; then
     slack_alert "FAIL" "${missing_count} runner registration(s) LOST (registered=${total_registered}/${EXPECTED_RUNNERS})"
-    fail "${missing_count} runner registration(s) missing (registered=${total_registered}, expected=${EXPECTED_RUNNERS}). A runner dropped its registration entirely — this is real fleet loss, not a stale status read. See knowledge-base:runbooks/runner-fleet-listener-liveness.md"
+    fail "${missing_count} runner registration(s) missing (registered=${total_registered}, expected=${EXPECTED_RUNNERS}). A runner is unregistered or lacks the label; not a stale status read. See knowledge-base:runbooks/runner-fleet-listener-liveness.md"
 fi
 
 # --- FAIL 2: mass listener death (the 2026-07-03 mode, 77% of fleet).
