@@ -1,0 +1,35 @@
+schema_version: "1.0.0"
+ticket_id: "OMN-23145"
+title: "Four named checks of the test matrix run on one split"
+summary: >-
+  The test-parallel job of ci.yml ran the named steps of OMN-18488, OMN-18276, OMN-19311 and OMN-18496 in every split of the matrix, although once is enough. Each now runs on split 1 only and stays blocking. No check is removed. This change claims none of the ticket's own criteria AC1 to AC3, which concern the public-consumer check; AC4 below is this contract's own label for the one-split rule.
+delivers: ["AC4"]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn23145-named-checks-on-one-split
+    statement: >-
+      Declared by this change under the same ticket; not transcribed from the ticket body, whose criteria AC1 to AC3 stay with the public-consumer check.
+    acceptance:
+      - id: AC4
+        statement: >-
+          AC4: the named test-matrix steps of OMN-18488, OMN-18276, OMN-19311 and OMN-18496 run on one split only and stay blocking -- falsifier: uv run pytest tests/ci/test_contract_criterion_labels_wired_omn21279.py -q
+evidence_requirements:
+  - kind: tests
+    description: The wiring test of the named checks that run on one split.
+    command: uv run --frozen pytest tests/ci/test_contract_criterion_labels_wired_omn21279.py -q --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn23145-named-checks-run-on-one-split
+    description: >-
+      AC4. Each of the five named check files is run by exactly one blocking step of the test-parallel job, only when matrix.split is 1. Red first: at the base the four steps of OMN-18488, OMN-18276, OMN-19311 and OMN-18496 carry no condition and the wiring test fails.
+    source: manual
+    binds_ac:
+      - AC4
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_contract_criterion_labels_wired_omn21279.py -q --no-cov
