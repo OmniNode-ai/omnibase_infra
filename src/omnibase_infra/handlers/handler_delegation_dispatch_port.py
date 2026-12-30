@@ -17,10 +17,13 @@ from omnibase_core.models.delegation.wire import ModelDelegationProvenance
 from omnibase_core.models.dispatch.model_dispatch_bus_command import (
     ModelDispatchBusCommand,
 )
-from omnibase_core.models.events.model_event_envelope import ModelEventEnvelope
+from omnibase_infra.enums import EnumHandlerType, EnumHandlerTypeCategory
 from omnibase_infra.errors import InfraUnavailableError
-from omnibase_infra.handlers.handler_delegation_dispatch_terminal import (
-    HandlerDelegationDispatchTerminal,
+from omnibase_infra.models.delegation.model_delegation_dispatch_port_request import (
+    ModelDelegationDispatchPortRequest,
+)
+from omnibase_infra.models.delegation.model_delegation_dispatch_port_result import (
+    ModelDelegationDispatchPortResult,
 )
 from omnibase_infra.models.delegation.model_delegation_dispatch_terminal_request import (
     ModelDelegationDispatchTerminalRequest,
@@ -29,6 +32,12 @@ from omnibase_infra.models.delegation.model_delegation_run_step_event import (
     ModelDelegationRunStepEvent,
 )
 from omnibase_infra.models.delegation.model_dispatch_budget import ModelDispatchBudget
+from omnibase_infra.models.delegation.model_dispatch_option_refused_error import (
+    DispatchOptionRefusedError,
+)
+from omnibase_infra.protocols.protocol_delegation_dispatch_terminal import (
+    ProtocolDelegationDispatchTerminal,
+)
 from omnibase_infra.protocols.protocol_pattern_b_broker_transport import (
     ProtocolPatternBBrokerTransport,
 )
@@ -50,7 +59,10 @@ from omnibase_infra.runtime.runtime_local_ingress import (
     local_ingress_contract_fingerprint,
     parse_active_runtime_packages,
 )
-from omnibase_infra.runtime.service_pattern_b_broker import RuntimePatternBBroker
+from omnibase_infra.runtime.service_pattern_b_broker import (
+    RuntimePatternBBroker,
+    publish_event_envelope,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -141,6 +153,7 @@ class RuntimeDelegationDispatchPort:
         self,
         event_bus: ProtocolPatternBBrokerTransport,
         *,
+        terminal: ProtocolDelegationDispatchTerminal,
         package_names: Sequence[str] | None = None,
         routes: Mapping[str, ModelRuntimeLocalIngressRoute] | None = None,
         command_topic: str | None = None,
@@ -156,7 +169,7 @@ class RuntimeDelegationDispatchPort:
         self._command_topic = command_topic
         self._response_topic = response_topic
         self._terminal_evidence_sink = terminal_evidence_sink
-        self._terminal = HandlerDelegationDispatchTerminal()
+        self._terminal = terminal
         # OMN-21271: discovery parses every installed node contract. Run per
         # dispatch on the event loop it read 1014 contracts in 4.2-7.7 s and
         # stalled the loop for up to 7.7 s on the dev effects container. The
@@ -183,22 +196,17 @@ class RuntimeDelegationDispatchPort:
         topic: str,
         run_steps: Sequence[ModelDelegationRunStepEvent],
     ) -> None:
-        key = str(correlation_id).encode("utf-8")
         for step in run_steps:
             try:
-                envelope = ModelEventEnvelope[dict[str, object]](
+                await publish_event_envelope(
+                    self._event_bus,
+                    topic,
+                    str(correlation_id).encode("utf-8"),
                     payload=step.model_dump(mode="json"),
                     correlation_id=correlation_id,
-                    envelope_timestamp=datetime.now(UTC),
                     event_type=_RUN_STEP_EVENT_TYPE,
                     source_tool=_RUN_STEP_SOURCE_TOOL,
                     tenant_id=step.tenant_id,
-                )
-                await self._event_bus.publish(
-                    topic,
-                    key,
-                    envelope.model_dump_json(exclude_none=True).encode("utf-8"),
-                    None,
                 )
             except Exception:  # a trace gap, never a failed delegation
                 logger.exception(
@@ -254,6 +262,22 @@ class RuntimeDelegationDispatchPort:
             if fingerprint is not None:
                 self._route_cache = (package_names, fingerprint, dict(routes))
             return routes
+
+    @property
+    def handler_type(self) -> EnumHandlerType:
+        return EnumHandlerType.INFRA_HANDLER
+
+    @property
+    def handler_category(self) -> EnumHandlerTypeCategory:
+        return EnumHandlerTypeCategory.EFFECT
+
+    async def handle(
+        self, request: ModelDelegationDispatchPortRequest
+    ) -> ModelDelegationDispatchPortResult:
+        """Run one dispatch from its typed request (node contract entrypoint)."""
+        return ModelDelegationDispatchPortResult(
+            result=await self.dispatch(**dict(request))
+        )
 
     async def dispatch(
         self,
@@ -314,21 +338,14 @@ class RuntimeDelegationDispatchPort:
         # anything is published.
         named_tests_wire = named_tests and _named_tests_wire(named_tests)
 
-        # OmniMarket's consumer-facing handler always supplies these optional
-        # arguments. system_prompt, temperature and response_format are fields of
-        # the canonical delegation request wire and ride the command below
-        # (OMN-15482); the two features the wire does not carry fail closed
-        # instead of being silently dropped at this boundary.
+        # system_prompt, temperature and response_format ride the command
+        # (OMN-15482); model and probe_ladder do not (OMN-18925).
         for feature_name, feature_value in (
-            # OMN-20844: the customer's model choice runs only on omnimarket's
-            # in-process BYOK route; the bus wire does not carry it.
             ("model", model),
-            # OMN-23162: a synthetic probe's ladder is never run as an ordinary
-            # delegation; the bus wire does not carry it.
             ("probe_ladder", probe_ladder),
         ):
             if feature_value is not None:
-                raise NotImplementedError(
+                raise DispatchOptionRefusedError(
                     f"{feature_name} is not supported on the deployed bus "
                     "dispatch path (RuntimeDelegationDispatchPort); the "
                     "canonical delegation request wire does not carry it"
@@ -426,6 +443,10 @@ class RuntimeDelegationDispatchPort:
             # broker wait and is not a delegation request field.
             "requested_timeout_seconds": timeout,
             "backend_id": backend_id,
+            "no_escalation": no_escalation or None,
+            # OMN-17427: the tests ride the command, inline, so the consumer
+            # can run them in its sandbox against the answer it is about to gate.
+            "named_tests": named_tests_wire,
             # OMN-18321 / OMN-18172: carried ONTO THE WIRE, not merely accepted.
             # Accepting the keyword and dropping it would trade a loud TypeError
             # for a silent classification hole -- precisely the silent-drop
@@ -438,12 +459,6 @@ class RuntimeDelegationDispatchPort:
                 None if provenance is None else provenance.model_dump(mode="json")
             ),
         }
-        if no_escalation:
-            request_payload["no_escalation"] = True
-        if named_tests_wire is not None:
-            # OMN-17427: the tests ride the command, inline, so the consumer
-            # can run them in its sandbox against the answer it is about to gate.
-            request_payload["named_tests"] = named_tests_wire
 
         command = ModelDispatchBusCommand(
             command_name=selected.alias,
@@ -537,12 +552,12 @@ def _named_tests_wire(named_tests: BaseModel) -> dict[str, object]:
     """
     spec = named_tests.model_dump(mode="json")
     if spec.get("workspace_root") is not None:
-        raise ValueError(
+        raise DispatchOptionRefusedError(
             "the deployed lane cannot read the caller's workspace; carry the "
             "tests inline with --test-file"
         )
     if not spec.get("test_files"):
-        raise ValueError(
+        raise DispatchOptionRefusedError(
             "named tests reach the deployed lane only as inline sources; "
             "name them with --test-file"
         )

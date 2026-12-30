@@ -17,13 +17,19 @@ from omnibase_core.models.delegation.wire import ModelDelegationRequest
 from omnibase_core.models.events.model_event_envelope import ModelEventEnvelope
 from omnibase_infra.event_bus.event_bus_inmemory import EventBusInmemory
 from omnibase_infra.event_bus.models.model_event_message import ModelEventMessage
+from omnibase_infra.handlers.handler_delegation_dispatch_port import (
+    RuntimeDelegationDispatchPort,
+)
+from omnibase_infra.handlers.handler_delegation_dispatch_terminal import (
+    HandlerDelegationDispatchTerminal,
+)
+from omnibase_infra.models.delegation.model_dispatch_option_refused_error import (
+    DispatchOptionRefusedError,
+)
 from omnibase_infra.runtime.protocols.protocol_delegation_dispatch_port import (
     ProtocolDelegationDispatchPort,
 )
 from omnibase_infra.runtime.runtime_local_ingress import ModelRuntimeLocalIngressRoute
-from omnibase_infra.runtime.service_delegation_dispatch_port import (
-    RuntimeDelegationDispatchPort,
-)
 
 pytestmark = pytest.mark.integration
 
@@ -104,7 +110,9 @@ async def test_absent_named_tests_dispatch_through_the_real_runtime_bus(
         route.command_topic, group_id="named-tests-consumer", on_message=consumer
     )
     port = RuntimeDelegationDispatchPort(
-        event_bus=bus, routes={"delegation.orchestrate": route}
+        event_bus=bus,
+        routes={"delegation.orchestrate": route},
+        terminal=HandlerDelegationDispatchTerminal(),
     )
     optional_kwargs: NamedTestsKwargs = {"named_tests": None} if pass_none else {}
     try:
@@ -171,7 +179,9 @@ async def test_inline_named_tests_ride_the_bus_command_payload() -> None:
         _ROUTE.command_topic, group_id="named-tests-carry", on_message=consumer
     )
     port = RuntimeDelegationDispatchPort(
-        event_bus=bus, routes={"delegation.orchestrate": _ROUTE}
+        event_bus=bus,
+        routes={"delegation.orchestrate": _ROUTE},
+        terminal=HandlerDelegationDispatchTerminal(),
     )
     try:
         result = await port.dispatch(
@@ -225,13 +235,16 @@ async def test_inline_named_tests_ride_the_bus_command_payload() -> None:
 )
 async def test_named_tests_the_bus_cannot_carry_are_refused_before_publication(
     spec: ModelConsumerNamedTestSpec,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The lane cannot see a caller's workspace: tests it cannot run are not sent."""
     # No routes and an unstarted transport: reaching route resolution would fail
     # before the expected explanation.
     bus = EventBusInmemory(environment="test", group="named-tests-refusal")
-    port = RuntimeDelegationDispatchPort(event_bus=bus, routes={})
-    with pytest.raises(ValueError, match=r"--test-file"):
+    port = RuntimeDelegationDispatchPort(
+        event_bus=bus, routes={}, terminal=HandlerDelegationDispatchTerminal()
+    )
+    with pytest.raises(DispatchOptionRefusedError, match=r"--test-file"):
         await port.dispatch(
             prompt="code probe",
             task_type="code_generation",

@@ -9,7 +9,7 @@ from pathlib import Path
 
 def test_quality_contract_dispatch_fields_are_declared() -> None:
     source = Path(
-        "src/omnibase_infra/runtime/service_delegation_dispatch_port.py"
+        "src/omnibase_infra/handlers/handler_delegation_dispatch_port.py"
     ).read_text()
 
     assert "quality_contract_mode" in source

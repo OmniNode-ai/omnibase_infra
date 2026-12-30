@@ -103,6 +103,7 @@ KNOWN_INFRA_PROTOCOLS: dict[str, str] = {
     "ProtocolSnapshotStore": "protocols/protocol_snapshot_store.py",
     "ProtocolAutoWiringManifestLike": "protocols/protocol_auto_wiring_manifest_like.py",  # [RUNTIME] OMN-8623 manifest shape for health monitor DI
     "ProtocolDispatchResultApplier": "protocols/protocol_dispatch_result_applier.py",  # [RUNTIME] OMN-9550 auto-wired handler output application boundary
+    "ProtocolDelegationDispatchTerminal": "protocols/protocol_delegation_dispatch_terminal.py",  # [RUNTIME] OMN-18925 delegation dispatch port injects a terminal handler that uses infra-local ingress routes
     "ProtocolRuntimeLogProducer": "protocols/protocol_runtime_log_producer.py",  # [RUNTIME] OMN-19992 producer seam (send/stop) RuntimeLogEventBridge publishes through; satisfied by AIOKafkaProducer and the in-memory runtime-log publisher. Infra-local: bound to this repo's runtime log bridge
     "ProtocolKafkaAdminLike": "protocols/protocol_kafka_admin_like.py",  # [RUNTIME] OMN-8623 Kafka admin client boundary for health monitor DI
     "ProtocolRejoinableConsumer": "protocols/protocol_rejoinable_consumer.py",  # [RUNTIME] OMN-18640 the consumer surface the coordinator-loss rejoin supervisor measures and rebuilds

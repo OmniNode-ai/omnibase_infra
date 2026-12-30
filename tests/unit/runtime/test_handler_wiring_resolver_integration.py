@@ -594,7 +594,7 @@ class TestPrepareHandlerWiringDelegatesToResolver:
                 container=None,
             )
 
-        from omnibase_infra.runtime.service_delegation_dispatch_port import (
+        from omnibase_infra.handlers.handler_delegation_dispatch_port import (
             RuntimeDelegationDispatchPort,
         )
 
@@ -677,7 +677,7 @@ class TestPrepareHandlerWiringDelegatesToResolver:
 
         assert prepared.is_skip is False
         dispatch_port = HandlerWithOptionalDispatchPort.last_dispatch_port
-        from omnibase_infra.runtime.service_delegation_dispatch_port import (
+        from omnibase_infra.handlers.handler_delegation_dispatch_port import (
             RuntimeDelegationDispatchPort,
         )
 
@@ -703,7 +703,7 @@ class TestPrepareHandlerWiringDelegatesToResolver:
             package_name="omnimarket",
         )
         monkeypatch.setattr(
-            "omnibase_infra.runtime.service_delegation_dispatch_port."
+            "omnibase_infra.handlers.handler_delegation_dispatch_port."
             "discover_runtime_local_ingress_routes",
             lambda package_names: {
                 "omnimarket.node_delegation_orchestrator.delegation.orchestrate": (
@@ -731,7 +731,7 @@ class TestPrepareHandlerWiringDelegatesToResolver:
                 )
 
         monkeypatch.setattr(
-            "omnibase_infra.runtime.service_delegation_dispatch_port.RuntimePatternBBroker",
+            "omnibase_infra.handlers.handler_delegation_dispatch_port.RuntimePatternBBroker",
             FakeBroker,
         )
 

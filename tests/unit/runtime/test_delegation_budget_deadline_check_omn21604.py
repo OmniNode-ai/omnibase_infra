@@ -19,17 +19,20 @@ from typing import cast
 import pytest
 
 from omnibase_infra.errors import ProtocolConfigurationError
+from omnibase_infra.handlers import handler_delegation_dispatch_port as port_module
+from omnibase_infra.handlers.handler_delegation_dispatch_port import (
+    RuntimeDelegationDispatchPort,
+)
+from omnibase_infra.handlers.handler_delegation_dispatch_terminal import (
+    HandlerDelegationDispatchTerminal,
+)
 from omnibase_infra.models.delegation.model_dispatch_budget import ModelDispatchBudget
 from omnibase_infra.protocols.protocol_pattern_b_broker_transport import (
     ProtocolPatternBBrokerTransport,
 )
-from omnibase_infra.runtime import service_delegation_dispatch_port as port_module
 from omnibase_infra.runtime.protocols import protocol_delegation_dispatch_port
 from omnibase_infra.runtime.protocols.protocol_delegation_dispatch_port import (
     ProtocolDelegationDispatchPort,
-)
-from omnibase_infra.runtime.service_delegation_dispatch_port import (
-    RuntimeDelegationDispatchPort,
 )
 from tests.helpers.cli_registry_stand_in import (
     StandInExecutionBudget,
@@ -82,7 +85,9 @@ def test_a_class_past_the_dispatch_deadline_is_refused_when_the_port_loads(
     # Overlay raised `document` to 900 s: 900 + 60 > 600 s deadline.
     install_stand_in_registry(monkeypatch, _authority(ceiling=900))
     with pytest.raises(ProtocolConfigurationError) as raised:
-        RuntimeDelegationDispatchPort(_bus())
+        RuntimeDelegationDispatchPort(
+            _bus(), terminal=HandlerDelegationDispatchTerminal()
+        )
     message = str(raised.value)
     assert "document" in message
     assert "960" in message
@@ -94,17 +99,19 @@ def test_classes_inside_the_dispatch_deadline_load(
 ) -> None:
     """Positive control: the same load passes when the figures fit."""
     install_stand_in_registry(monkeypatch, _authority(ceiling=300))
-    RuntimeDelegationDispatchPort(_bus())
+    RuntimeDelegationDispatchPort(_bus(), terminal=HandlerDelegationDispatchTerminal())
 
 
 def test_the_boundary_is_inclusive(monkeypatch: pytest.MonkeyPatch) -> None:
     install_stand_in_registry(monkeypatch, _authority(ceiling=540))
-    RuntimeDelegationDispatchPort(_bus())
+    RuntimeDelegationDispatchPort(_bus(), terminal=HandlerDelegationDispatchTerminal())
 
 
 def test_no_deadline_given_means_no_check(monkeypatch: pytest.MonkeyPatch) -> None:
     install_stand_in_registry(monkeypatch, _authority(ceiling=900))
-    RuntimeDelegationDispatchPort(_bus(None))
+    RuntimeDelegationDispatchPort(
+        _bus(None), terminal=HandlerDelegationDispatchTerminal()
+    )
 
 
 def test_an_unset_budget_resolves_from_the_authority(

@@ -375,11 +375,11 @@ async def test_auto_backend_selects_deployed_when_healthy(
     from omnibase_core.models.dispatch.model_dispatch_bus_terminal_result import (
         ModelDispatchBusTerminalResult,
     )
+    from omnibase_infra.handlers.handler_delegation_dispatch_port import (
+        RuntimeDelegationDispatchPort,
+    )
     from omnibase_infra.runtime.runtime_local_ingress import (
         ModelRuntimeLocalIngressRoute,
-    )
-    from omnibase_infra.runtime.service_delegation_dispatch_port import (
-        RuntimeDelegationDispatchPort,
     )
 
     class _HealthyBus:

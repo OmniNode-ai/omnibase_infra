@@ -21,10 +21,13 @@ from omnibase_core.models.dispatch.model_dispatch_bus_terminal_result import (
     ModelDispatchBusTerminalResult,
 )
 from omnibase_infra.errors import InfraUnavailableError
-from omnibase_infra.runtime.runtime_local_ingress import ModelRuntimeLocalIngressRoute
-from omnibase_infra.runtime.service_delegation_dispatch_port import (
+from omnibase_infra.handlers.handler_delegation_dispatch_port import (
     RuntimeDelegationDispatchPort,
 )
+from omnibase_infra.handlers.handler_delegation_dispatch_terminal import (
+    HandlerDelegationDispatchTerminal,
+)
+from omnibase_infra.runtime.runtime_local_ingress import ModelRuntimeLocalIngressRoute
 from tests.helpers.cli_registry_stand_in import (
     install_stand_in_registry,
     wiring_authority,
@@ -184,11 +187,11 @@ async def test_routing_pin_producer_publishes_on_dev_without_fault_resolution(
         lambda **_kwargs: declared_routes,
     )
     monkeypatch.setattr(
-        "omnibase_infra.runtime.service_delegation_dispatch_port.RuntimePatternBBroker",
+        "omnibase_infra.handlers.handler_delegation_dispatch_port.RuntimePatternBBroker",
         FakeBroker,
     )
     monkeypatch.setattr(
-        "omnibase_infra.runtime.service_delegation_dispatch_port.resolve_bounded_delegation_route",
+        "omnibase_infra.handlers.handler_delegation_dispatch_port.resolve_bounded_delegation_route",
         lambda **_kwargs: None,
     )
     monkeypatch.setattr(
@@ -199,6 +202,7 @@ async def test_routing_pin_producer_publishes_on_dev_without_fault_resolution(
     port = RuntimeDelegationDispatchPort(
         event_bus=FakeBus(),  # type: ignore[arg-type]
         routes={"delegation.orchestrate": route},
+        terminal=HandlerDelegationDispatchTerminal(),
     )
 
     await port.dispatch(

@@ -40,11 +40,14 @@ from omnibase_infra.event_bus.models.model_event_message import ModelEventMessag
 from omnibase_infra.event_bus.models.model_publish_receipt import (
     ModelPublishReceipt,
 )
-from omnibase_infra.models import ModelNodeIdentity
-from omnibase_infra.runtime.runtime_local_ingress import ModelRuntimeLocalIngressRoute
-from omnibase_infra.runtime.service_delegation_dispatch_port import (
+from omnibase_infra.handlers.handler_delegation_dispatch_port import (
     RuntimeDelegationDispatchPort,
 )
+from omnibase_infra.handlers.handler_delegation_dispatch_terminal import (
+    HandlerDelegationDispatchTerminal,
+)
+from omnibase_infra.models import ModelNodeIdentity
+from omnibase_infra.runtime.runtime_local_ingress import ModelRuntimeLocalIngressRoute
 from tests.helpers.cli_registry_stand_in import (
     install_stand_in_registry,
     wiring_authority,
@@ -64,7 +67,7 @@ def _command_topic(name: str, verb: str) -> str:
     return f"onex.cmd.{name}.{verb}.v1"
 
 
-_PORT_MODULE = "omnibase_infra.runtime.service_delegation_dispatch_port"
+_PORT_MODULE = "omnibase_infra.handlers.handler_delegation_dispatch_port"
 _INGRESS_MODULE = "omnibase_infra.runtime.runtime_local_ingress"
 
 _DELEGATION_CONTRACT = """
@@ -208,7 +211,11 @@ async def test_second_resolution_reads_no_contract(
             name="demo", command_topic=_command_topic("demo", "start")
         ),
     )
-    port = RuntimeDelegationDispatchPort(_FakeRuntimeBus(), package_names=("fakepkg",))
+    port = RuntimeDelegationDispatchPort(
+        _FakeRuntimeBus(),
+        package_names=("fakepkg",),
+        terminal=HandlerDelegationDispatchTerminal(),
+    )
 
     first = await port._resolved_routes()
     assert read_counter.count == 1
@@ -263,7 +270,9 @@ async def test_second_dispatch_reads_no_contract(
         f"{_PORT_MODULE}.resolve_bounded_delegation_route", no_bounded_route
     )
     port = RuntimeDelegationDispatchPort(
-        _FakeRuntimeBus(), package_names=("omnimarket",)
+        _FakeRuntimeBus(),
+        package_names=("omnimarket",),
+        terminal=HandlerDelegationDispatchTerminal(),
     )
 
     reads_after: list[int] = []
@@ -305,7 +314,11 @@ async def test_first_resolution_runs_off_the_event_loop_thread(
     monkeypatch.setattr(
         f"{_PORT_MODULE}.discover_runtime_local_ingress_routes", recording_discovery
     )
-    port = RuntimeDelegationDispatchPort(_FakeRuntimeBus(), package_names=("fakepkg",))
+    port = RuntimeDelegationDispatchPort(
+        _FakeRuntimeBus(),
+        package_names=("fakepkg",),
+        terminal=HandlerDelegationDispatchTerminal(),
+    )
 
     routes = await port._resolved_routes()
 
@@ -329,7 +342,11 @@ async def test_slow_resolution_does_not_stall_the_event_loop(
     monkeypatch.setattr(
         f"{_PORT_MODULE}.discover_runtime_local_ingress_routes", slow_discovery
     )
-    port = RuntimeDelegationDispatchPort(_FakeRuntimeBus(), package_names=("fakepkg",))
+    port = RuntimeDelegationDispatchPort(
+        _FakeRuntimeBus(),
+        package_names=("fakepkg",),
+        terminal=HandlerDelegationDispatchTerminal(),
+    )
 
     ticks: list[float] = []
     done = asyncio.Event()
@@ -406,7 +423,11 @@ async def test_changed_contract_set_is_resolved_on_the_next_call(
             name="other", command_topic=_command_topic("other", "start")
         ),
     )
-    port = RuntimeDelegationDispatchPort(_FakeRuntimeBus(), package_names=("fakepkg",))
+    port = RuntimeDelegationDispatchPort(
+        _FakeRuntimeBus(),
+        package_names=("fakepkg",),
+        terminal=HandlerDelegationDispatchTerminal(),
+    )
     before = await port._resolved_routes()
     assert before["demo"].command_topic == _command_topic("demo", "start")
     assert "other" in before
@@ -446,7 +467,11 @@ async def test_same_size_edit_with_new_mtime_is_resolved(
     )
     pinned_ns = 1_700_000_000_000_000_000
     os.utime(contract_path, ns=(pinned_ns, pinned_ns))
-    port = RuntimeDelegationDispatchPort(_FakeRuntimeBus(), package_names=("fakepkg",))
+    port = RuntimeDelegationDispatchPort(
+        _FakeRuntimeBus(),
+        package_names=("fakepkg",),
+        terminal=HandlerDelegationDispatchTerminal(),
+    )
     assert (await port._resolved_routes())["demo"].command_topic == _command_topic(
         "demo", "aaaaa"
     )
@@ -477,7 +502,11 @@ async def test_concurrent_resolutions_read_each_contract_once(
             node,
             _DEMO_CONTRACT.format(name=name, command_topic=f"onex.cmd.{name}.go.v1"),
         )
-    port = RuntimeDelegationDispatchPort(_FakeRuntimeBus(), package_names=("fakepkg",))
+    port = RuntimeDelegationDispatchPort(
+        _FakeRuntimeBus(),
+        package_names=("fakepkg",),
+        terminal=HandlerDelegationDispatchTerminal(),
+    )
 
     results = await asyncio.gather(*(port._resolved_routes() for _ in range(10)))
 
@@ -498,7 +527,11 @@ async def test_constructor_routes_skip_discovery_and_fingerprint(
     monkeypatch.setattr(f"{_PORT_MODULE}.discover_runtime_local_ingress_routes", refuse)
     monkeypatch.setattr(f"{_PORT_MODULE}.local_ingress_contract_fingerprint", refuse)
     route = _demo_route(_command_topic("demo", "start"))
-    port = RuntimeDelegationDispatchPort(_FakeRuntimeBus(), routes={"demo": route})
+    port = RuntimeDelegationDispatchPort(
+        _FakeRuntimeBus(),
+        routes={"demo": route},
+        terminal=HandlerDelegationDispatchTerminal(),
+    )
 
     first = await port._resolved_routes()
     second = await port._resolved_routes()
@@ -536,7 +569,11 @@ async def test_fingerprint_failure_resolves_uncached_every_call(
     monkeypatch.setattr(
         f"{_PORT_MODULE}.discover_runtime_local_ingress_routes", discovery
     )
-    port = RuntimeDelegationDispatchPort(_FakeRuntimeBus(), package_names=("fakepkg",))
+    port = RuntimeDelegationDispatchPort(
+        _FakeRuntimeBus(),
+        package_names=("fakepkg",),
+        terminal=HandlerDelegationDispatchTerminal(),
+    )
 
     first = await port._resolved_routes()
     second = await port._resolved_routes()

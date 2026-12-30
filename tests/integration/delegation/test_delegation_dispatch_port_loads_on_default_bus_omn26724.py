@@ -27,11 +27,14 @@ import pytest
 from omnibase_infra.event_bus.models.config.model_kafka_event_bus_config import (
     ModelKafkaEventBusConfig,
 )
+from omnibase_infra.handlers.handler_delegation_dispatch_port import (
+    RuntimeDelegationDispatchPort,
+)
+from omnibase_infra.handlers.handler_delegation_dispatch_terminal import (
+    HandlerDelegationDispatchTerminal,
+)
 from omnibase_infra.protocols.protocol_pattern_b_broker_transport import (
     ProtocolPatternBBrokerTransport,
-)
-from omnibase_infra.runtime.service_delegation_dispatch_port import (
-    RuntimeDelegationDispatchPort,
 )
 from tests.helpers.cli_registry_stand_in import (
     install_stand_in_registry,
@@ -70,7 +73,9 @@ def test_the_delegation_port_loads_on_the_default_bus(
 ) -> None:
     install_stand_in_registry(monkeypatch, wiring_authority())
     config = _config_with_no_poll_interval_in_env(monkeypatch)
-    RuntimeDelegationDispatchPort(_bus_on(config))
+    RuntimeDelegationDispatchPort(
+        _bus_on(config), terminal=HandlerDelegationDispatchTerminal()
+    )
 
 
 def test_a_300_second_poll_interval_is_still_refused(
@@ -88,4 +93,6 @@ def test_a_300_second_poll_interval_is_still_refused(
     )
     assert config.effective_dispatch_deadline_seconds < _CLASS_BUDGET_SECONDS
     with pytest.raises(ProtocolConfigurationError):
-        RuntimeDelegationDispatchPort(_bus_on(config))
+        RuntimeDelegationDispatchPort(
+            _bus_on(config), terminal=HandlerDelegationDispatchTerminal()
+        )

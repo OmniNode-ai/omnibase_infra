@@ -11,7 +11,7 @@
     "the accept/reject behavior is asserted by the existing dispatch-port tests.",
     "OMN-18321 added provenance. That keyword reached the consumer protocol and its call site in OMN-18172 (omnimarket#2494) and NOT this repo, which took every dev-lane delegation to a failed terminal with no FSM row for a day. Note what this fixture could not do: it freezes keywords somebody already knew about, so it cannot notice one the consumer has newly STARTED sending. The check that can is tests/integration/runtime/test_delegation_dispatch_port_consumer_kwarg_parity.py, which reads the consumer's own declaration as its input."
   ],
-  "module": "omnibase_infra.runtime.service_delegation_dispatch_port",
+  "module": "omnibase_infra.handlers.handler_delegation_dispatch_port",
   "qualname": "RuntimeDelegationDispatchPort.dispatch",
   "required_keyword_only_params": [
     {

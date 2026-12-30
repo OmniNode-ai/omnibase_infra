@@ -61,8 +61,12 @@ _DIRECT_TERMINAL_MAX_POLL_INTERVAL_MS = 300000
 _DIRECT_TERMINAL_PARTITIONLESS_GRACE_SECONDS = 2.0
 
 
-def _headers_bound_to(envelope: object, topic: str) -> ModelEventHeaders:
-    """Wire headers whose IDENTITY comes from the envelope, not from uuid4().
+async def publish_event_envelope(
+    bus: ProtocolPatternBBrokerTransport, topic: str, key: bytes | None, **field: object
+) -> None:
+    """Envelope one event and publish it: the envelope boundary for handlers.
+
+    The wire headers take their IDENTITY from the envelope, not from uuid4().
 
     OMN-18389. This broker publishes hop 0 of the delegation chain -- the
     `onex.cmd.omnimarket.delegate-skill.v1` command -- and it was the ONE hop
@@ -92,12 +96,17 @@ def _headers_bound_to(envelope: object, topic: str) -> ModelEventHeaders:
     no parent still publishes without a `parent_message_id` -- the checkable
     statement that this hop is a chain HEAD, which hop 0 genuinely is.
     """
-    return ModelEventHeaders(
-        source="pattern-b-broker",
-        event_type=topic,
-        content_type="application/json",
-        timestamp=datetime.now(UTC),
-        **header_identity_fields_from_envelope(envelope),
+    envelope = ModelEventEnvelope[object].model_validate(field)
+    await bus.publish(
+        topic,
+        key,
+        envelope.model_dump_json().encode("utf-8"),
+        ModelEventHeaders(
+            source="pattern-b-broker",
+            event_type=topic,
+            timestamp=datetime.now(UTC),
+            **header_identity_fields_from_envelope(envelope),
+        ),
     )
 
 
@@ -852,7 +861,7 @@ class RuntimePatternBBroker:
           and nothing is recorded -- an absent `parent_message_id` is the
           checkable statement "head", and inventing one here would make that
           statement unfalsifiable.
-        * From `service_delegation_dispatch_port`, this runs INSIDE the
+        * From `handler_delegation_dispatch_port`, this runs INSIDE the
           delegate-skill handler's dispatch, which the dispatch engine bound to
           the `onex.cmd.omnimarket.delegate-skill.v1` envelope it consumed.
           That envelope is the cause of this command, and dropping it is why
@@ -883,21 +892,17 @@ class RuntimePatternBBroker:
         `parent_message_id` makes.
         """
         consumed = current_dispatch_envelope()
-        worker_envelope = ModelEventEnvelope[object](
+        await publish_event_envelope(
+            self._event_bus,
+            route.command_topic,
+            None,
             payload=command.payload,
             correlation_id=command.correlation_id,
-            envelope_timestamp=datetime.now(UTC),
             event_type=route.event_type,
             source_tool="pattern-b-broker",
             target_tool=route.contract_name,
-            parent_envelope_id=(None if consumed is None else consumed.envelope_id),
-            tenant_id=(None if consumed is None else consumed.tenant_id),
-        )
-        await self._event_bus.publish(
-            route.command_topic,
-            None,
-            worker_envelope.model_dump_json().encode("utf-8"),
-            _headers_bound_to(worker_envelope, route.command_topic),
+            parent_envelope_id=consumed and consumed.envelope_id,
+            tenant_id=consumed and consumed.tenant_id,
         )
 
     async def _publish_terminal_result(
@@ -911,21 +916,17 @@ class RuntimePatternBBroker:
         # sourced: a terminal with no consumed envelope publishes unattributed
         # rather than being given an identity nobody recorded.
         consumed = current_dispatch_envelope()
-        envelope = ModelEventEnvelope[ModelDispatchBusTerminalResult](
+        await publish_event_envelope(
+            self._event_bus,
+            response_topic,
+            None,
             payload=result,
             correlation_id=result.correlation_id,
-            envelope_timestamp=datetime.now(UTC),
             event_type=response_topic,
             source_tool="pattern-b-broker",
             target_tool="pattern-b-client",
             payload_type=ModelDispatchBusTerminalResult.__name__,
-            tenant_id=(None if consumed is None else consumed.tenant_id),
-        )
-        await self._event_bus.publish(
-            response_topic,
-            None,
-            envelope.model_dump_json().encode("utf-8"),
-            _headers_bound_to(envelope, response_topic),
+            tenant_id=consumed and consumed.tenant_id,
         )
 
 

@@ -27,13 +27,16 @@ from omnibase_infra.event_bus.models.model_event_message import ModelEventMessag
 from omnibase_infra.event_bus.models.model_publish_receipt import (
     ModelPublishReceipt,
 )
+from omnibase_infra.handlers.handler_delegation_dispatch_port import (
+    RuntimeDelegationDispatchPort,
+)
+from omnibase_infra.handlers.handler_delegation_dispatch_terminal import (
+    HandlerDelegationDispatchTerminal,
+)
 from omnibase_infra.models import ModelNodeIdentity
 from omnibase_infra.runtime.runtime_local_ingress import (
     discover_runtime_local_ingress_routes,
     local_ingress_contract_fingerprint,
-)
-from omnibase_infra.runtime.service_delegation_dispatch_port import (
-    RuntimeDelegationDispatchPort,
 )
 
 pytestmark = pytest.mark.integration
@@ -114,7 +117,11 @@ def read_counter(monkeypatch: pytest.MonkeyPatch) -> _ContractReadCounter:
 @pytest.fixture
 def port(monkeypatch: pytest.MonkeyPatch) -> RuntimeDelegationDispatchPort:
     monkeypatch.delenv("ONEX_ACTIVE_RUNTIME_PACKAGES", raising=False)
-    return RuntimeDelegationDispatchPort(_FakeRuntimeBus(), package_names=(_PACKAGE,))
+    return RuntimeDelegationDispatchPort(
+        _FakeRuntimeBus(),
+        package_names=(_PACKAGE,),
+        terminal=HandlerDelegationDispatchTerminal(),
+    )
 
 
 def _installed_contracts() -> list[Path]:

@@ -41,13 +41,13 @@ import pytest
 import yaml
 
 from omnibase_infra.errors import InfraUnavailableError
+from omnibase_infra.handlers.handler_delegation_dispatch_port import (
+    RuntimeDelegationDispatchPort,
+)
 from omnibase_infra.runtime.bounded_delegation_routes import (
     resolve_bounded_delegation_route,
 )
 from omnibase_infra.runtime.runtime_local_ingress import ModelRuntimeLocalIngressRoute
-from omnibase_infra.runtime.service_delegation_dispatch_port import (
-    RuntimeDelegationDispatchPort,
-)
 from tests.helpers.cli_registry_stand_in import (
     install_stand_in_registry,
     wiring_authority,
@@ -64,6 +64,10 @@ if str(_SCRIPTS_DIR) not in sys.path:
 from check_dispatcher_route_coverage import (  # type: ignore[import-not-found]
     RouteCoverageReport,
     check_route_coverage,
+)
+
+from omnibase_infra.handlers.handler_delegation_dispatch_terminal import (
+    HandlerDelegationDispatchTerminal,
 )
 
 # ---------------------------------------------------------------------------
@@ -612,11 +616,11 @@ async def _k6_dispatch(
         )
 
     monkeypatch.setattr(
-        "omnibase_infra.runtime.service_delegation_dispatch_port.RuntimePatternBBroker",
+        "omnibase_infra.handlers.handler_delegation_dispatch_port.RuntimePatternBBroker",
         _no_broker,
     )
     monkeypatch.setattr(
-        "omnibase_infra.runtime.service_delegation_dispatch_port."
+        "omnibase_infra.handlers.handler_delegation_dispatch_port."
         "resolve_bounded_delegation_route",
         _resolve,
     )
@@ -627,6 +631,7 @@ async def _k6_dispatch(
         routes={
             "omnimarket.node_delegation_orchestrator.delegation.orchestrate": _k6_route()
         },
+        terminal=HandlerDelegationDispatchTerminal(),
     )
     await port.dispatch(
         prompt="k6 bounded route probe",
