@@ -39,7 +39,9 @@ POOL_COUNT = 12
 # The only settings the script takes from the machine running the test. A deploy
 # host also exports the script's own inputs (OMNI_HOME starts an action archive
 # fill that reaches GitHub), and those must not steer the modeled host.
-INHERITED_ENV = ("PATH", "TMPDIR", "LANG", "LC_ALL")
+# PYTHONPATH is how the node's interpreter finds the code where the project is not
+# installed (CI syncs with --no-install-project).
+INHERITED_ENV = ("PATH", "TMPDIR", "LANG", "LC_ALL", "PYTHONPATH")
 
 HOST_TOOL = r"""#!/usr/bin/env python3
 import json, os, subprocess, sys
