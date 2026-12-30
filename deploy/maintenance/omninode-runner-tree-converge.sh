@@ -143,7 +143,8 @@
 #   whose HEAD did not reach its upstream counts as FAILED even when the
 #   delegate exited 0.
 #
-# Exit: 0 IN_SYNC / CONVERGED / DRIFTED / REFUSED; 1 FAILED; 2 precondition.
+# Exit: 0 IN_SYNC / CONVERGED / DRIFTED / REFUSED, and a PRECONDITION from a
+# busy gate that could not look; 1 FAILED; 2 any other precondition.
 
 set -uo pipefail
 
@@ -172,10 +173,16 @@ STATUS_FILE="$STATE_DIR/runner-tree-converge.status"
 # handled separately from "0": grep -c exits 1 on no match, and conflating those
 # two is the fail-open bug.
 WORKER_PROBE_CMD=${OMNINODE_RUNNER_TREE_WORKER_PROBE_CMD:-"docker top $RUNNER_CONTAINER 2>/dev/null | grep -c 'Runner.Worker' || true"}
-# PROC_SCAN must print one line per process found inside the tree, and exit 0
-# even when it finds none. `-lname` matches a symlink's TARGET without a fork
-# per descriptor, which keeps a whole-procfs sweep near a second on a busy host.
-PROC_SCAN_CMD=${OMNINODE_RUNNER_TREE_PROC_SCAN_CMD:-"find /proc -mindepth 2 -maxdepth 3 \\( -name cwd -o -path '/proc/[0-9]*/fd/*' \\) -lname '$TREE/*' 2>/dev/null"}
+# PROC_SCAN prints one /proc path per process found at or below the tree, and
+# its errors on stderr. `-lname` matches a symlink's TARGET without a fork per
+# descriptor, which keeps a whole-procfs sweep near a second on a busy host.
+# LC_ALL=C fixes the wording of the errors that PROC_GONE_RE reads.
+PROC_SCAN_CMD=${OMNINODE_RUNNER_TREE_PROC_SCAN_CMD:-"LC_ALL=C find /proc -mindepth 2 -maxdepth 3 \\( -name cwd -o -path '/proc/[0-9]*/fd/*' \\) \\( -lname '$TREE' -o -lname '$TREE/*' \\)"}
+# `find` exits 1 when a process leaves during the walk, and on every run while
+# the host holds a zombie (its cwd does not resolve and its net directory cannot
+# be listed). These are the only errors a sweep may report and still be read as
+# complete; any other line, or any other exit status, is UNKNOWN.
+PROC_GONE_RE="^find: '/proc/[0-9]+((/[^']*)?': No such (file or directory|process)|/net': Invalid argument)\$"
 
 # The marker set from scripts/git-gc-auto.sh:76 -- the existing precedent in
 # this repo for "a git operation is in flight, leave this object store alone".
@@ -258,12 +265,9 @@ busy_state() {
     return 0
   fi
   workers="${workers//[$'\r\n\t ']/}"
-  if [[ -z "$workers" ]]; then
-    echo "unknown:worker_probe_empty"
-    return 0
-  fi
+  # An empty answer fails the digit test too: empty is UNKNOWN, never zero.
   if [[ ! "$workers" =~ ^[0-9]+$ ]]; then
-    echo "unknown:worker_probe_unparseable"
+    echo "unknown:worker_probe_unreadable"
     return 0
   fi
   if (( workers > 0 )); then
@@ -271,13 +275,18 @@ busy_state() {
     return 0
   fi
 
-  local hits
-  if ! hits="$(eval "$PROC_SCAN_CMD" 2>/dev/null)"; then
-    echo "unknown:proc_scan_failed"
+  # A sweep that ends other than 0, or 1 with something to show for it, failed.
+  local scan
+  scan="$(eval "$PROC_SCAN_CMD" 2>&1)" || [[ $? == 1 && -n "$scan" ]] || scan="sweep failed"
+  scan="$(grep -Ev "$PROC_GONE_RE" <<<"$scan")"
+  # A process found in the tree is a veto whatever else the sweep said.
+  if grep -q '^/proc/' <<<"$scan"; then
+    echo "busy:in_tree_process"
     return 0
   fi
-  if [[ -n "${hits//[$'\r\n\t ']/}" ]]; then
-    echo "busy:in_tree_process"
+  if [[ -n "$scan" ]]; then
+    say "process sweep could not read: ${scan%%$'\n'*}" >&2
+    echo "unknown:proc_scan_failed"
     return 0
   fi
 
@@ -341,7 +350,11 @@ fi
 gate="$(busy_state)"
 if [[ "$gate" != "idle" ]]; then
   say "REFUSED: ${gate}"
-  emit_verdict REFUSED "${gate}" "$clone_count" 0 0 0 "$clone_count" ""
+  # A gate that could not look refuses every tick until someone repairs it, so it
+  # is receipted as PRECONDITION, which the reporter raises as CRITICAL.
+  verdict=REFUSED
+  [[ "$gate" == unknown:* ]] && verdict=PRECONDITION
+  emit_verdict "$verdict" "${gate}" "$clone_count" 0 0 0 "$clone_count" "$gate"
   exit 0
 fi
 
@@ -378,15 +391,10 @@ clone_is_converged() {
 for name in "${clones[@]}"; do
   clone="$TREE/$name"
 
-  if [[ -n "$abort_reason" ]]; then
-    skipped=$((skipped + 1))
-    details+=("${name}:skipped")
-    continue
-  fi
-
   # Re-check immediately before touching this clone: the runner can accept a
   # queued job at any instant, and the selection pass above is already history.
-  gate="$(busy_state)"
+  # Once the gate has left idle it is not asked again: the rest are skipped.
+  [[ "$gate" != "idle" ]] || gate="$(busy_state)"
   if [[ "$gate" != "idle" ]]; then
     abort_reason="$gate"
     skipped=$((skipped + 1))
@@ -427,36 +435,39 @@ for name in "${clones[@]}"; do
   after="$(git -C "$clone" rev-parse HEAD 2>/dev/null)" || after=""
   # The delegate's exit code is not the proof. Read the surface back: a clone
   # that did not reach its upstream FAILED even when the converger exited 0.
+  details+=("${name}:${before:0:12}->${after:0:12}")
   if (( converge_rc == 0 )) && [[ -n "$after" ]] && clone_is_converged "$clone"; then
     converged=$((converged + 1))
-    details+=("${name}:${before:0:12}->${after:0:12}")
     say "CONVERGED ${name} ${before:0:12} -> ${after:0:12}"
   else
     failed=$((failed + 1))
-    details+=("${name}:${before:0:12}->${after:0:12}")
     say "FAILED ${name} (converger exit ${converge_rc}; HEAD ${before:0:12} -> ${after:0:12})"
   fi
 done
 
 detail_joined="$(IFS=';'; echo "${details[*]}")"
+# Every receipt from here on carries the run's own counts.
+finish() {
+  emit_verdict "$1" "$2" "$clone_count" "$in_sync" "$converged" "$failed" "$skipped" "$detail_joined"
+}
 
 if (( failed > 0 )); then
-  emit_verdict FAILED "${script_note:-clone_converge_failed}" "$clone_count" "$in_sync" "$converged" "$failed" "$skipped" "$detail_joined"
+  finish FAILED "${script_note:-clone_converge_failed}"
   exit 1
 fi
 
 if [[ -n "$abort_reason" ]]; then
-  emit_verdict REFUSED "$abort_reason" "$clone_count" "$in_sync" "$converged" "$failed" "$skipped" "$detail_joined"
+  finish REFUSED "$abort_reason"
   exit 0
 fi
 
 if [[ "$MODE" == "check" ]]; then
+  verdict=DRIFTED
   if (( in_sync == clone_count )); then
+    verdict=IN_SYNC
     last_success="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    emit_verdict IN_SYNC "${script_note:-none}" "$clone_count" "$in_sync" 0 0 0 "$detail_joined"
-  else
-    emit_verdict DRIFTED "${script_note:-none}" "$clone_count" "$in_sync" 0 0 0 "$detail_joined"
   fi
+  finish "$verdict" "${script_note:-none}"
   exit 0
 fi
 
@@ -464,9 +475,7 @@ fi
 # Slack reporter ages, and it is what keeps a permanently busy runner from
 # reading as a permanently converged tree.
 last_success="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-if (( converged > 0 )); then
-  emit_verdict CONVERGED "${script_note:-none}" "$clone_count" "$in_sync" "$converged" 0 0 "$detail_joined"
-else
-  emit_verdict IN_SYNC "${script_note:-none}" "$clone_count" "$in_sync" 0 0 0 "$detail_joined"
-fi
+verdict=IN_SYNC
+(( converged > 0 )) && verdict=CONVERGED
+finish "$verdict" "${script_note:-none}"
 exit 0
