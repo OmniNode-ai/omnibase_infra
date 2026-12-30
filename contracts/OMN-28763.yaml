@@ -1,0 +1,33 @@
+schema_version: 1.0.0
+ticket_id: OMN-28763
+title: The event ledger is indexed by envelope id
+summary: >-
+  Migration 122 indexes the event ledger by envelope id, so a read by that id is answered through an index. It follows migration 120, which leaves an index on the broker position. Nothing is applied by this change; a database takes it only after a restored backup. The other criteria of the ticket are not delivered here and are not listed under requirements.
+is_seam_ticket: false
+delivers: [AC2]
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn28763-envelope-id-index
+    statement: A ledger row is read by its envelope id through an index.
+    acceptance:
+      - id: AC2
+        statement: "AC2: isolated: a read by the event's own envelope id returns its row through an index, not a scan of the table -- falsifier: uv run pytest tests/integration/ledger -q -k envelope_id_uses_an_index"
+evidence_requirements:
+  - kind: tests
+    description: The migration and the read against a real PostgreSQL holding a million rows.
+    command: uv run --frozen pytest tests/integration/ledger/test_ledger_envelope_id_index_omn28763.py -q -n 0 --no-cov -p no:cacheprovider
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn28763-envelope-id-uses-an-index
+    description: A million rows in a throwaway PostgreSQL, the read by envelope id and its plan. Fails at the merge base, which has no migration 122.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/ledger/test_ledger_envelope_id_index_omn28763.py -q -n 0 --no-cov -p no:cacheprovider -k envelope_id_uses_an_index
+        cwd: .
