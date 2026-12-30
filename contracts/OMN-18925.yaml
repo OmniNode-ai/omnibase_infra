@@ -118,9 +118,9 @@ dod_evidence:
         check_value: >-
           bash -o pipefail -c 'kubectl -n "${RUNTIME_NAMESPACE:?}" exec deploy/omninode-runtime -- python -c "from omnibase_infra.handlers.store_delegate_stale_receipt import close_stale_receipts"'
         cwd: .
-  - id: dod-omn18925-deploy-core-pin-4deb63acedea
+  - id: dod-omn18925-core-pin-4deb63acedea
     description: >-
-      The core tag test reads the declared pin, the lock identity and the compatible range at core dev-20261229235805-4deb63acedea, the guard caller and the dependency-pins caller name the same tag, and the runner image identity lock matches the new shared environment digest. The ephemeral runner compose file renders, through docker compose config, the image tag that lock names. Red at the merge base, green on this head.
+      The core tag test reads the declared pin, the lock identity and the compatible range at core dev-20261229235805-4deb63acedea, the guard caller and the dependency-pins caller name the same tag, and the runner image identity lock matches the new shared environment digest. The ephemeral runner pool test reads the compose image tag against that lock. Red at the merge base, green on this head.
     source: manual
     execution_scope: hosted_and_local
     binds_ac: [AC18925001]
@@ -128,6 +128,13 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_core_dev_tag_pin_omn17427.py tests/ci/test_imperative_guard_pin_repaired_omn23544.py tests/ci/test_dependency_pins_hook_exemption_omn23246.py tests/ci/test_runner_image_identity.py tests/ci/test_runner_ephemeral_h051_pool_omn19998.py -n 0 -q -p no:cacheprovider
         cwd: .
+  - id: dod-omn18925-deploy-runner-image-tag
+    description: >-
+      The ephemeral runner compose file renders, through docker compose config, the runner image tag that docker/runners/runner-image.lock.json names (read at check time, never a literal); a stale tag makes the grep fail.
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac: []
+    checks:
       - check_type: command
         check_value: "GITHUB_ORG_URL=x LLM_ENDPOINT_CIDR_ALLOWLIST=x LOCAL_LLM_SHARED_SECRET=x RUNNER_LAB_HOST_TABLE=x RUNNER_MEM_LIMIT_HP051_OMNIBASE_CI_RUNNER=1g RUNNER_STORE_BOOTSTRAP=x RUNNER_STORE_READER=x UV_HTTP_TIMEOUT=1 docker compose -f docker/docker-compose.runners-hp051-omnibase-ci-runner-ephemeral.yml config --images 2>/dev/null | grep -Fxq \"omninode-runner-hp051-omnibase-ci-runner:v$(python3 -c \"import json; d = json.load(open('docker/runners/runner-image.lock.json')); print('%d-%s' % (d['image_version'], d['identity_digest']))\")\""
         cwd: .
