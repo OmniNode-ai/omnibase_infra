@@ -41,12 +41,10 @@ from omnibase_infra.enums.enum_attach_reading import EnumAttachReading
 from omnibase_infra.enums.enum_infra_transport_type import EnumInfraTransportType
 from omnibase_infra.enums.enum_reading_source import EnumReadingSource
 from omnibase_infra.errors import InfraConnectionError, ModelInfraErrorContext
+from omnibase_infra.event_bus.event_bus_kafka import limit_group_id
 from omnibase_infra.event_bus.models.config import ModelKafkaEventBusConfig
 from omnibase_infra.handlers import lazy_start_projection_deferral as deferral
 from omnibase_infra.handlers import projection_noop_classification as noop
-from omnibase_infra.handlers.handler_consumer_attach_verdict import (
-    effective_topic_group_id,
-)
 from omnibase_infra.handlers.kafka_idle_topic_watches import idle_watched_topics
 from omnibase_infra.models import ModelNodeIdentity
 from omnibase_infra.models.health.model_attach_read_failure import (
@@ -110,7 +108,10 @@ from omnibase_infra.runtime.projection_dispatch_ledger import (
     projections_with_no_live_dispatcher,
 )
 from omnibase_infra.topics import topic_keys
-from omnibase_infra.utils import compute_consumer_group_id
+from omnibase_infra.utils import (
+    apply_instance_discriminator,
+    compute_consumer_group_id,
+)
 from omnibase_infra.utils.correlation import generate_correlation_id
 
 if TYPE_CHECKING:
@@ -262,6 +263,15 @@ def _list_consumer_group_snapshots(
             )
         )
     return snapshots
+
+
+def effective_topic_group_id(
+    base_group_id: str, topic: str, instance_id: str | None
+) -> str:
+    """The id a bus of ``instance_id`` subscribes ``base_group_id`` on ``topic`` with."""
+    discriminated = apply_instance_discriminator(base_group_id, instance_id)
+    hash_input = f"{base_group_id}|{instance_id or ''}|{topic}"
+    return limit_group_id(discriminated, f".__t.{topic}", hash_input)
 
 
 def _expected_consumer_groups_from_manifest(

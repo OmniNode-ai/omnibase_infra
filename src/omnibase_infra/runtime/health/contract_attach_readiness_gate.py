@@ -66,6 +66,11 @@ from omnibase_infra.event_bus.model_contract_attach_exclusion import (
     ModelContractAttachExclusion,
 )
 from omnibase_infra.handlers.lazy_start_boot_split import lazy_start_serving_detail
+from omnibase_infra.handlers.lazy_start_projection_deferral import (
+    attach_contract_facts,
+    attach_contract_facts_of,
+    load_consumer_attach_verdict,
+)
 from omnibase_infra.models.health.model_attach_attempt import ModelAttachAttempt
 from omnibase_infra.models.health.model_attach_contract_facts import (
     ModelAttachContractFacts,
@@ -94,11 +99,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-#: Segment index 1 of an ONEX topic carries the message kind.
-_ONEX_TOPIC_PREFIX: str = "onex"
-_ONEX_COMMAND_KIND: str = "cmd"
-_ONEX_MIN_SEGMENTS: int = 5
-
 #: Probe name registered on ``RuntimeHostProcess``; also the key this gate's
 #: status appears under in ``/ready``'s ``supplemental_readiness`` block.
 CONTRACT_ATTACH_PROBE_NAME: str = "contract_attach"
@@ -107,13 +107,13 @@ CONTRACT_ATTACH_PROBE_NAME: str = "contract_attach"
 def contract_subscribes_a_command_topic(contract: ModelDiscoveredContract) -> bool:
     """Whether readiness requires ``contract``, as the node rules.
 
-    A plain pass to the node, for the boot demand split.
+    For the boot demand split; an error of the node reaches the caller.
     """
-    from omnibase_infra.handlers.handler_consumer_attach_verdict import (
-        contract_is_required,
+    request = ModelConsumerAttachVerdictComputeRequest(
+        contracts=(attach_contract_facts_of(contract),)
     )
-
-    return contract_is_required(contract)
+    verdict = load_consumer_attach_verdict()
+    return bool(verdict.handle(request).grade_consumer_attach.gate.required_contracts)
 
 
 def derive_required_contract_names(
@@ -123,14 +123,9 @@ def derive_required_contract_names(
 
     A plain pass to the node, kept while a test of another repository imports it.
     """
-    from omnibase_infra.handlers.handler_consumer_attach_verdict import (
-        HandlerConsumerAttachVerdictCompute,
-        attach_contract_facts,
-    )
-
     return ContractAttachReadinessGate(
         attach_contract_facts(manifest),
-        attach_verdict=HandlerConsumerAttachVerdictCompute(),
+        attach_verdict=load_consumer_attach_verdict(),
     ).required_contract_names
 
 
@@ -239,11 +234,7 @@ class ContractAttachReadinessGate:
         detail.pop("ready", None)
         if gate_status.failure is None:
             del detail["failure"]
-        from omnibase_infra.handlers.handler_consumer_attach_verdict import (
-            format_attach_summary,
-        )
-
-        detail["summary"] = format_attach_summary(gate_status)
+        detail["summary"] = gate_status.summary_line()
         # OMN-26316: the lazy-start front door's serving set and wake failures,
         # reported only; ``ready`` is never changed by it.
         detail.update(lazy_start_serving_detail())

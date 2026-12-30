@@ -157,10 +157,6 @@ from omnibase_infra.handlers.contract_result_appliers import (
 )
 from omnibase_infra.handlers.deregistered_topic import provision_deregistered_topic
 from omnibase_infra.handlers.event_bus_recovering import EventBusRecovering
-from omnibase_infra.handlers.handler_consumer_attach_verdict import (
-    HandlerConsumerAttachVerdictCompute,
-    attach_contract_facts,
-)
 from omnibase_infra.handlers.handler_package_announcer import (
     build_registered_events,
     run_boot_step0,
@@ -173,6 +169,10 @@ from omnibase_infra.handlers.handler_workspace_config_root_resolve import (
     DEVELOPER_WORKSPACE_CONFIG_RELATIVE_PATH,
     ENV_WORKSPACE_CONFIG_ROOT,
     HandlerWorkspaceConfigRootResolve,
+)
+from omnibase_infra.handlers.lazy_start_projection_deferral import (
+    attach_contract_facts,
+    load_consumer_attach_verdict,
 )
 from omnibase_infra.models import ModelNodeIdentity
 from omnibase_infra.models.health.model_llm_endpoint_health_config import (
@@ -2710,7 +2710,7 @@ async def bootstrap() -> int:
         # the container would require deferring startup or restructuring the
         # boot order — not worth the complexity for a best-effort health service.
         # OMN-28648: one pure grading node, handed to the monitor and the gate.
-        attach_verdict = HandlerConsumerAttachVerdictCompute()
+        attach_verdict = load_consumer_attach_verdict()
         if use_kafka:
             try:
                 from omnibase_infra.services.service_runtime_health_monitor import (

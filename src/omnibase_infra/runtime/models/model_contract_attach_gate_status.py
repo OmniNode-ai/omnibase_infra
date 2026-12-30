@@ -56,5 +56,26 @@ class ModelContractAttachGateStatus(BaseModel):
     )
     failure: str | None = None
 
+    def summary_line(self) -> str:
+        """One line naming how many contracts attached and which are not.
+
+        Emitted on every transition and on every ``/ready`` scrape of a blocked
+        lane, so the blocking contract names are readable without parsing JSON.
+        """
+        parts = [
+            f"{len(self.attached_contracts)}/{len(self.required_contracts)} contracts attached",
+            *(
+                f"{label}=[{', '.join(names)}]"
+                for label, names in (
+                    ("failed", self.failed_contracts),
+                    ("not_ready", self.not_ready_contracts),
+                    ("pending", self.pending_contracts),
+                )
+                if names
+            ),
+            self.failure,
+        ]
+        return ", ".join(filter(None, parts))
+
 
 __all__: list[str] = ["ModelContractAttachGateStatus"]
