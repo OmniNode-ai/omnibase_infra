@@ -26,7 +26,7 @@
 # config/dev_member_hosts.yaml; a raw `docker compose up` is not the path.
 #
 # CREDENTIALS FROM THE STORE (OMN-24239, operator rulings 2026-12-08: no host env
-# file; a host keeps only the store address and its machine identity). The three
+# file; a host keeps only the store address and its machine identity). The
 # names whose message reads "settings store" are read at start from the store
 # folder /shared/env under the keys the host's row names in `store_keys`. The host
 # store reader signs in with the host's bootstrap identity file and starts compose
@@ -39,7 +39,8 @@
 #     ~/.omnibase/.env --folder /shared/env --timeout-seconds 10 \
 #     DEV_KAFKA_SASL_USERNAME=H202_DEV_KAFKA_SASL_USERNAME \
 #     DEV_KAFKA_SASL_PASSWORD=H202_DEV_KAFKA_SASL_PASSWORD \
-#     OMNINODE_INTERNAL_DB_URL=H202_OMNINODE_INTERNAL_DB_URL -- \
+#     OMNINODE_INTERNAL_DB_URL=H202_OMNINODE_INTERNAL_DB_URL \
+#     OTEL_EXPORTER_OTLP_ENDPOINT=H202_OTEL_EXPORTER_OTLP_ENDPOINT -- \
 #   env DEV_PROJECTION_MEMBER_RUNTIME_IMAGE=<the delivered image> \
 #     DEV_PROJECTION_MEMBER_HOSTNAME=0-h202-dev-member \
 #     DEV_PROJECTION_MEMBER_NODE_SELECTION=<the row's nodes, comma-joined> \
