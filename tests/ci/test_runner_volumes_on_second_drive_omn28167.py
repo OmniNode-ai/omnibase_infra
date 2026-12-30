@@ -1,11 +1,12 @@
 # SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
 # SPDX-License-Identifier: MIT
-"""OMN-28167: the h053 runners keep job folders and tool caches in declared volumes, each with a size limit.
+"""OMN-28167: the h053 and h051 runners keep job folders and tool caches in declared volumes, each with a size limit.
 
 Read 2026-12-29 on h053: the container engine's layer store is on the system drive, each general runner had written
 up to 10.8 GB into its own layer (9.2 GB of it under the tool cache directory), and the merge-queue runners bound their
 work folders (4.4 to 11 GB each) from the system drive. A named volume sits under the engine's data root, which the fleet
-declares on the second fast drive (the host's one ``image_store`` volume).
+declares on the second fast drive (the host's one ``image_store`` volume). On h051 the data root is on the rotational
+drive, so each volume there is backed by a folder on the fast drive.
 """
 
 from __future__ import annotations
@@ -45,7 +46,14 @@ LIMIT_LABEL = "ai.omninode.size-limit-mb"
 TMPDIR_NAME = "tmp"  # the runner's TMPDIR, a directory of its home
 WORK_LIMIT = "RUNNER_WORK_VOLUME_MAX_MB"
 TOOL_LIMIT = "RUNNER_TOOL_CACHE_VOLUME_MAX_MB"
-POOLS = {"hp053-ci-runner": 12, "hp053-ci-mq-runner": 4}
+H051_POOL = "hp051-omnibase-ci-runner"
+H051_FAST_DRIVE = "/mnt/h051-nvme"
+POOLS = {"hp053-ci-runner": 12, "hp053-ci-mq-runner": 4, H051_POOL: 16}
+# Read 2026-12-30 on the 12 h053 runners, MiB: the largest tool cache without its terraform copies, and the most a job
+# folder holds when the hook runs (kept state and the job's temp folder). A limit under these trims every job.
+MEASURED_TOOL_CACHE_MB, MEASURED_WORK_FOLDER_MB = 4942, 2400
+# Twelve h053 runners at both limits, MiB: the total this pool was lowered to.
+H053_DECLARED_TOTAL_MB = 90 * 1024
 
 
 def _document(prefix: str) -> dict[str, Any]:
@@ -109,7 +117,41 @@ def test_no_job_folder_or_cache_is_bound_from_the_system_drive(prefix: str) -> N
                 (f"/{TMPDIR_NAME}", "/.npm", "/_work")
             ):
                 if source.startswith("/"):
-                    assert source.startswith(FIRST_DRIVE), (name, target, source)
+                    drive = (
+                        f"{H051_FAST_DRIVE}/" if prefix == H051_POOL else FIRST_DRIVE
+                    )
+                    assert source.startswith(drive), (name, target, source)
+
+
+def test_every_h051_volume_is_backed_by_the_runners_own_folder_on_the_fast_drive() -> (
+    None
+):
+    host = next(h for h in load_runner_fleet_config(FLEET).hosts if h.host == "h051")
+    fast = next(v for v in host.volumes if v.mount == H051_FAST_DRIVE)
+    assert EnumHostVolumeWriter.RUNNER_WORK in fast.writers
+    document = _document(H051_POOL)
+    for name, service in document["services"].items():
+        number = name.rsplit("-", 1)[-1]
+        mounts = _mounts(service)
+        for target, folder in ((WORK, "work"), ("/opt/hostedtoolcache", "toolcache")):
+            assert document["volumes"][mounts[target]]["driver_opts"] == {
+                "type": "none",
+                "o": "bind",
+                "device": f"{H051_FAST_DRIVE}/runners/{H051_POOL}/{number}/{folder}",
+            }, (name, target)
+
+
+@pytest.mark.parametrize("prefix", ["hp053-ci-runner", H051_POOL])
+def test_the_limits_hold_what_a_runner_keeps_and_the_h053_total_stays_lowered(
+    prefix: str,
+) -> None:
+    environments = [s["environment"] for s in _document(prefix)["services"].values()]
+    limits = {(int(e[WORK_LIMIT]), int(e[TOOL_LIMIT])) for e in environments}
+    assert len(limits) == 1, limits
+    work, tools = limits.pop()
+    assert work >= MEASURED_WORK_FOLDER_MB
+    assert tools >= MEASURED_TOOL_CACHE_MB
+    assert POOLS["hp053-ci-runner"] * (work + tools) <= H053_DECLARED_TOTAL_MB
 
 
 def _hook(prefix: str, tmp_path: Path) -> Path:
@@ -385,7 +427,7 @@ async def test_the_roll_recreates_one_idle_runner_and_leaves_a_busy_one(
 
     result = await handler._roll(
         ModelRunnerImageRollRequest(
-            host="h053",
+            host="h051" if prefix == H051_POOL else "h053",
             prefix=prefix,
             repo_root=REPO_ROOT,
             fleet_config=FLEET,

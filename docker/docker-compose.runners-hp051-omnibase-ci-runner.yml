@@ -78,6 +78,13 @@ x-runner-lab-credentials: &runner-lab-credentials
   read_only: true
   bind:
     create_host_path: true
+# OMN-28167: each runner's job folder and tool cache are named volumes of its own, backed by folders on the fast drive
+# (/mnt/h051-nvme), because this host's engine data root is on the rotational drive. The deploy preparation and the roll
+# create a missing backing folder; the engine fills a new tool cache volume from the image on its first start. The size
+# limit, in MiB, is carried as a label and read by the job-completed hook. Same values as the h053 pool. Read 2026-12-30,
+# folder by folder on the 16 runners: a tool cache held 3283 to 5682 MiB without its terraform copies.
+x-work-volume-max-mb: &work-volume-max-mb "2560"
+x-tool-cache-volume-max-mb: &tool-cache-volume-max-mb "5120"
 x-runner-base: &runner-base
   image: omninode-runner:latest
   restart: unless-stopped
@@ -102,6 +109,8 @@ x-runner-base: &runner-base
     ACTIONS_RUNNER_HOOK_JOB_STARTED: /opt/onex-runner-hooks/runner-job-started.sh
     RUNNER_DIAG_LOG_MAX_AGE_DAYS: "3"
     RUNNER_TERRAFORM_PLUGIN_CACHE_MAX_MB: "8192"
+    RUNNER_WORK_VOLUME_MAX_MB: *work-volume-max-mb
+    RUNNER_TOOL_CACHE_VOLUME_MAX_MB: *tool-cache-volume-max-mb
     UV_CONCURRENT_DOWNLOADS: "1"
     UV_CONCURRENT_BUILDS: "1"
     UV_CONCURRENT_INSTALLS: "1"
@@ -118,9 +127,9 @@ x-runner-base: &runner-base
     # OMN-24299: the runner reads this cache first and downloads an action
     # archive from GitHub only when it is absent here (fail-open).
     ACTIONS_RUNNER_ACTION_ARCHIVE_CACHE: /opt/onex-action-archives
-    # OMN-27865: the image's baked Actions tool cache (CPython preloaded), at the Dockerfile's OMNI_TOOLCACHE_DIR. No named volume per
-    # runner holds a copy any more: the image layers are the one read-only copy per host, and a version a job downloads on top lands in
-    # that container's own layer and leaves with it (the 16 per-runner volumes held about 7 GiB each, identical copies, measured 2026-12-18).
+    # OMN-27865: the image's baked Actions tool cache (CPython preloaded), at the Dockerfile's OMNI_TOOLCACHE_DIR.
+    # OMN-28167: each runner mounts a named volume of its own there, which the engine fills from the image on the volume's
+    # first start, so a version a job downloads is written to the volume and not to the container's own layer.
     AGENT_TOOLSDIRECTORY: /opt/hostedtoolcache
   volumes:
     - /var/run/docker.sock:/var/run/docker.sock
@@ -175,7 +184,8 @@ services:
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/1/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-1-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-1-toolcache:/opt/hostedtoolcache
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/1/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-1-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp051-omnibase-ci-runner-2:
@@ -203,7 +213,8 @@ services:
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/2/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-2-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-2-toolcache:/opt/hostedtoolcache
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/2/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-2-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp051-omnibase-ci-runner-3:
@@ -231,7 +242,8 @@ services:
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/3/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-3-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-3-toolcache:/opt/hostedtoolcache
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/3/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-3-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp051-omnibase-ci-runner-4:
@@ -259,7 +271,8 @@ services:
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/4/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-4-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-4-toolcache:/opt/hostedtoolcache
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/4/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-4-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp051-omnibase-ci-runner-5:
@@ -287,7 +300,8 @@ services:
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/5/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-5-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-5-toolcache:/opt/hostedtoolcache
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/5/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-5-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp051-omnibase-ci-runner-6:
@@ -315,7 +329,8 @@ services:
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/6/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-6-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-6-toolcache:/opt/hostedtoolcache
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/6/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-6-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp051-omnibase-ci-runner-7:
@@ -343,7 +358,8 @@ services:
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/7/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-7-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-7-toolcache:/opt/hostedtoolcache
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/7/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-7-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp051-omnibase-ci-runner-8:
@@ -371,7 +387,8 @@ services:
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/8/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-8-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-8-toolcache:/opt/hostedtoolcache
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/8/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-8-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp051-omnibase-ci-runner-9:
@@ -399,7 +416,8 @@ services:
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/9/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-9-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-9-toolcache:/opt/hostedtoolcache
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/9/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-9-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp051-omnibase-ci-runner-10:
@@ -427,7 +445,8 @@ services:
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/10/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-10-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-10-toolcache:/opt/hostedtoolcache
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/10/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-10-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp051-omnibase-ci-runner-11:
@@ -455,7 +474,8 @@ services:
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/11/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-11-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-11-toolcache:/opt/hostedtoolcache
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/11/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-11-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp051-omnibase-ci-runner-12:
@@ -483,7 +503,8 @@ services:
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/12/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-12-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-12-toolcache:/opt/hostedtoolcache
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/12/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-12-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp051-omnibase-ci-runner-13:
@@ -511,7 +532,8 @@ services:
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/13/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-13-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-13-toolcache:/opt/hostedtoolcache
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/13/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-13-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp051-omnibase-ci-runner-14:
@@ -539,7 +561,8 @@ services:
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/14/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-14-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-14-toolcache:/opt/hostedtoolcache
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/14/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-14-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp051-omnibase-ci-runner-15:
@@ -567,7 +590,8 @@ services:
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/15/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-15-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-15-toolcache:/opt/hostedtoolcache
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/15/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-15-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp051-omnibase-ci-runner-16:
@@ -595,7 +619,8 @@ services:
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/16/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-16-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-16-toolcache:/opt/hostedtoolcache
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/16/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-16-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
 volumes:
@@ -631,6 +656,262 @@ volumes:
     name: hp051-omnibase-ci-runner-15-creds
   hp051-omnibase-ci-runner-16-creds:
     name: hp051-omnibase-ci-runner-16-creds
+  hp051-omnibase-ci-runner-1-work:
+    name: hp051-omnibase-ci-runner-1-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/1/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp051-omnibase-ci-runner-1-toolcache:
+    name: hp051-omnibase-ci-runner-1-toolcache
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/1/toolcache
+    labels:
+      ai.omninode.size-limit-mb: *tool-cache-volume-max-mb
+  hp051-omnibase-ci-runner-2-work:
+    name: hp051-omnibase-ci-runner-2-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/2/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp051-omnibase-ci-runner-2-toolcache:
+    name: hp051-omnibase-ci-runner-2-toolcache
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/2/toolcache
+    labels:
+      ai.omninode.size-limit-mb: *tool-cache-volume-max-mb
+  hp051-omnibase-ci-runner-3-work:
+    name: hp051-omnibase-ci-runner-3-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/3/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp051-omnibase-ci-runner-3-toolcache:
+    name: hp051-omnibase-ci-runner-3-toolcache
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/3/toolcache
+    labels:
+      ai.omninode.size-limit-mb: *tool-cache-volume-max-mb
+  hp051-omnibase-ci-runner-4-work:
+    name: hp051-omnibase-ci-runner-4-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/4/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp051-omnibase-ci-runner-4-toolcache:
+    name: hp051-omnibase-ci-runner-4-toolcache
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/4/toolcache
+    labels:
+      ai.omninode.size-limit-mb: *tool-cache-volume-max-mb
+  hp051-omnibase-ci-runner-5-work:
+    name: hp051-omnibase-ci-runner-5-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/5/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp051-omnibase-ci-runner-5-toolcache:
+    name: hp051-omnibase-ci-runner-5-toolcache
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/5/toolcache
+    labels:
+      ai.omninode.size-limit-mb: *tool-cache-volume-max-mb
+  hp051-omnibase-ci-runner-6-work:
+    name: hp051-omnibase-ci-runner-6-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/6/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp051-omnibase-ci-runner-6-toolcache:
+    name: hp051-omnibase-ci-runner-6-toolcache
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/6/toolcache
+    labels:
+      ai.omninode.size-limit-mb: *tool-cache-volume-max-mb
+  hp051-omnibase-ci-runner-7-work:
+    name: hp051-omnibase-ci-runner-7-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/7/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp051-omnibase-ci-runner-7-toolcache:
+    name: hp051-omnibase-ci-runner-7-toolcache
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/7/toolcache
+    labels:
+      ai.omninode.size-limit-mb: *tool-cache-volume-max-mb
+  hp051-omnibase-ci-runner-8-work:
+    name: hp051-omnibase-ci-runner-8-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/8/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp051-omnibase-ci-runner-8-toolcache:
+    name: hp051-omnibase-ci-runner-8-toolcache
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/8/toolcache
+    labels:
+      ai.omninode.size-limit-mb: *tool-cache-volume-max-mb
+  hp051-omnibase-ci-runner-9-work:
+    name: hp051-omnibase-ci-runner-9-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/9/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp051-omnibase-ci-runner-9-toolcache:
+    name: hp051-omnibase-ci-runner-9-toolcache
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/9/toolcache
+    labels:
+      ai.omninode.size-limit-mb: *tool-cache-volume-max-mb
+  hp051-omnibase-ci-runner-10-work:
+    name: hp051-omnibase-ci-runner-10-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/10/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp051-omnibase-ci-runner-10-toolcache:
+    name: hp051-omnibase-ci-runner-10-toolcache
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/10/toolcache
+    labels:
+      ai.omninode.size-limit-mb: *tool-cache-volume-max-mb
+  hp051-omnibase-ci-runner-11-work:
+    name: hp051-omnibase-ci-runner-11-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/11/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp051-omnibase-ci-runner-11-toolcache:
+    name: hp051-omnibase-ci-runner-11-toolcache
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/11/toolcache
+    labels:
+      ai.omninode.size-limit-mb: *tool-cache-volume-max-mb
+  hp051-omnibase-ci-runner-12-work:
+    name: hp051-omnibase-ci-runner-12-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/12/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp051-omnibase-ci-runner-12-toolcache:
+    name: hp051-omnibase-ci-runner-12-toolcache
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/12/toolcache
+    labels:
+      ai.omninode.size-limit-mb: *tool-cache-volume-max-mb
+  hp051-omnibase-ci-runner-13-work:
+    name: hp051-omnibase-ci-runner-13-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/13/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp051-omnibase-ci-runner-13-toolcache:
+    name: hp051-omnibase-ci-runner-13-toolcache
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/13/toolcache
+    labels:
+      ai.omninode.size-limit-mb: *tool-cache-volume-max-mb
+  hp051-omnibase-ci-runner-14-work:
+    name: hp051-omnibase-ci-runner-14-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/14/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp051-omnibase-ci-runner-14-toolcache:
+    name: hp051-omnibase-ci-runner-14-toolcache
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/14/toolcache
+    labels:
+      ai.omninode.size-limit-mb: *tool-cache-volume-max-mb
+  hp051-omnibase-ci-runner-15-work:
+    name: hp051-omnibase-ci-runner-15-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/15/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp051-omnibase-ci-runner-15-toolcache:
+    name: hp051-omnibase-ci-runner-15-toolcache
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/15/toolcache
+    labels:
+      ai.omninode.size-limit-mb: *tool-cache-volume-max-mb
+  hp051-omnibase-ci-runner-16-work:
+    name: hp051-omnibase-ci-runner-16-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/16/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp051-omnibase-ci-runner-16-toolcache:
+    name: hp051-omnibase-ci-runner-16-toolcache
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/16/toolcache
+    labels:
+      ai.omninode.size-limit-mb: *tool-cache-volume-max-mb
 configs:
   # OMN-27865: the runner runs this when a job's steps are done (ACTIONS_RUNNER_HOOK_JOB_COMPLETED) and it removes every checkout the job
   # left in the work folder, so a runner's _work holds nothing between jobs. runner-job-started.sh has always reset the job's own
@@ -699,4 +980,22 @@ configs:
       else
         echo "[runner-job-completed] could not remove everything under $${work}" >&2
       fi
+      # OMN-28167: the job folder volume and the tool cache volume have a size limit each, checked when a job ends. Over it, the
+      # oldest entries go until it is under: a tool's version folders in the tool cache, the kept state in the work folder. The
+      # runner's _temp and _PipelineMapping are in use while this hook runs and stay. All of it is downloaded again on demand.
+      # It is not a filesystem quota: a job can pass the limit while it runs.
+      trim() {
+        dir="$$1" max="$$2" depth="$$3"
+        case "$${max}" in ''|*[!0-9]*) return 0 ;; esac
+        [ -d "$${dir}" ] || return 0
+        [ "$$(du -sm -- "$${dir}/" 2>/dev/null | cut -f1)" -gt "$${max}" ] || return 0
+        find "$${dir}/" -mindepth "$${depth}" -maxdepth "$${depth}" ! -name _temp ! -name _PipelineMapping -printf '%T@ %p\n' | sort -n | cut -d' ' -f2- |
+          while IFS= read -r old; do
+            [ "$$(du -sm -- "$${dir}/" 2>/dev/null | cut -f1)" -gt "$${max}" ] || break
+            rm -rf -- "$${old}" 2>/dev/null || sudo -n /bin/rm -rf -- "$${old}" || echo "[runner-job-completed] could not remove $${old}" >&2
+          done
+        echo "[runner-job-completed] $${dir} was over its $${max} MB limit; trimmed"
+      }
+      trim "$${tools}" "$${RUNNER_TOOL_CACHE_VOLUME_MAX_MB:-}" 2
+      trim "$${work}" "$${RUNNER_WORK_VOLUME_MAX_MB:-}" 1
       exit 0

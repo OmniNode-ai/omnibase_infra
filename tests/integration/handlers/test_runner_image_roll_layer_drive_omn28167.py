@@ -5,23 +5,38 @@
 With the containerd image store the layers sit under containerd's root, not under Docker's data root, and the two can be
 different drives. The handler's own command runs here through its ``ssh`` path; ``docker``, ``containerd`` and ``df``
 answer as shell functions, so each drive has a free space of its own.
+
+A volume backed by a host folder is not created by the engine, so the roll and the deploy preparation create the
+folder before a runner that mounts it is recreated.
 """
 
 from __future__ import annotations
 
+import json
+import re
 import shlex
 import stat
 from pathlib import Path
 
 import pytest
+import yaml
 
+from omnibase_infra.handlers.handler_deploy_runners import HandlerDeployRunners
 from omnibase_infra.handlers.handler_runner_image_roll import (
+    _BUSY,
     HandlerRunnerImageRoll,
     RunnerRollError,
 )
+from omnibase_infra.models.model_deploy_runners_request import ModelDeployRunnersRequest
+from omnibase_infra.models.model_runner_drain_policy import ModelRunnerDrainPolicy
 from omnibase_infra.models.model_runner_image_roll_request import (
     ModelRunnerImageRollRequest,
 )
+from omnibase_infra.models.model_runner_lab_host_table_result import (
+    ModelRunnerLabHostTableResult,
+)
+from tests.ci._runner_compose_text import RUNNER_HOME
+from tests.helpers.runner_volumes import roomy_volumes
 
 pytestmark = pytest.mark.integration
 ROOT = Path(__file__).resolve().parents[3]
@@ -183,3 +198,154 @@ async def test_an_unread_store_type_refuses_the_build(
     )
     with pytest.raises(RunnerRollError, match="could not be read"):
         await _check(tmp_path)
+
+
+SCRATCH = "tmp"  # the runner's TMPDIR, a directory of its home
+H051_POOL = "hp051-omnibase-ci-runner"
+H051_ROOT = f"/mnt/h051-nvme/runners/{H051_POOL}"
+H051_COMPOSE = ROOT / f"docker/docker-compose.runners-{H051_POOL}.yml"
+
+
+async def _recreate_script(
+    host: str, prefix: str, name: str, monkeypatch: pytest.MonkeyPatch
+) -> str:
+    """The script the roll sends to the host to recreate one running runner."""
+    handler = HandlerRunnerImageRoll()
+    sent: list[str] = []
+
+    async def remote(_host: str, script: str, **_kwargs: object) -> tuple[int, str]:
+        sent.append(script)
+        return 0, ""
+
+    monkeypatch.setattr(handler, "_remote", remote)
+    request = ModelRunnerImageRollRequest(
+        host=host,
+        prefix=prefix,
+        repo_root=ROOT,
+        fleet_config=ROOT / "config/runner_fleet.yaml",
+    )
+    assert await handler._recreate(
+        request, name, "previous", b"", "test-image", ("RUNNER_TOKEN",)
+    )
+    (script,) = sent
+    return script
+
+
+@pytest.mark.asyncio
+async def test_the_roll_creates_the_backing_folders_before_it_stops_the_runner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    script = await _recreate_script("h051", H051_POOL, f"{H051_POOL}-3", monkeypatch)
+
+    created = f"sudo -n mkdir -p -- {H051_ROOT}/3/toolcache {H051_ROOT}/3/work\n"
+    stop = ModelRunnerDrainPolicy(wait_seconds=0).drain_then_stop('"$current"', _BUSY)
+    assert created in script
+    assert script.index(created) < script.index(stop)
+
+
+@pytest.mark.asyncio
+async def test_the_roll_creates_no_folder_for_a_volume_under_the_data_root(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    script = await _recreate_script(
+        "h053", "hp053-ci-runner", "hp053-ci-runner-3", monkeypatch
+    )
+
+    assert "mkdir -p --" not in script
+
+
+def _rendered_h051() -> str:
+    """What ``docker compose config --format json`` prints for the pool's volumes."""
+    document = yaml.safe_load(H051_COMPOSE.read_text(encoding="utf-8"))
+    services = {}
+    for name, service in document["services"].items():
+        volumes = []
+        for volume in service["volumes"]:
+            if not isinstance(volume, str):
+                continue
+            # The interpolation carries a ":-", so it is expanded before the entry is split.
+            expanded = re.sub(r"\$\{RUNNER_USER_HOME[^}]*\}", RUNNER_HOME, volume)
+            source, _, target = expanded.removesuffix(":ro").rpartition(":")
+            kind = "bind" if source.startswith(("/", ".")) else "volume"
+            volumes.append({"type": kind, "source": source, "target": target})
+        services[name] = {
+            "environment": {"TMPDIR": f"{RUNNER_HOME}/{SCRATCH}"},
+            "volumes": volumes,
+        }
+    return json.dumps({"services": services, "volumes": document["volumes"]})
+
+
+class _FakeHost(HandlerDeployRunners):
+    """ssh replaced by an in-memory host: ``install -d`` records owner and mode, ``stat`` reads them back."""
+
+    def __init__(self, *, first_device: str = "") -> None:
+        self.dirs: dict[str, tuple[int, str]] = {}
+        document = json.loads(_rendered_h051())
+        if first_device:
+            declared = document["volumes"][f"{H051_POOL}-1-toolcache"]
+            declared["driver_opts"]["device"] = first_device
+        self._rendered = json.dumps(document)
+
+    async def _converge_lab_host_table(
+        self, request: ModelDeployRunnersRequest, timeout: int
+    ) -> ModelRunnerLabHostTableResult:
+        return ModelRunnerLabHostTableResult(success=True)
+
+    async def _remote(self, host: str, command: str, timeout: int) -> str:
+        if "df -Pk" in command:
+            return roomy_volumes(command)
+        if "compose" in command and "config" in command:
+            return self._rendered
+        if " install " in f" {command} ":
+            tokens = shlex.split(command.split("; ")[-1])
+            owner = int(tokens[tokens.index("-o") + 1])
+            self.dirs[tokens[-1]] = (owner, tokens[tokens.index("-m") + 1])
+            return ""
+        match = re.search(r"stat -c '%F:%u:%a' -- (\S+)", command)
+        assert match is not None, command
+        owner, mode = self.dirs[shlex.split(match.group(1))[0]]
+        return f"directory:{owner}:{mode}\n"
+
+
+def _h051_deploy() -> ModelDeployRunnersRequest:
+    return ModelDeployRunnersRequest(
+        host="h051",
+        host_dir="/srv/runners",
+        compose_file=str(H051_COMPOSE),
+        prefix=H051_POOL,
+        count=16,
+        secondary=True,
+        fleet_config=str(ROOT / "config/runner_fleet.yaml"),
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("device", "refusal"),
+    [
+        ("runners/toolcache", "cannot resolve TMPDIR binds"),
+        ("/srv/system-drive/toolcache", "RUNNER-VOLUME"),
+    ],
+)
+async def test_the_deploy_preparation_refuses_a_backing_folder_it_may_not_make(
+    device: str, refusal: str
+) -> None:
+    handler = _FakeHost(first_device=device)
+    result = await handler.handle(_h051_deploy())
+
+    assert result.success is False
+    assert refusal in (result.error_message or "")
+    assert handler.dirs == {}
+
+
+@pytest.mark.asyncio
+async def test_the_deploy_preparation_creates_every_backing_folder_runner_owned() -> (
+    None
+):
+    handler = _FakeHost()
+    result = await handler.handle(_h051_deploy())
+
+    assert result.success is True, result.error_message
+    for number in range(1, 17):
+        for folder in ("work", "toolcache"):
+            assert handler.dirs[f"{H051_ROOT}/{number}/{folder}"] == (1001, "755")

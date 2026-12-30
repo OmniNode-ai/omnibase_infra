@@ -84,10 +84,12 @@
 # Container paths use ${RUNNER_USER_HOME:-<runner image home>}, as docker-compose.runners.yml does, so no
 # machine path is spelled in this file (the local-path hook and the suppression ratchet both refuse one).
 # OMN-28167: the size limit, in MiB, of each runner's job folder volume and tool cache volume. Each volume carries its limit
-# as a label and the job-completed hook reads the same value from the environment. Read 2026-12-29: a runner's work folder held
-# 1.2 to 2.6 GB between jobs, and its tool cache about 4.4 GB once the terraform plugin cache is the pool's shared one.
-x-work-volume-max-mb: &work-volume-max-mb "4096"
-x-tool-cache-volume-max-mb: &tool-cache-volume-max-mb "6144"
+# as a label and the job-completed hook reads the same value from the environment. Read 2026-12-30, folder by folder on the 12
+# runners: a tool cache held 3379 to 4942 MiB without its terraform copies, and a job folder about 1200 MiB of kept state,
+# up to 2400 MiB with the job's temp folder still in it when the hook runs. Twelve runners at both limits hold 90 GiB.
+# The limits do not by themselves keep the drive under a given use: its other folders count against the same space.
+x-work-volume-max-mb: &work-volume-max-mb "2560"
+x-tool-cache-volume-max-mb: &tool-cache-volume-max-mb "5120"
 # Refuse container creation when it is absent; never create an empty directory.
 x-runner-host-zoneinfo: &runner-host-zoneinfo
   type: bind
