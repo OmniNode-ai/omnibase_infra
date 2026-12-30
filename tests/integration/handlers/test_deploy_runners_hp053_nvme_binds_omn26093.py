@@ -7,8 +7,7 @@ not on the rotational root volume: the compose file's bind sources, the ``job_di
 ``config/runner_fleet.yaml`` (read through the real fleet loader), and what ``HandlerDeployRunners`` creates before
 a container exists. Only the ssh transport is replaced; the compose, the fleet file and the handler are the shipped ones.
 
-OMN-28167: the job workspace is no longer a bind under that root. It is a named volume of the runner's own, which the engine
-creates, so the effect prepares no folder for it.
+OMN-28167: the effect also prepares both folders behind each runner's named work and tool cache volumes.
 """
 
 from __future__ import annotations
@@ -57,10 +56,9 @@ JOB_TARGET_SUFFIXES = (
 PER_RUNNER_SUFFIXES = (f"/{SCRATCH}",)
 
 
-def _compose_services() -> dict[str, Any]:
-    document = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
-    services: dict[str, Any] = document["services"]
-    return services
+def _compose() -> dict[str, Any]:
+    document: dict[str, Any] = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
+    return document
 
 
 def _job_binds(service: dict[str, Any]) -> dict[str, str]:
@@ -76,16 +74,16 @@ def _job_binds(service: dict[str, Any]) -> dict[str, str]:
     return binds
 
 
-def _rendered(services: dict[str, Any]) -> str:
+def _rendered(document: dict[str, Any]) -> str:
     rendered: dict[str, Any] = {}
-    for name, service in services.items():
+    for name, service in document["services"].items():
         volumes = []
         for volume in service["volumes"]:
-            if isinstance(volume, str) and volume.startswith("/"):
+            if isinstance(volume, str):
                 source, _, target = volume.partition(":")
                 volumes.append(
                     {
-                        "type": "bind",
+                        "type": "volume" if source in document["volumes"] else "bind",
                         "source": source,
                         "target": target.replace(
                             "${RUNNER_USER_HOME:-/home/runner}", RUNNER_HOME
@@ -96,7 +94,7 @@ def _rendered(services: dict[str, Any]) -> str:
             "environment": {"TMPDIR": f"{RUNNER_HOME}/{SCRATCH}"},
             "volumes": volumes,
         }
-    return json.dumps({"services": rendered})
+    return json.dumps({"services": rendered, "volumes": document["volumes"]})
 
 
 class RecordingHostHandler(HandlerDeployRunners):
@@ -143,7 +141,7 @@ def _declared_root() -> str:
 
 def test_every_job_path_of_every_runner_binds_under_the_fleet_rows_root() -> None:
     root = _declared_root()
-    services = _compose_services()
+    services = _compose()["services"]
     assert sorted(services, key=lambda n: int(n.rsplit("-", 1)[1])) == [
         f"{PREFIX}-{n}" for n in range(1, POOL_COUNT + 1)
     ]
@@ -172,8 +170,9 @@ def test_every_job_path_of_every_runner_binds_under_the_fleet_rows_root() -> Non
 
 @pytest.mark.asyncio
 async def test_the_deploy_effect_prepares_exactly_the_compose_job_binds() -> None:
-    services = _compose_services()
-    handler = RecordingHostHandler(_rendered(services))
+    document = _compose()
+    services = document["services"]
+    handler = RecordingHostHandler(_rendered(document))
     result = await handler.handle(
         ModelDeployRunnersRequest(
             host=HOST,
@@ -192,7 +191,13 @@ async def test_the_deploy_effect_prepares_exactly_the_compose_job_binds() -> Non
         for number in range(1, POOL_COUNT + 1)
         for source in _job_binds(services[f"{PREFIX}-{number}"]).values()
     }
+    root = _declared_root()
+    declared.update(
+        f"{root}/{number}/{folder}"
+        for number in range(1, POOL_COUNT + 1)
+        for folder in ("work", "toolcache")
+    )
     assert set(handler.created) == declared
     assert sorted(result.prepared) == sorted(declared)
     assert all(owner == 1001 for owner, _ in handler.created.values())
-    assert all(path.startswith(_declared_root() + "/") for path in handler.created)
+    assert all(path.startswith(root + "/") for path in handler.created)

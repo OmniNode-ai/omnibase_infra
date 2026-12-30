@@ -47,8 +47,8 @@
 #     container is created, TMPDIR mode 1777.
 #   - OMN-27865: of those directories only `<N>/work` and `<N>/tmp` stay per runner. The caches (pip, pre-commit, pnpm, ms-playwright,
 #     ci-envs, npm and uv) are ONE copy per pool under `shared-cache/<name>`, bind mounted into every runner (measured 2026-12-18: 12 runners
-#     held 12 copies, 36 GiB each on the oldest, 12.7 GiB of pre-commit, 20.6 GiB of uv), the per-runner toolcache volumes are gone (the image
-#     is the one copy), and each job's work folder is removed when the job ends (the runner-job-completed config below, run as the runner's job-completed hook).
+#     held 12 copies, 36 GiB each on the oldest, 12.7 GiB of pre-commit, 20.6 GiB of uv). The runner-job-completed hook below cleans the job folder
+#     and trims the runner's work and tool cache volumes at job end.
 #     Because the pages are no longer tmpfs they are no longer charged to the runner's memory limit, so the limit is 6 GiB,
 #     not 9: read on this host 2026-11-19 on the five runners that already ran 6 GiB limits on bind mounts for seven days,
 #     memory.events oom_kill was 0 on all five and anonymous memory was 0.1 to 0.66 GiB (the rest of each runner's use was
@@ -60,12 +60,10 @@
 #     github.com and passes. This host has no separate data volume; /data/scratch is a directory on the root volume.
 #     The mirror is optional and not installed by OMN-19998: the pool runs without it.
 #
-# OMN-28167: each runner's job folder is a named volume of its own (`hp053-ci-runner-<N>-work`) and so is its tool cache
-# (`hp053-ci-runner-<N>-toolcache`), in place of the `<N>/work` bind above and of the tool cache in the container layer. A
-# named volume sits under the engine's data root, on this host the second fast drive (/mnt/h053-nvme2, the `image_store`
-# volume of the host's row). TMPDIR and the shared package caches stay bound under job_dir_host_root. The entrypoint hands a
-# new work volume to the runner user (OMN-21807). Recreate one idle runner at a time:
-#   scripts/deploy-runners.sh --host=h053 [--pool=hp053-ci-mq-runner] --rolling --limit=1
+# OMN-28167: each runner's named volumes bind to its own folders under job_dir_host_root on the first fast drive.
+# The work volume reuses <N>/work. The tool cache uses <N>/toolcache. TMPDIR and the shared package caches stay put.
+# Recreate one idle runner at a time:
+#   scripts/deploy-runners.sh --host=h053 --rolling --limit=1
 #
 # DEPLOYING. From a machine with ssh to the host (ssh alias h053) and org-admin gh:
 #   scripts/deploy-runners.sh --host=h053 [--limit=N]
@@ -606,98 +604,194 @@ volumes:
     name: hp053-ci-runner-12-creds
   hp053-ci-runner-1-work:
     name: hp053-ci-runner-1-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/1/work
     labels:
       ai.omninode.size-limit-mb: *work-volume-max-mb
   hp053-ci-runner-1-toolcache:
     name: hp053-ci-runner-1-toolcache
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/1/toolcache
     labels:
       ai.omninode.size-limit-mb: *tool-cache-volume-max-mb
   hp053-ci-runner-2-work:
     name: hp053-ci-runner-2-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/2/work
     labels:
       ai.omninode.size-limit-mb: *work-volume-max-mb
   hp053-ci-runner-2-toolcache:
     name: hp053-ci-runner-2-toolcache
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/2/toolcache
     labels:
       ai.omninode.size-limit-mb: *tool-cache-volume-max-mb
   hp053-ci-runner-3-work:
     name: hp053-ci-runner-3-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/3/work
     labels:
       ai.omninode.size-limit-mb: *work-volume-max-mb
   hp053-ci-runner-3-toolcache:
     name: hp053-ci-runner-3-toolcache
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/3/toolcache
     labels:
       ai.omninode.size-limit-mb: *tool-cache-volume-max-mb
   hp053-ci-runner-4-work:
     name: hp053-ci-runner-4-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/4/work
     labels:
       ai.omninode.size-limit-mb: *work-volume-max-mb
   hp053-ci-runner-4-toolcache:
     name: hp053-ci-runner-4-toolcache
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/4/toolcache
     labels:
       ai.omninode.size-limit-mb: *tool-cache-volume-max-mb
   hp053-ci-runner-5-work:
     name: hp053-ci-runner-5-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/5/work
     labels:
       ai.omninode.size-limit-mb: *work-volume-max-mb
   hp053-ci-runner-5-toolcache:
     name: hp053-ci-runner-5-toolcache
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/5/toolcache
     labels:
       ai.omninode.size-limit-mb: *tool-cache-volume-max-mb
   hp053-ci-runner-6-work:
     name: hp053-ci-runner-6-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/6/work
     labels:
       ai.omninode.size-limit-mb: *work-volume-max-mb
   hp053-ci-runner-6-toolcache:
     name: hp053-ci-runner-6-toolcache
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/6/toolcache
     labels:
       ai.omninode.size-limit-mb: *tool-cache-volume-max-mb
   hp053-ci-runner-7-work:
     name: hp053-ci-runner-7-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/7/work
     labels:
       ai.omninode.size-limit-mb: *work-volume-max-mb
   hp053-ci-runner-7-toolcache:
     name: hp053-ci-runner-7-toolcache
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/7/toolcache
     labels:
       ai.omninode.size-limit-mb: *tool-cache-volume-max-mb
   hp053-ci-runner-8-work:
     name: hp053-ci-runner-8-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/8/work
     labels:
       ai.omninode.size-limit-mb: *work-volume-max-mb
   hp053-ci-runner-8-toolcache:
     name: hp053-ci-runner-8-toolcache
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/8/toolcache
     labels:
       ai.omninode.size-limit-mb: *tool-cache-volume-max-mb
   hp053-ci-runner-9-work:
     name: hp053-ci-runner-9-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/9/work
     labels:
       ai.omninode.size-limit-mb: *work-volume-max-mb
   hp053-ci-runner-9-toolcache:
     name: hp053-ci-runner-9-toolcache
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/9/toolcache
     labels:
       ai.omninode.size-limit-mb: *tool-cache-volume-max-mb
   hp053-ci-runner-10-work:
     name: hp053-ci-runner-10-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/10/work
     labels:
       ai.omninode.size-limit-mb: *work-volume-max-mb
   hp053-ci-runner-10-toolcache:
     name: hp053-ci-runner-10-toolcache
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/10/toolcache
     labels:
       ai.omninode.size-limit-mb: *tool-cache-volume-max-mb
   hp053-ci-runner-11-work:
     name: hp053-ci-runner-11-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/11/work
     labels:
       ai.omninode.size-limit-mb: *work-volume-max-mb
   hp053-ci-runner-11-toolcache:
     name: hp053-ci-runner-11-toolcache
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/11/toolcache
     labels:
       ai.omninode.size-limit-mb: *tool-cache-volume-max-mb
   hp053-ci-runner-12-work:
     name: hp053-ci-runner-12-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/12/work
     labels:
       ai.omninode.size-limit-mb: *work-volume-max-mb
   hp053-ci-runner-12-toolcache:
     name: hp053-ci-runner-12-toolcache
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/12/toolcache
     labels:
       ai.omninode.size-limit-mb: *tool-cache-volume-max-mb
 configs:

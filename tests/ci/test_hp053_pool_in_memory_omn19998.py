@@ -9,8 +9,7 @@ containers still bound /data/scratch on h053's rotational, 93 percent full root 
 ``<N>/`` directory per runner. Nothing of the pool is tmpfs, so nothing of it is charged to the runner's memory limit: the
 limit is 6 GiB, the value the live runners ran seven days with oom_kill 0 and 0.1 to 0.66 GiB of anonymous memory.
 
-OMN-28167: the job workspace is no longer under that root. It is a named volume of the runner, under the engine's data root
-on the host's second fast drive (tests/ci/test_runner_volumes_on_second_drive_omn28167.py).
+OMN-28167: each runner's named work and tool cache volumes bind to its own folders under the same NVMe root.
 """
 
 from __future__ import annotations

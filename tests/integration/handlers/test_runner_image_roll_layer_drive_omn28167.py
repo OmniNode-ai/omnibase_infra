@@ -232,12 +232,19 @@ async def _recreate_script(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("host", "prefix", "root"),
+    [
+        ("h051", H051_POOL, H051_ROOT),
+        ("h053", "hp053-ci-runner", "/mnt/h053-nvme/runners/hp053-ci-runner"),
+    ],
+)
 async def test_the_roll_creates_the_backing_folders_before_it_stops_the_runner(
-    monkeypatch: pytest.MonkeyPatch,
+    host: str, prefix: str, root: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    script = await _recreate_script("h051", H051_POOL, f"{H051_POOL}-3", monkeypatch)
+    script = await _recreate_script(host, prefix, f"{prefix}-3", monkeypatch)
 
-    created = f"sudo -n mkdir -p -- {H051_ROOT}/3/toolcache {H051_ROOT}/3/work\n"
+    created = f"sudo -n mkdir -p -- {root}/3/toolcache {root}/3/work\n"
     stop = ModelRunnerDrainPolicy(wait_seconds=0).drain_then_stop('"$current"', _BUSY)
     assert created in script
     assert script.index(created) < script.index(stop)
@@ -247,8 +254,9 @@ async def test_the_roll_creates_the_backing_folders_before_it_stops_the_runner(
 async def test_the_roll_creates_no_folder_for_a_volume_under_the_data_root(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # This pool still uses an ordinary named volume with no backing folder.
     script = await _recreate_script(
-        "h053", "hp053-ci-runner", "hp053-ci-runner-3", monkeypatch
+        "h051", "hp051-ci-runner", "hp051-ci-runner-3", monkeypatch
     )
 
     assert "mkdir -p --" not in script

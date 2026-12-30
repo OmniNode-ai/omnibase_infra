@@ -7,8 +7,8 @@ source root-owned, and the entrypoint hands only ``_work`` and ``~/.cache`` itse
 source created by Docker would be unwritable for the job user. The effect creates them first, TMPDIR mode 1777 and the
 rest mode 755, and reads each back.
 
-OMN-28167: the shipped pool's job folder is a named volume, which the effect does not create. A job folder that is still
-bound under the declared root is created runner-owned.
+These cases isolate direct binds. The deploy integration test also renders the named volumes and checks their
+backing folders under the same root.
 """
 
 from __future__ import annotations
@@ -52,7 +52,7 @@ POOL_COUNT = 12
 
 
 def _rendered_compose(*, workspace_bound: bool = False) -> str:
-    """What ``docker compose config --format json`` prints for the shipped pool: long-form binds, home expanded."""
+    """The pool's direct binds in rendered form, with the home path expanded."""
     document = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
     services: dict[str, Any] = {}
     for name, service in document["services"].items():

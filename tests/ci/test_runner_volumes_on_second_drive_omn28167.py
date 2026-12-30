@@ -4,9 +4,8 @@
 
 Read 2026-12-29 on h053: the container engine's layer store is on the system drive, each general runner had written
 up to 10.8 GB into its own layer (9.2 GB of it under the tool cache directory), and the merge-queue runners bound their
-work folders (4.4 to 11 GB each) from the system drive. A named volume sits under the engine's data root, which the fleet
-declares on the second fast drive (the host's one ``image_store`` volume). On h051 the data root is on the rotational
-drive, so each volume there is backed by a folder on the fast drive.
+work folders (4.4 to 11 GB each) from the system drive. The job and tool cache volumes use each runner's own folders on the
+first fast drive. The engine keeps its image store on a separate drive.
 """
 
 from __future__ import annotations
@@ -41,7 +40,7 @@ DOCKERFILE = DOCKER / "runners" / "Dockerfile"
 SUDOERS_GRANT = "runner ALL=(root) NOPASSWD: "
 WORK = f"{RUNNER_HOME}/actions-runner/_work"
 SECOND_DRIVE = "/mnt/h053-nvme2"
-FIRST_DRIVE = "/mnt/h053-nvme/"
+FIRST_DRIVE = "/mnt/h053-nvme"
 LIMIT_LABEL = "ai.omninode.size-limit-mb"
 TMPDIR_NAME = "tmp"  # the runner's TMPDIR, a directory of its home
 WORK_LIMIT = "RUNNER_WORK_VOLUME_MAX_MB"
@@ -62,12 +61,17 @@ def _document(prefix: str) -> dict[str, Any]:
 
 
 def _mounts(service: dict[str, Any]) -> dict[str, str]:
-    """Target -> source of the short-form volumes, after YAML inheritance."""
+    """Read both mount forms so a nested bind cannot hide the tool cache."""
     out: dict[str, str] = {}
     for volume in service["volumes"]:
         if isinstance(volume, str):
-            source, _, target = volume.removesuffix(":ro").rpartition(":")
-            out[target] = source
+            source, _, target = (
+                volume.removesuffix(":ro").removesuffix(":rw").rpartition(":")
+            )
+        else:
+            source, target = volume.get("source", ""), volume["target"]
+        assert target not in out, (target, source)
+        out[target] = source
     return out
 
 
@@ -117,10 +121,43 @@ def test_no_job_folder_or_cache_is_bound_from_the_system_drive(prefix: str) -> N
                 (f"/{TMPDIR_NAME}", "/.npm", "/_work")
             ):
                 if source.startswith("/"):
-                    drive = (
-                        f"{H051_FAST_DRIVE}/" if prefix == H051_POOL else FIRST_DRIVE
-                    )
-                    assert source.startswith(drive), (name, target, source)
+                    drive = H051_FAST_DRIVE if prefix == H051_POOL else FIRST_DRIVE
+                    assert source.startswith(f"{drive}/"), (name, target, source)
+
+
+def test_fleet_allows_runner_work_and_cache_only_on_the_first_fast_drive() -> None:
+    host = next(h for h in load_runner_fleet_config(FLEET).hosts if h.host == "h053")
+    assert host.job_dir_host_root == f"{FIRST_DRIVE}/runners/hp053-ci-runner"
+    assert host.declared_count("action") == POOLS["hp053-ci-runner"]
+    assert host.declared_count("merge-queue") == 0
+    for writer in (EnumHostVolumeWriter.RUNNER_WORK, EnumHostVolumeWriter.RUNNER_CACHE):
+        mounts = [v.mount for v in host.volumes if writer in v.writers]
+        assert mounts == [FIRST_DRIVE], (writer, mounts)
+
+
+def _assert_backing_folders(prefix: str, drive: str) -> None:
+    document = _document(prefix)
+    # The queue pool keeps its tools inside the work volume.
+    targets = {WORK: "work"}
+    if prefix != "hp053-ci-mq-runner":
+        targets["/opt/hostedtoolcache"] = "toolcache"
+    for number in range(1, POOLS[prefix] + 1):
+        name = f"{prefix}-{number}"
+        service = document["services"][name]
+        mounts = _mounts(service)
+        for target, folder in targets.items():
+            source = mounts[target]
+            assert source == f"{name}-{folder}", (name, target)
+            volume = document["volumes"][source]
+            assert volume.get("driver", "local") == "local", source
+            assert volume.get("driver_opts") == {
+                "type": "none",
+                "o": "bind",
+                "device": f"{drive}/runners/{prefix}/{number}/{folder}",
+            }, (name, target)
+        tools = service["environment"].get("AGENT_TOOLSDIRECTORY", f"{WORK}/_tool")
+        tool_volume = "work" if prefix == "hp053-ci-mq-runner" else "toolcache"
+        assert _covering_source(mounts, tools) == f"{name}-{tool_volume}", name
 
 
 def test_every_h051_volume_is_backed_by_the_runners_own_folder_on_the_fast_drive() -> (
@@ -129,16 +166,12 @@ def test_every_h051_volume_is_backed_by_the_runners_own_folder_on_the_fast_drive
     host = next(h for h in load_runner_fleet_config(FLEET).hosts if h.host == "h051")
     fast = next(v for v in host.volumes if v.mount == H051_FAST_DRIVE)
     assert EnumHostVolumeWriter.RUNNER_WORK in fast.writers
-    document = _document(H051_POOL)
-    for name, service in document["services"].items():
-        number = name.rsplit("-", 1)[-1]
-        mounts = _mounts(service)
-        for target, folder in ((WORK, "work"), ("/opt/hostedtoolcache", "toolcache")):
-            assert document["volumes"][mounts[target]]["driver_opts"] == {
-                "type": "none",
-                "o": "bind",
-                "device": f"{H051_FAST_DRIVE}/runners/{H051_POOL}/{number}/{folder}",
-            }, (name, target)
+    _assert_backing_folders(H051_POOL, H051_FAST_DRIVE)
+
+
+@pytest.mark.parametrize("prefix", ["hp053-ci-runner", "hp053-ci-mq-runner"])
+def test_runner_volumes_on_first_drive(prefix: str) -> None:
+    _assert_backing_folders(prefix, FIRST_DRIVE)
 
 
 @pytest.mark.parametrize("prefix", ["hp053-ci-runner", H051_POOL])

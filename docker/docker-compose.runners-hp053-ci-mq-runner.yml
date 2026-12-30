@@ -23,11 +23,9 @@
 #   - its own container, runner and volume names (hp053-ci-mq-runner-N) and its own compose project (`-p hp053-ci-mq-runner`).
 #   - 4 GiB per runner (memswap 8 GiB), not 6: the jobs are validator tests and a plugin validation, not builds. The pool
 #     shares the host's omnirunners.slice (56G high, 64G max); its four runners add at most 16 GiB of limits to it.
-#   - OMN-28167: each runner's job folder is a named volume of its own (`hp053-ci-mq-runner-<N>-work`, under the engine's data
-#     root on the second fast drive, /mnt/h053-nvme2), with its tool cache and uv cache inside it. Its TMPDIR and package caches
-#     are binds under /mnt/h053-nvme/runners/hp053-ci-mq-runner/<N>/, a path of their own, so they never alias a runner of the
-#     hp053-ci-runner pool; the deploy preparation effect creates them owned by the runner user. Recreate one idle runner at a
-#     time: `scripts/deploy-runners.sh --host=h053 --pool=hp053-ci-mq-runner --rolling --limit=1`.
+#   - OMN-28167: the fleet declares zero runners in this pool. Each retained template binds its named work volume
+#     to the runner's own folder on the first fast drive. The tool cache and uv cache share that volume's limit.
+#     TMPDIR and package caches use separate folders under the same runner root.
 #
 # DEPLOYING. From a machine with ssh to the host and an org-admin registration token supplied to the installer through
 # its environment or stdin, never on a command line:
@@ -285,18 +283,34 @@ volumes:
     name: hp053-ci-mq-runner-4-creds
   hp053-ci-mq-runner-1-work:
     name: hp053-ci-mq-runner-1-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-mq-runner/1/work
     labels:
       ai.omninode.size-limit-mb: *work-volume-max-mb
   hp053-ci-mq-runner-2-work:
     name: hp053-ci-mq-runner-2-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-mq-runner/2/work
     labels:
       ai.omninode.size-limit-mb: *work-volume-max-mb
   hp053-ci-mq-runner-3-work:
     name: hp053-ci-mq-runner-3-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-mq-runner/3/work
     labels:
       ai.omninode.size-limit-mb: *work-volume-max-mb
   hp053-ci-mq-runner-4-work:
     name: hp053-ci-mq-runner-4-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-mq-runner/4/work
     labels:
       ai.omninode.size-limit-mb: *work-volume-max-mb
 configs:

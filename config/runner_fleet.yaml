@@ -300,7 +300,7 @@ hosts:
     volumes:
       - {mount: /, kind: rotational, writers: [swap]}
       - {mount: /mnt/h053-nvme, kind: nvme, writers: [runner_work, runner_cache, lane_workspace]}
-      - {mount: /mnt/h053-nvme2, kind: nvme, writers: [runner_work, runner_cache, lane_workspace, image_store]}
+      - {mount: /mnt/h053-nvme2, kind: nvme, writers: [lane_workspace, image_store]}
     runner_name_prefix: hp053-ci-runner
     # OMN-25640 (RULING 2026-12-16T15:57:28Z): 5 -> 12. All 29 omninode_infra-eligible runners were busy at 2026-12-16T16:20Z
     # while this host read load 33 of 56 cores with 312 GB available; the pool slice's high mark moves with it (45G -> 90G:
@@ -314,8 +314,8 @@ hosts:
     # <root>/<N>/{work,tmp,cache/<name>} on this host's NVMe (nvme1n1p1, not rotational), not tmpfs and not the rotational root
     # volume (read 2026-11-19: ROTA=1, 93 percent used, 96 ms write wait, io pressure full avg60 35 percent).
     # The compose file binds its sources under this root and the deploy preparation effect creates them runner-owned.
-    # OMN-28167: the job workspace and the tool cache are no longer among them; each is a named volume of the runner, under
-    # the engine's data root on the `image_store` volume above. TMPDIR and the shared caches stay under this root.
+    # OMN-28167: each runner backs its named volumes with <N>/work and <N>/toolcache on the first fast drive.
+    # The second drive still holds the engine's image store.
     job_dir_host_root: /mnt/h053-nvme/runners/hp053-ci-runner
     # OMN-28604 -- NO merge-queue runner on this host, declared at zero. Merge queue groups were dropped at the time limit
     # here (the processor is about three times slower for these jobs, read 2026-12-27), and the label `omnibase-ci-mq`
