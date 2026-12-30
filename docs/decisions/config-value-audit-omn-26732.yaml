@@ -509,10 +509,10 @@ kinds:
       - {path: src/omnibase_infra/nodes/node_runner_image_roll/contract.yaml, rule: R_SRC_SHAPE, lines: [46, 49, 52]}
       - {path: src/omnibase_infra/observability/runner_health/model_runner_fleet_pool.py, rule: R_SRC_SHAPE, lines: [16]}
   ports:
-    count_lines: 4023
-    count_files: 764
+    count_lines: 4018
+    count_files: 761
     by_home:
-      contract-shape: 3805
+      contract-shape: 3800
       overlay: 218
     files:
       - {path: .env.example, rule: R_PORT_OVERLAY, lines: [51, 66, 68, 74]}
@@ -856,8 +856,6 @@ kinds:
       - {path: src/omnibase_infra/services/retry_worker/service_retry_worker.py, rule: R_PORT_SHAPE, lines: [54]}
       - {path: src/omnibase_infra/services/service_llm_endpoint_health.py, rule: R_PORT_SHAPE, lines: [653]}
       - {path: src/omnibase_infra/services/service_runtime_health_monitor.py, rule: R_PORT_SHAPE, lines: [585]}
-      - {path: src/omnibase_infra/services/session/config_consumer.py, rule: R_PORT_SHAPE, lines: [26]}
-      - {path: src/omnibase_infra/services/session/consumer.py, rule: R_PORT_SHAPE, lines: [257]}
       - {path: src/omnibase_infra/topics/model_bus_descriptor.py, rule: R_PORT_SHAPE, lines: [54]}
       - {path: src/omnibase_infra/topics/topic_resolver.py, rule: R_PORT_SHAPE, lines: [176]}
       - {path: src/omnibase_infra/utils/util_dsn_validation.py, rule: R_PORT_SHAPE, lines: [16, 18, 24, 230, 238, 319, 336, 337, 339, 340, 341, 343, 345, 346, 349, 351, 353, 370, 399, 421, 422, 435, 438, 440, 441, 442, 444, 445, 447, 448]}
@@ -1267,7 +1265,6 @@ kinds:
       - {path: src/omnibase_infra/services/observability/agent_actions/models/model_execution_log.py, rule: R_PORT_SHAPE, lines: [75]}
       - {path: src/omnibase_infra/services/registry_api/main.py, rule: R_PORT_SHAPE, lines: [23, 149, 242]}
       - {path: src/omnibase_infra/services/registry_api/models/model_registry_instance_view.py, rule: R_PORT_SHAPE, lines: [30, 60, 64]}
-      - {path: src/omnibase_infra/services/session/config_store.py, rule: R_PORT_SHAPE, lines: [103, 106, 175]}
       - {path: src/omnibase_infra/services/session_registry/decision_embedder.py, rule: R_PORT_SHAPE, lines: [14, 123]}
       - {path: src/omnibase_infra/services/session_registry/decision_search.py, rule: R_PORT_SHAPE, lines: [18, 71]}
       - {path: src/omnibase_infra/services/session_registry/model_config_graph_projector.py, rule: R_PORT_SHAPE, lines: [23, 47]}

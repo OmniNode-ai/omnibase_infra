@@ -471,6 +471,10 @@ class HandlerLabProofPlan:
         output: dict[str, list[dict[str, object]]] = {"pools": [], "containers": []}
         for pool in pools:
             prefix = pool.runner_name_prefix
+            # OMN-28604: a pool declared at zero expects no runner; its compose
+            # services may stay, so `--retire-pool` can still name them.
+            if pool.expected_count == 0:
+                continue
             members = [
                 (k, s)
                 for k, s in services.items()

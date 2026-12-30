@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Unit tests for standalone consumer config session timeout fields (OMN-5445).
 
-Verifies that all 6 standalone consumer configs have session_timeout_ms and
+Verifies that all 5 standalone consumer configs have session_timeout_ms and
 heartbeat_interval_ms fields with correct defaults (45000/15000).
 
 Updated in OMN-6066..OMN-6072: defaults raised from 30000/10000 to 45000/15000
@@ -28,11 +28,9 @@ from omnibase_infra.services.observability.llm_cost_aggregation.config import (
 from omnibase_infra.services.observability.skill_lifecycle.config import (
     ConfigSkillLifecycleConsumer,
 )
-from omnibase_infra.services.session.config_consumer import ConfigSessionConsumer
 
 # All standalone consumer config classes with their names for parametrized tests
 _STANDALONE_CONFIGS = [
-    ConfigSessionConsumer,
     ConfigAgentActionsConsumer,
     ConfigInjectionEffectivenessConsumer,
     ConfigLlmCostAggregation,

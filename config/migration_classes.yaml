@@ -322,6 +322,7 @@ migrations:
   forward/nodes/node_projection_delegation_capability_map/0002_force_rls_delegation_capability_cells.sql: forward-only
   forward/nodes/node_projection_delegation_capability_map/0003_create_delegation_capability_code_jobs.sql: forward-only
   forward/nodes/node_projection_delegation_capability_map/0004_force_rls_delegation_capability_code_jobs.sql: forward-only
+  forward/nodes/node_projection_delegation_capability_map/0005_add_delegation_capability_code_jobs_final_tests.sql: forward-only
   forward/nodes/node_projection_delegation_disposition/0000_create_delegation_dispositions.sql: forward-only # ALTER COLUMN; ADD CONSTRAINT; ROW LEVEL SECURITY; DROP
   forward/nodes/node_projection_delegation_disposition/0001_grant_tenant_projection_writer_delegation_dispositions.sql: expand-only
   forward/nodes/node_projection_delegation_disposition/0002_force_rls_delegation_dispositions.sql: forward-only # ENABLE/FORCE ROW LEVEL SECURITY; DROP
