@@ -1,0 +1,1 @@
+Live-contact exception: the canary request and response parsing are unchanged; only how the missing count is added up changes, exercised by tests that run the real script against a local stand-in for the runner list, with no new live read.

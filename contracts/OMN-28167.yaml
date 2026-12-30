@@ -205,7 +205,7 @@ dod_evidence:
         check_value: "uv run --frozen pytest tests/unit/test_runner_fleet_expected_count_omn28167.py -q --no-cov -n 0"
         cwd: .
   - id: "dod-omn28167-canary-behaviour"
-    description: "The declaration loads with its runner counts unchanged, and one general runner missing from any pool still fails the canary."
+    description: "The declaration loads with its runner counts unchanged, and one general runner missing from any pool still fails the canary, and extra labelled runners in one pool do not hide it."
     source: manual
     binds_ac: [AC116]
     checks:

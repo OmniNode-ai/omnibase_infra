@@ -53,3 +53,22 @@ def test_one_general_runner_missing_from_any_pool_still_fails(size: int) -> None
     result = _run_canary(_multi_pool_payload({**pools, short: size - 1}))
     assert result.returncode != 0, result.stdout
     assert "missing=1 " in result.stdout, result.stdout
+
+
+@pytest.mark.parametrize(
+    ("extra", "lost"),
+    [(1, {12: 1}), (12, {12: 12}), (1, {12: 1, 16: 1})],
+)
+def test_extra_labelled_runners_do_not_hide_runners_lost_from_other_pools(
+    extra: int, lost: dict[int, int]
+) -> None:
+    """The count is per pool, and the shortfalls of all pools are added up."""
+    pools = _declared_action_pools()
+    registered = {
+        prefix: count + extra if count == 4 else count - lost.get(count, 0)
+        for prefix, count in pools.items()
+    }
+    result = _run_canary(_multi_pool_payload(registered))
+    assert result.returncode != 0, result.stdout
+    assert f"registered={sum(registered.values())} " in result.stdout, result.stdout
+    assert f"missing={sum(lost.values())} " in result.stdout, result.stdout

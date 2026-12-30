@@ -190,8 +190,7 @@ fleet=$(jq --arg prefix "${POOL_PREFIXES}" --arg group "${RUNNER_GROUP}" '
 total_registered=$(jq 'length' <<< "${fleet}")
 online_count=$(jq '[ .[] | select(.status == "online") ] | length' <<< "${fleet}")
 offline_count=$(jq '[ .[] | select(.status != "online") ] | length' <<< "${fleet}")
-missing_count=$(( EXPECTED_RUNNERS - total_registered ))
-[[ "${missing_count}" -lt 0 ]] && missing_count=0
+missing_count=$(jq --arg d "${POOL_DECLARATION}" '[ .[].name | sub("-[0-9]+$"; "") ] as $r | [ $d / " " | .[] / "=" | . as [$p, $n] | [ ($n | tonumber) - ($r | indices([ $p ]) | length), 0 ] | max ] | add' <<< "${fleet}")
 
 # OMN-16030: a runner reporting offline while `busy` is demonstrably executing a
 # job — the registry read is stale, the listener is not dead. Only offline AND
@@ -228,10 +227,8 @@ summary() {
 
 Offline-reporting runners: ${offline_names:-none}
 
-> A runner reporting \`offline\` is NOT proof it is dead. These runners use the
-> Actions V2 broker flow, whose REST \`status\` goes stale under load — measured
-> 2026-08-14, offline-labelled runners served ~80% of nominal job throughput
-> (OMN-16030). Only lost registrations and mass offline-idle fail this gate.
+> \`offline\` is not proof of death: the REST status goes stale under load
+> (OMN-16030). Only lost registrations and mass offline-idle fail.
 EOF
 }
 
@@ -262,7 +259,7 @@ fi
 # --- FAIL 2: mass listener death (the 2026-07-03 mode, 77% of fleet).
 if [[ "${unreachable}" -ge "${mass_threshold}" ]]; then
     slack_alert "FAIL" "${unreachable}/${EXPECTED_RUNNERS} runners offline-and-idle (>= ${mass_threshold})"
-    fail "${unreachable}/${EXPECTED_RUNNERS} runners offline-and-not-busy (>= ${mass_threshold} = ${RUNNER_CANARY_MASS_OFFLINE_PCT}% of fleet). At this scale it is no longer explainable as broker-status staleness — treat as mass listener death. Offline: ${offline_names:-none}. Do NOT trust Docker 'Up (healthy)'. See knowledge-base:runbooks/runner-fleet-listener-liveness.md"
+    fail "${unreachable}/${EXPECTED_RUNNERS} runners offline-and-not-busy (>= ${mass_threshold} = ${RUNNER_CANARY_MASS_OFFLINE_PCT}% of fleet). Treat as mass listener death. Offline: ${offline_names:-none}. Do NOT trust Docker 'Up (healthy)'. See knowledge-base:runbooks/runner-fleet-listener-liveness.md"
 fi
 
 # --- WARN: elevated but within the band that measurement attributes to V2
@@ -270,7 +267,7 @@ fi
 if [[ "${unreachable}" -gt "${RUNNER_CANARY_MAX_OFFLINE}" ]]; then
     slack_alert "WARN" "${unreachable}/${EXPECTED_RUNNERS} runners offline-and-idle (> ${RUNNER_CANARY_MAX_OFFLINE}, below fail threshold ${mass_threshold})"
     log "WARN: ${unreachable}/${EXPECTED_RUNNERS} offline-and-idle — above the advisory threshold (${RUNNER_CANARY_MAX_OFFLINE}) but below the mass-outage threshold (${mass_threshold})."
-    log "WARN: this band is attributed to V2 broker-status staleness (OMN-16030). Confirm with actual job throughput before any restart — offline-labelled runners are usually still serving jobs."
+    log "WARN: likely stale V2 status; confirm job throughput before any restart."
     log "OK: fleet serving; not failing on a status-staleness signal."
     exit 0
 fi
