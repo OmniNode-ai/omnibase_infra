@@ -99,3 +99,21 @@
   prefix: ""
   opts: {schema: public, access: read_write, role: delegation_capability_code_jobs}
   tables: [delegation_capability_code_jobs]
+# OMN-17446: the omnimarket contracts at the pin no longer declare these two relations
+# (omnimarket#9249 removed the daily delegation projection, omnimarket#9317 the cost summary
+# node's table), while the vendored migrations still grant them. A grant with no declaration
+# fails check_topology_grant_delivery, so each keeps the fields its contract declared. No
+# contract will declare them again, so neither is in the OMN-18863 expiry map; retiring one
+# takes a migration that revokes the grant.
+- ticket: OMN-17446 # omnimarket#9249
+  node: node_llm_delegation_projection
+  create: 0001_create_llm_delegation_daily_projection.sql
+  prefix: ""
+  opts: {access: read_write, role: projection}
+  tables: [llm_delegation_daily_projection]
+- ticket: OMN-17446 # omnimarket#9317
+  node: node_projection_cost_summary
+  create: 0001_create_llm_cost_aggregates.sql
+  prefix: ""
+  opts: {schema: public, access: write, role: cost_summary}
+  tables: [llm_cost_aggregates]
