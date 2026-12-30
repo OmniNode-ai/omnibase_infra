@@ -826,6 +826,22 @@ class TestGetSecretLoginRefused:
         mock_client.secrets.get_secret_by_name.side_effect = side_effect
         return adapter, mock_client
 
+    @pytest.fixture(autouse=True)
+    def _new_clients(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Every new SDK client the adapter builds, in order, in ``self.built``."""
+        self.built: list[MagicMock] = []
+        self.login_error: Exception | None = None
+        self.fresh_read: object = None
+
+        def _build(**_kwargs: object) -> MagicMock:
+            client = MagicMock()
+            client.auth.universal_auth.login.side_effect = self.login_error
+            client.secrets.get_secret_by_name.side_effect = self.fresh_read
+            self.built.append(client)
+            return client
+
+        monkeypatch.setattr("infisical_sdk.InfisicalSDKClient", _build)
+
     def _result(self):
         result = MagicMock()
         result.secretValue = "value-1"
@@ -842,27 +858,41 @@ class TestGetSecretLoginRefused:
         )
 
     @pytest.mark.parametrize("status_code", [401, 403])
-    def test_get_secret_login_refused_once_relogs_in_and_returns_value(
+    def test_get_secret_login_refused_once_reads_with_a_new_client(
         self, adapter_config: ModelInfisicalAdapterConfig, status_code: int
     ) -> None:
-        adapter, mock_client = self._adapter(
-            adapter_config, [self._api_error(status_code), self._result()]
+        adapter, old_client = self._adapter(
+            adapter_config, self._api_error(status_code)
         )
+        self.fresh_read = [self._result()]
         result = adapter.get_secret("MY_SECRET")
         assert result.value.get_secret_value() == "value-1"
-        assert mock_client.auth.universal_auth.login.call_count == 1
-        assert mock_client.secrets.get_secret_by_name.call_count == 2
+        assert old_client.auth.universal_auth.login.call_count == 0
+        assert old_client.secrets.get_secret_by_name.call_count == 1
+        assert len(self.built) == 1
+        assert self.built[0].auth.universal_auth.login.call_count == 1
 
     def test_get_secret_login_refused_twice_raises_authentication_error(
         self, adapter_config: ModelInfisicalAdapterConfig
     ) -> None:
-        adapter, mock_client = self._adapter(
-            adapter_config, [self._api_error(403), self._api_error(403)]
-        )
+        adapter, _ = self._adapter(adapter_config, self._api_error(403))
+        self.fresh_read = self._api_error(403)
         with pytest.raises(InfraAuthenticationError, match=r"status=403"):
             adapter.get_secret("MY_SECRET")
-        assert mock_client.auth.universal_auth.login.call_count == 1
+        assert len(self.built) == 1
         assert adapter.loads_failed == 1
+
+    def test_get_secret_login_refused_new_login_fails_retries_later(
+        self, adapter_config: ModelInfisicalAdapterConfig
+    ) -> None:
+        adapter, _ = self._adapter(adapter_config, self._api_error(403))
+        self.login_error = self._api_error(503)
+        with pytest.raises(InfraUnavailableError, match=r"status=503"):
+            adapter.get_secret("MY_SECRET")
+        self.login_error = None
+        self.fresh_read = [self._result()]
+        assert adapter.get_secret("MY_SECRET").value.get_secret_value() == "value-1"
+        assert len(self.built) == 2
 
     def test_get_secret_login_refused_rate_limited_no_extra_login(
         self, adapter_config: ModelInfisicalAdapterConfig
@@ -871,6 +901,7 @@ class TestGetSecretLoginRefused:
         with pytest.raises(InfraRateLimitedError, match=r"status=429"):
             adapter.get_secret("MY_SECRET")
         assert mock_client.auth.universal_auth.login.call_count == 0
+        assert self.built == []
 
     def test_get_secret_login_refused_unavailable_no_extra_login(
         self, adapter_config: ModelInfisicalAdapterConfig
@@ -879,3 +910,4 @@ class TestGetSecretLoginRefused:
         with pytest.raises(InfraUnavailableError, match=r"status=503"):
             adapter.get_secret("MY_SECRET")
         assert mock_client.auth.universal_auth.login.call_count == 0
+        assert self.built == []
