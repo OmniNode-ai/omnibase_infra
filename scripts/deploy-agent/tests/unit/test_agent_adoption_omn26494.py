@@ -6,8 +6,8 @@ omnibase_infra#6080 (OMN-25912) shipped an idle tick that raised a ``ValidationE
 agent restarted 111 times and took no job for about 4.7 hours. Four mechanisms stand between
 that merge and the outage now, one test group each (AC1 to AC4):
 
-* the self-check runs the idle restore and idle converge ticks once each,
-  against a fake clock and a dry-run bus, and exits non-zero when one raises;
+* the self-check runs every tick of the poll loop's idle branch once each
+  (``tests/unit/nodes/node_dev_roll_events_effect/``), against a fake clock and a dry-run bus, and exits non-zero when one raises;
 * the agent adopts a ref only when the self-check of that ref exits zero;
 * five restarts inside ten minutes after an adoption return the agent to the previous ref and
   append one alarm row naming both refs;
@@ -42,7 +42,6 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 JOURNAL = (
     Path(__file__).parent / "fixtures" / "dev_agent_requested_by_crash_omn26106.txt"
 )
-RESTORE_REQUESTER = "agent/idle-restore"
 OLD = "a" * 40
 NEW = "b" * 40
 BOUNDARY = EnumSelfUpdateBoundary.IDLE_HEARTBEAT
@@ -95,62 +94,6 @@ def _real_candidate_self_check(
 def _agent_to_check(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> DeployAgent:
     monkeypatch.setenv("DEPLOY_AGENT_ALLOWED_LANES", LAB_FENCE)
     return _agent(tmp_path, monkeypatch, omnimarket_to_202=True)
-
-
-# --- AC1 ----------------------------------------------------------------------------------
-
-
-def test_agent_self_check_runs_every_tick(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    check = _self_check_module()
-    agent = _agent_to_check(tmp_path, monkeypatch)
-    ran: list[str] = []
-
-    def spying(real: Callable[..., object], tick: str) -> Callable[..., object]:
-        def spy(*args: object) -> object:
-            ran.append(tick)
-            return real(*args)
-
-        return spy
-
-    for tick in ("_maybe_idle_restore", "_maybe_idle_converge"):
-        monkeypatch.setattr(agent, tick, spying(getattr(agent, tick), tick))
-
-    report = check.run_self_check(agent, REPO_ROOT)
-
-    assert report.failures == {}
-    assert report.exit_code == 0
-    assert ran.count("_maybe_idle_restore") >= 1
-    assert ran.count("_maybe_idle_converge") == 1
-    # The real window gate saw each tick's own requester, on the dry-run announcement bus.
-    assert set(report.announced) == {
-        RESTORE_REQUESTER,
-        IDLE_CONVERGE_REQUESTER,
-    }
-    assert report.dispatched == 2
-    assert agent.executor.calls == []  # nothing reached a real deploy
-
-
-def test_agent_self_check_runs_every_tick_and_exits_nonzero_when_one_raises(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    check = _self_check_module()
-    agent = _agent_to_check(tmp_path, monkeypatch)
-
-    def boom(*args: object) -> None:
-        raise RuntimeError("the idle converge tick raised")
-
-    monkeypatch.setattr(agent, "_maybe_idle_converge", boom)
-
-    report = check.run_self_check(agent, REPO_ROOT)
-
-    assert set(report.failures) == {"idle_converge"}
-    assert "the idle converge tick raised" in report.failures["idle_converge"]
-    assert report.exit_code == 1
-    # The tick before it still ran: one raise does not hide the others.
-    assert RESTORE_REQUESTER in report.announced
-    assert IDLE_CONVERGE_REQUESTER not in report.announced
 
 
 # --- AC2 ----------------------------------------------------------------------------------
@@ -465,7 +408,8 @@ def test_agent_idle_tick_incident_replay_fails_on_the_broken_calling_convention(
     report = check.run_self_check(agent, REPO_ROOT)
 
     assert report.exit_code == 1
-    assert set(report.failures) == {"idle_converge"}
+    # Both ticks that ask under the idle converge's requester are refused.
+    assert set(report.failures) == {"idle_converge", "forward_migration"}
     trace = report.failures["idle_converge"]
     for token in _journal_tokens():
         assert token in trace  # the same refusal the dev host's journal recorded

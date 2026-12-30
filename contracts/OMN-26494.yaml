@@ -21,6 +21,11 @@ requirements:
         statement: 'AC5: over the week to 2026-11-30 the dev agent unit shows NRestarts under 5 in any ten minutes and no gap of more than 60 minutes between its health answers -- falsifier: a read of the unit''s NRestarts and the :8098 health log shows 5 or more restarts in ten minutes'
       - id: AC6
         statement: 'AC6: a self-check that exits zero leaves one journal line naming the candidate and the loaded ref -- falsifier: uv run pytest -k agent_adoption_journals exits non-zero'
+delivers:
+  - AC1
+  - AC2
+  - AC3
+  - AC4
 evidence_requirements:
   - kind: tests
     description: The deploy agent adoption tests, one group per criterion.
@@ -31,13 +36,22 @@ emergency_bypass:
   follow_up_ticket_id: ''
 dod_evidence:
   - id: dod-omn26494-ac1-self-check
-    description: The self-check runs the idle restore, idle converge and stability follow ticks once each against a fake clock and the real recreate window gate with a recording announcer, hands three jobs to a dry job path and no deploy to the executor, and exits non-zero when one tick raises while the others still run.
+    description: The self-check runs the idle restore and idle converge once each against a fake clock and the real recreate window gate with a recording announcer, and exits non-zero when one tick raises while the others still run.
     source: manual
     binds_ac:
       - AC1
     checks:
       - check_type: test_passes
-        check_value: uv run --project scripts/deploy-agent --extra dev pytest scripts/deploy-agent/tests/unit/test_agent_adoption_omn26494.py -q -p no:randomly -k agent_self_check_runs_every_tick
+        check_value: uv run --frozen pytest tests/unit/nodes/node_dev_roll_events_effect/test_agent_self_check_ticks_omn26494.py -q -p no:randomly -k agent_self_check_runs_every_tick
+        cwd: .
+  - id: dod-omn26494-ac1-every-idle-branch-tick
+    description: The self-check's tick table equals the steps the poll loop offloads on its idle branch (less the job reading, which logs its own errors), a raise in each tick is reported under that tick, each tick reaches its work against a stand-in, and a deferring load gate does not stop a tick short of the recreate window. These tests fail at the merge base, whose self-check ran two ticks.
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/nodes/node_dev_roll_events_effect/test_agent_self_check_ticks_omn26494.py -q -p no:randomly -k 'agent_self_check_runs_every_tick_of_the_idle_branch or agent_self_check_runs_every_tick_and_reports_the_one_that_raised or agent_self_check_runs_every_tick_to_its_effect'
         cwd: .
   - id: dod-omn26494-ac2-keeps-previous
     description: A candidate ref whose self-check exits 1 is not adopted - the clone goes back to the loaded ref, the refusal and its reason are kept, the same remote ref is not pulled again, and no re-exec happens; the same path with a passing self-check re-execs and records the adoption.
