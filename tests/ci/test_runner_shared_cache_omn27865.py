@@ -8,8 +8,8 @@ The caches are the same files in every runner. The pool compose files now bind e
 and no runner has a toolcache volume (the image is the one copy). uv copies out of its shared cache (``UV_LINK_MODE=copy``)
 because a hardlink cannot cross a mount.
 
-OMN-28167: the h053 pool is the exception for two folders. Each of its runners has a named work volume and a named tool cache
-volume, each with a size limit, so that neither is written to the system drive.
+OMN-28167: two folders are the exception. Each runner of both pools has a named work volume and a named tool cache volume,
+each with a size limit, so that neither is written to the container layer.
 """
 
 from __future__ import annotations
@@ -46,8 +46,6 @@ SHARED = {
     f"{HOME}/.cache/uv": "uv",
 }
 SCRATCH = "tmp"
-# OMN-28167: pools whose work folder and tool cache are named volumes of the runner.
-NAMED_VOLUME_POOLS = {"hp053-ci-runner"}
 PER_RUNNER = {f"{HOME}/actions-runner/_work": "work", f"{HOME}/{SCRATCH}": SCRATCH}
 
 
@@ -87,28 +85,24 @@ def test_a_runner_still_owns_its_own_workspace_and_tmpdir(prefix: str) -> None:
         assert len(set(sources.values())) == count, target
         for name, source in sources.items():
             number = name.rsplit("-", 1)[1]
-            if folder == "work" and prefix in NAMED_VOLUME_POOLS:
+            if folder == "work":  # OMN-28167: a named volume of the runner
                 assert source == f"{name}-work", (name, target)
             else:
                 assert source == f"{root}/{number}/{folder}", (name, target)
 
 
 @pytest.mark.parametrize("prefix", POOLS)
-def test_the_tool_cache_is_the_image_copy_or_the_runners_own_declared_volume(
+def test_the_tool_cache_is_the_runners_own_declared_volume(
     prefix: str,
 ) -> None:
     document = _document(prefix)
-    owned = prefix in NAMED_VOLUME_POOLS
     declared = [v for v in document["volumes"] if v.endswith("-toolcache")]
     assert sorted(declared) == sorted(
-        f"{name}-toolcache" for name in document["services"] if owned
+        f"{name}-toolcache" for name in document["services"]
     )
     for name, service in document["services"].items():
-        expected = f"{name}-toolcache" if owned else None
-        assert _binds(service).get("/opt/hostedtoolcache") == expected, name
-        assert len([v for v in service["volumes"] if "toolcache" in str(v)]) == int(
-            owned
-        ), name
+        assert _binds(service).get("/opt/hostedtoolcache") == f"{name}-toolcache", name
+        assert len([v for v in service["volumes"] if "toolcache" in str(v)]) == 1, name
         assert service["environment"]["AGENT_TOOLSDIRECTORY"] == "/opt/hostedtoolcache"
 
 
