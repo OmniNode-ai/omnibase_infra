@@ -166,7 +166,8 @@ async def test_envelope_id_uses_an_index_at_a_million_rows(
 def test_an_invalid_leftover_index_is_rebuilt_by_step_122(
     ephemeral_postgres: EphemeralPostgres,
 ) -> None:
-    assert _apply(ephemeral_postgres, "044")[0] == 0
+    code, message = _apply(ephemeral_postgres, "044")
+    assert code == 0, message
 
     seeded = ephemeral_postgres.psql(
         "-v",
@@ -211,7 +212,8 @@ def test_an_invalid_leftover_index_is_rebuilt_by_step_122(
 def test_step_122_lets_writers_write_while_it_builds(
     ephemeral_postgres: EphemeralPostgres,
 ) -> None:
-    assert _apply(ephemeral_postgres, "044")[0] == 0
+    code, message = _apply(ephemeral_postgres, "044")
+    assert code == 0, message
 
     held = ephemeral_postgres.connect()
     try:
@@ -268,7 +270,8 @@ def test_step_122_lets_writers_write_while_it_builds(
 def test_step_122_runs_twice_and_its_rollback_removes_the_index(
     ephemeral_postgres: EphemeralPostgres,
 ) -> None:
-    assert _apply(ephemeral_postgres, "044")[0] == 0
+    code, message = _apply(ephemeral_postgres, "044")
+    assert code == 0, message
 
     for _ in range(2):
         code, message = _apply(ephemeral_postgres, "122")

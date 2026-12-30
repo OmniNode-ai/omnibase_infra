@@ -71,7 +71,8 @@ def test_the_old_keys_stay_while_a_new_key_is_missing(
     ephemeral_postgres: EphemeralPostgres,
 ) -> None:
     for number in ("044", "045"):
-        assert _apply(ephemeral_postgres, number)[0] == 0
+        code, message = _apply(ephemeral_postgres, number)
+        assert code == 0, message
 
     code, message = _apply(ephemeral_postgres, "120")
 
