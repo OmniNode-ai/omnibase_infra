@@ -10,6 +10,12 @@ delivers:
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
+requirements:
+  - id: req-omn26671-arming-report
+    statement: The arming workflow reports the proof gate node's answer without gating on it.
+    acceptance:
+      - id: AC11
+        statement: 'AC11: in a repository outside omnimarket, an arming workflow asks node_landing_proof_gate_compute at the live head of a ready pull request and reports a DRAFT answer as a counted refusal, without gating on it in its report-only day -- falsifier: the workflow test is red on the workflow without the report step'
 evidence_requirements:
   - kind: tests
     description: The report step's own script is run with a stand-in gh and a stand-in node.
