@@ -4,8 +4,9 @@ schema_version: 1.0.0
 ticket_id: OMN-26671
 title: The arming workflow reports the proof gate node's answer for each pull request
 summary: >-
-  The arming workflow asks omnimarket's proof gate node at the live head and records the answer. No arming step reads it. A later change makes the answer binding. No criterion of the ticket is delivered here.
-delivers: []
+  The arming workflow asks omnimarket's proof gate node at the live head and records the answer. No arming step reads it. A later change makes the answer binding. Only AC11 is delivered here.
+delivers:
+  - AC11
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -20,8 +21,10 @@ emergency_bypass:
 dod_evidence:
   - id: dod-omn26671-arming-reports-proof-gate
     description: >-
-      The arming workflow asks the proof gate node and records its answer without gating on it. This delivers none of the ticket's criteria, which need a refusal.
+      AC11. The arming workflow asks the proof gate node and reports a DRAFT answer as a counted refusal without gating on it. The test is red on the workflow without the report step.
     source: manual
+    binds_ac:
+      - AC11
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_auto_merge_proof_gate_report.py -q
