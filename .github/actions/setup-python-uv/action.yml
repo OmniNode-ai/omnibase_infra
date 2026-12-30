@@ -229,6 +229,23 @@ runs:
         UV_VERSION: ${{ inputs.uv-version }}
         GIT_FETCH_TOKEN: ${{ inputs.github-token }}
       run: |
+        if [ -n "${GIT_FETCH_TOKEN}" ]; then
+          # OMN-21765: the token goes to git as a header in the environment. An
+          # address that carries it reaches the command line of git remote-https.
+          # Appended after any GIT_CONFIG_* already set; the empty value drops a
+          # persisted header, so git never sends two.
+          git_auth="$(printf 'x-access-token:%s' "${GIT_FETCH_TOKEN}" | base64 | tr -d '\n')"
+          echo "::add-mask::${git_auth}"
+          git_config_index="${GIT_CONFIG_COUNT:-0}"
+          export "GIT_CONFIG_KEY_${git_config_index}=http.https://github.com/.extraheader"
+          export "GIT_CONFIG_VALUE_${git_config_index}="
+          export "GIT_CONFIG_KEY_$((git_config_index + 1))=http.https://github.com/.extraheader"
+          export "GIT_CONFIG_VALUE_$((git_config_index + 1))=AUTHORIZATION: basic ${git_auth}"
+          export GIT_CONFIG_COUNT="$((git_config_index + 2))"
+          echo "git github.com fetches: authenticated (http extraheader)"
+          # The script would put a token it sees inside the address.
+          unset GIT_FETCH_TOKEN
+        fi
         "${GITHUB_ACTION_PATH}/../../../scripts/ci/ensure_ci_env.sh"
     - name: Load cached uv
       if: steps.shared_env_mode.outputs.enabled != 'true' && inputs.cache-enabled != 'false'
@@ -263,14 +280,22 @@ runs:
         # requests are rate-limited (60/hr); many parallel --no-cache syncs from
         # one runner egress IP trip "Empty reply from server". Authenticated
         # requests get 5000/hr. uv shells out to `git fetch`, which inherits the
-        # GIT_CONFIG_* env vars below — a process-scoped insteadOf rewrite that
-        # never writes the token to a persistent gitconfig on the self-hosted
-        # runner. (OMN-12432)
+        # GIT_CONFIG_* env vars below, so nothing writes the token to a persistent
+        # gitconfig on the self-hosted runner. (OMN-12432)
         if [ -n "${GIT_FETCH_TOKEN}" ]; then
-          export GIT_CONFIG_COUNT=1
-          export GIT_CONFIG_KEY_0="url.https://x-access-token:${GIT_FETCH_TOKEN}@github.com/.insteadOf"
-          export GIT_CONFIG_VALUE_0="https://github.com/"
-          echo "git github.com fetches: authenticated (x-access-token)"
+          # OMN-21765: the token goes to git as a header in the environment. An
+          # address that carries it reaches the command line of git remote-https.
+          # Appended after any GIT_CONFIG_* already set; the empty value drops a
+          # persisted header, so git never sends two.
+          git_auth="$(printf 'x-access-token:%s' "${GIT_FETCH_TOKEN}" | base64 | tr -d '\n')"
+          echo "::add-mask::${git_auth}"
+          git_config_index="${GIT_CONFIG_COUNT:-0}"
+          export "GIT_CONFIG_KEY_${git_config_index}=http.https://github.com/.extraheader"
+          export "GIT_CONFIG_VALUE_${git_config_index}="
+          export "GIT_CONFIG_KEY_$((git_config_index + 1))=http.https://github.com/.extraheader"
+          export "GIT_CONFIG_VALUE_$((git_config_index + 1))=AUTHORIZATION: basic ${git_auth}"
+          export GIT_CONFIG_COUNT="$((git_config_index + 2))"
+          echo "git github.com fetches: authenticated (http extraheader)"
         else
           echo "::warning::github-token not provided; uv git fetches stay anonymous and may be rate-limited"
         fi
