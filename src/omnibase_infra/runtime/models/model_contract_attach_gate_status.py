@@ -56,5 +56,26 @@ class ModelContractAttachGateStatus(BaseModel):
     )
     failure: str | None = None
 
+    def summary_line(self) -> str:
+        """One line naming how many contracts attached and which are not."""
+        return ", ".join(
+            filter(
+                None,
+                (
+                    f"{len(self.attached_contracts)}/{len(self.required_contracts)} contracts attached",
+                    *(
+                        f"{label}=[{', '.join(names)}]"
+                        for label, names in (
+                            ("failed", self.failed_contracts),
+                            ("not_ready", self.not_ready_contracts),
+                            ("pending", self.pending_contracts),
+                        )
+                        if names
+                    ),
+                    self.failure,
+                ),
+            )
+        )
+
 
 __all__: list[str] = ["ModelContractAttachGateStatus"]

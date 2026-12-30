@@ -31,7 +31,10 @@ import os
 import time
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
-from functools import partial
+from functools import cache, partial
+from importlib import import_module
+from inspect import isclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Literal, NamedTuple, Self
 from uuid import UUID
 
@@ -40,13 +43,14 @@ from omnibase_infra.enums import EnumConsumerGroupPurpose
 from omnibase_infra.enums.enum_attach_reading import EnumAttachReading
 from omnibase_infra.enums.enum_infra_transport_type import EnumInfraTransportType
 from omnibase_infra.enums.enum_reading_source import EnumReadingSource
-from omnibase_infra.errors import InfraConnectionError, ModelInfraErrorContext
+from omnibase_infra.errors import (
+    InfraConnectionError,
+    ModelInfraErrorContext,
+    ProtocolConfigurationError,
+)
 from omnibase_infra.event_bus.models.config import ModelKafkaEventBusConfig
 from omnibase_infra.handlers import lazy_start_projection_deferral as deferral
 from omnibase_infra.handlers import projection_noop_classification as noop
-from omnibase_infra.handlers.handler_consumer_attach_verdict import (
-    effective_topic_group_id,
-)
 from omnibase_infra.handlers.kafka_idle_topic_watches import idle_watched_topics
 from omnibase_infra.models import ModelNodeIdentity
 from omnibase_infra.models.health.model_attach_read_failure import (
@@ -55,6 +59,9 @@ from omnibase_infra.models.health.model_attach_read_failure import (
 from omnibase_infra.models.health.model_broker_group import ModelBrokerGroup
 from omnibase_infra.models.health.model_consumer_attach_verdict_compute_request import (
     ModelConsumerAttachVerdictComputeRequest,
+)
+from omnibase_infra.models.health.model_consumer_attach_verdict_compute_result import (
+    ModelConsumerAttachVerdictComputeResult,
 )
 from omnibase_infra.models.health.model_consumer_sync_status import (
     ModelConsumerSyncStatus,
@@ -83,6 +90,9 @@ from omnibase_infra.protocols.protocol_consumer_sync_source import (
 from omnibase_infra.protocols.protocol_dispatch_deadline_source import (
     ProtocolDispatchDeadlineSource,
 )
+from omnibase_infra.runtime.contract_loaders.handler_routing_loader import (
+    load_handler_class_info_from_contract,
+)
 from omnibase_infra.runtime.health.projection_apply_flow import (
     describe_projection_delta_dropped,
     evaluate_projection_apply_flow,
@@ -110,7 +120,7 @@ from omnibase_infra.runtime.projection_dispatch_ledger import (
     projections_with_no_live_dispatcher,
 )
 from omnibase_infra.topics import topic_keys
-from omnibase_infra.utils import compute_consumer_group_id
+from omnibase_infra.utils import apply_instance_discriminator, compute_consumer_group_id
 from omnibase_infra.utils.correlation import generate_correlation_id
 
 if TYPE_CHECKING:
@@ -120,6 +130,47 @@ if TYPE_CHECKING:
     from omnibase_infra.protocols.protocol_event_bus_like import ProtocolEventBusLike
 
 logger = logging.getLogger(__name__)
+
+
+@cache
+def load_consumer_attach_verdict() -> ProtocolConsumerAttachVerdict:
+    """The node's verdict, built and tried once per process; an error is not kept."""
+    contract = (
+        Path(__file__).resolve().parents[1]
+        / "nodes/node_consumer_attach_verdict_compute/contract.yaml"
+    )
+    try:
+        (route,) = load_handler_class_info_from_contract(contract)
+        cls = getattr(import_module(route["handler_module"]), route["handler_class"])
+        if not isclass(cls):
+            raise TypeError("expected class")
+        instance = cls()
+        result = instance.handle(ModelConsumerAttachVerdictComputeRequest())
+        if not isinstance(result, ModelConsumerAttachVerdictComputeResult):
+            raise TypeError("invalid consumer attach trial result")
+        return instance
+    except Exception as exc:
+        raise ProtocolConfigurationError(
+            f"Cannot load {contract}: {exc}",
+            context=ModelInfraErrorContext.with_correlation(
+                transport_type=EnumInfraTransportType.FILESYSTEM,
+                operation="load_consumer_attach_verdict",
+                target_name=str(contract),
+            ),
+        ) from exc
+
+
+def effective_topic_group_id(
+    base_group_id: str, topic: str, instance_id: str | None
+) -> str:
+    """The id a bus of ``instance_id`` subscribes ``base_group_id`` on ``topic`` with."""
+    from omnibase_infra.event_bus.event_bus_kafka import limit_group_id
+
+    return limit_group_id(
+        apply_instance_discriminator(base_group_id, instance_id),
+        f".__t.{topic}",
+        f"{base_group_id}|{instance_id or ''}|{topic}",
+    )
 
 
 def _discover_contracts() -> ProtocolAutoWiringManifestLike:

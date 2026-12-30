@@ -19,9 +19,6 @@ from typing import cast
 from unittest.mock import patch
 
 from omnibase_infra.handlers.boot_readiness_checks import record_attach_gate
-from omnibase_infra.handlers.handler_consumer_attach_verdict import (
-    HandlerConsumerAttachVerdictCompute,
-)
 from omnibase_infra.models.health.model_consumer_sync_status import (
     ModelConsumerSyncStatus,
 )
@@ -30,6 +27,9 @@ from omnibase_infra.models.health.model_dispatch_deadline_status import (
 )
 from omnibase_infra.models.health.model_runtime_health_check_event import (
     ModelRuntimeHealthCheckEvent,
+)
+from omnibase_infra.nodes.node_consumer_attach_verdict_compute.handlers.handler_consumer_attach_verdict import (
+    HandlerConsumerAttachVerdictCompute,
 )
 from omnibase_infra.protocols.protocol_event_bus_like import ProtocolEventBusLike
 from omnibase_infra.runtime.auto_wiring.models.model_auto_wiring_manifest import (

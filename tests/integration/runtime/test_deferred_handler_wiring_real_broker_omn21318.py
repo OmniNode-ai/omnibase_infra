@@ -61,9 +61,11 @@ from omnibase_infra.handlers.boot_wiring_deferral import (
     make_deferred_contract_wirer,
     plan_boot_wiring_deferral,
 )
-from omnibase_infra.handlers.handler_consumer_attach_verdict import (
-    format_attach_summary,
+from omnibase_infra.runtime.models.model_contract_attach_gate_status import (
+    ModelContractAttachGateStatus,
 )
+
+format_attach_summary = ModelContractAttachGateStatus.summary_line
 from omnibase_infra.models import ModelNodeIdentity
 from omnibase_infra.runtime.auto_wiring import handler_wiring
 from omnibase_infra.runtime.auto_wiring.handler_wiring import (

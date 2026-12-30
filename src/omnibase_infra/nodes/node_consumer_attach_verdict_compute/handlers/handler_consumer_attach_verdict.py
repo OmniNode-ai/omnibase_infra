@@ -4,9 +4,6 @@
 
 from __future__ import annotations
 
-import hashlib
-from typing import TYPE_CHECKING
-
 from omnibase_infra.enums import EnumHandlerType, EnumHandlerTypeCategory
 from omnibase_infra.enums.enum_attach_grade import EnumAttachGrade
 from omnibase_infra.enums.enum_attach_reading import EnumAttachReading
@@ -59,14 +56,6 @@ from omnibase_infra.runtime.enums.enum_contract_attach_gate_phase import (
 from omnibase_infra.runtime.models.model_contract_attach_gate_status import (
     ModelContractAttachGateStatus,
 )
-from omnibase_infra.utils import apply_instance_discriminator
-from omnibase_infra.utils.util_consumer_group import KAFKA_CONSUMER_GROUP_MAX_LENGTH
-
-if TYPE_CHECKING:
-    from omnibase_infra.runtime.auto_wiring.models import (
-        ModelAutoWiringManifest,
-        ModelDiscoveredContract,
-    )
 
 
 class HandlerConsumerAttachVerdictCompute:
@@ -659,122 +648,6 @@ def grade_consumer_attach(facts: ModelConsumerAttachFacts) -> ModelAttachGrading
         uncovered_topic_count=uncovered_topic_count,
         unattached_projections=unattached_projections,
         dormant_projections=dormant_projections,
-    )
-
-
-def attach_contract_facts_of(
-    contract: ModelDiscoveredContract,
-) -> ModelAttachContractFacts:
-    """The facts of one contract, as it is declared."""
-    return ModelAttachContractFacts(
-        name=contract.name,
-        subscribe_topics=contract.event_bus.subscribe_topics
-        if contract.event_bus
-        else (),
-        plugin_managed=bool(contract.event_bus and contract.event_bus.plugin_managed),
-        has_handler_routing=contract.handler_routing is not None,
-    )
-
-
-def attach_contract_facts(
-    manifest: ModelAutoWiringManifest,
-) -> tuple[ModelAttachContractFacts, ...]:
-    """The facts of every contract of ``manifest``, in its order, none left out."""
-    return tuple(attach_contract_facts_of(contract) for contract in manifest.contracts)
-
-
-def contract_is_required(contract: ModelDiscoveredContract) -> bool:
-    """Whether readiness requires ``contract``, as ``grade_attach_readiness`` rules.
-
-    It does when the boot interleave attaches it (handler routing, not managed
-    by a plugin) and it subscribes a command topic.
-    """
-    facts = attach_contract_facts_of(contract)
-    return bool(grade_attach_readiness((facts,), (), ()).required_contracts)
-
-
-def format_attach_summary(status: ModelContractAttachGateStatus) -> str:
-    """One line naming how many contracts attached and which are not.
-
-    Emitted on every transition and on every ``/ready`` scrape of a blocked
-    lane, so the blocking contract names are readable without parsing JSON.
-    """
-    attached = len(status.attached_contracts)
-    required = len(status.required_contracts)
-    parts = [f"{attached}/{required} contracts attached"]
-    for label, names in (
-        ("failed", status.failed_contracts),
-        ("not_ready", status.not_ready_contracts),
-        ("pending", status.pending_contracts),
-    ):
-        if names:
-            parts.append(f"{label}=[{', '.join(names)}]")
-    return ", ".join([*parts, *filter(None, [status.failure])])
-
-
-def limit_group_id(
-    instance_discriminated_id: str, topic_suffix: str, hash_input: str
-) -> str:
-    """The group id with its topic suffix, held to Kafka's 255-character limit."""
-    effective_group_id = f"{instance_discriminated_id}{topic_suffix}"
-
-    # Enforce Kafka's 255-char group_id limit on the *final* ID (after
-    # both instance discriminator and topic suffix have been applied).
-    # apply_instance_discriminator() enforces the limit on its own output,
-    # but the topic suffix added above can push the total over the max.
-    #
-    # Truncation strategy: preserve the topic suffix for debuggability.
-    #
-    # The group ID has the structure: {prefix}{topic_suffix} where the
-    # prefix is the instance-discriminated base ID and topic_suffix is
-    # ".__t.{topic}".  Naive truncation from the right destroys the
-    # topic suffix, making it impossible to tell which topic a consumer
-    # group belongs to when inspecting Kafka admin tools.
-    #
-    # Instead, we:
-    #   1. Extract the topic suffix (.__t.{topic})
-    #   2. Compute available space for the prefix: max - len(suffix) - 1 - 8
-    #      (1 for underscore separator, 8 for hash)
-    #   3. Truncate the prefix, append _<hash>, then re-append the suffix
-    #   4. If even the suffix + hash alone exceed max length, fall back to
-    #      a full hash truncation without suffix preservation
-    # Truncation logic is tested in TestKafkaEventBusInstanceDiscriminator:
-    #   test_effective_group_id_enforces_max_length (basic case)
-    #   test_truncation_with_very_long_topic_name (suffix near limit)
-    #   test_truncation_hash_fallback_path (suffix exceeds limit)
-    #   test_truncation_preserves_topic_suffix_when_possible
-    if len(effective_group_id) > KAFKA_CONSUMER_GROUP_MAX_LENGTH:
-        hash_suffix = hashlib.sha256(hash_input.encode()).hexdigest()[:8]
-
-        # Try to preserve topic suffix for debuggability
-        # hash_overhead = 1 (underscore) + 8 (hash hex chars) = 9
-        hash_overhead = 9
-        available_for_prefix = (
-            KAFKA_CONSUMER_GROUP_MAX_LENGTH - len(topic_suffix) - hash_overhead
-        )
-
-        if available_for_prefix > 0:
-            # Suffix-preserving truncation: {truncated_prefix}_{hash}{topic_suffix}
-            truncated_prefix = instance_discriminated_id[:available_for_prefix]
-            effective_group_id = f"{truncated_prefix}_{hash_suffix}{topic_suffix}"
-        else:
-            # Topic suffix + hash alone exceed max length; fall back to
-            # plain prefix truncation without suffix preservation.
-            max_prefix_length = KAFKA_CONSUMER_GROUP_MAX_LENGTH - hash_overhead
-            effective_group_id = (
-                f"{effective_group_id[:max_prefix_length]}_{hash_suffix}"
-            )
-    return effective_group_id
-
-
-def effective_topic_group_id(
-    base_group_id: str, topic: str, instance_id: str | None
-) -> str:
-    """The id a bus of ``instance_id`` subscribes ``base_group_id`` on ``topic`` with."""
-    return limit_group_id(
-        apply_instance_discriminator(base_group_id, instance_id),
-        f".__t.{topic}",
-        f"{base_group_id}|{instance_id or ''}|{topic}",
     )
 
 

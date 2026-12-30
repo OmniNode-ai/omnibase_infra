@@ -8,14 +8,14 @@ from typing import Any
 
 import pytest
 
-from omnibase_infra.handlers.handler_consumer_attach_verdict import (
-    HandlerConsumerAttachVerdictCompute,
-)
 from omnibase_infra.models.health.model_consumer_attach_verdict_compute_request import (
     ModelConsumerAttachVerdictComputeRequest,
 )
 from omnibase_infra.models.health.model_runtime_health_dimension import (
     ModelRuntimeHealthDimension,
+)
+from omnibase_infra.nodes.node_consumer_attach_verdict_compute.handlers.handler_consumer_attach_verdict import (
+    HandlerConsumerAttachVerdictCompute,
 )
 from omnibase_infra.protocols.protocol_consumer_attach_verdict import (
     ProtocolConsumerAttachVerdict,

@@ -8,6 +8,7 @@ subscribes, and the monitor the kernel builds.
 
 from __future__ import annotations
 
+from hashlib import sha256
 from uuid import uuid4
 
 import pytest
@@ -15,12 +16,14 @@ import pytest
 from omnibase_infra.event_bus.event_bus_inmemory import EventBusInmemory
 from omnibase_infra.event_bus.event_bus_kafka import EventBusKafka
 from omnibase_infra.event_bus.models.config import ModelKafkaEventBusConfig
-from omnibase_infra.handlers.handler_consumer_attach_verdict import (
+from omnibase_infra.nodes.node_consumer_attach_verdict_compute.handlers.handler_consumer_attach_verdict import (
     HandlerConsumerAttachVerdictCompute,
-    attach_contract_facts,
 )
 from omnibase_infra.runtime.auto_wiring.discovery import discover_contracts
 from omnibase_infra.runtime.auto_wiring.models import ModelAutoWiringManifest
+from omnibase_infra.runtime.health.contract_attach_readiness_gate import (
+    attach_contract_facts,
+)
 from omnibase_infra.services import service_runtime_health_monitor as monitor_module
 
 pytestmark = pytest.mark.unit
@@ -56,6 +59,30 @@ def test_the_monitor_expects_the_group_id_the_bus_subscribes(
 
         assert expected == subscribed
         assert len(expected) <= 255
+
+
+def test_an_explicit_instance_id_keeps_each_callers_own_hash_input() -> None:
+    bus = EventBusKafka(
+        config=ModelKafkaEventBusConfig(
+            bootstrap_servers="broker.invalid:9092", instance_id="configured"
+        )
+    )
+    base = "g" * 300
+    topic = ".".join(("onex", "cmd", "test", "attach", "v1"))
+
+    subscribed = bus._resolve_effective_group_id(
+        base, topic, uuid4(), (topic, base), instance_id="explicit"
+    )
+    expected = monitor_module.effective_topic_group_id(base, topic, "explicit")
+
+    # The bus discriminates by the given instance and hashes by the configured
+    # one; the monitor uses the given one for both.
+    def digest(instance: str) -> str:
+        return sha256(f"{base}|{instance}|{topic}".encode()).hexdigest()[:8]
+
+    assert f"_{digest('configured')}.__t." in subscribed
+    assert f"_{digest('explicit')}.__t." in expected
+    assert len(subscribed) == len(expected) == 255
 
 
 async def _runtime_monitor() -> monitor_module.ServiceRuntimeHealthMonitor:

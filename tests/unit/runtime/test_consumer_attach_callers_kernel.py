@@ -18,7 +18,7 @@ import aiohttp
 import pytest
 
 from omnibase_infra.event_bus.event_bus_inmemory import EventBusInmemory
-from omnibase_infra.handlers.handler_consumer_attach_verdict import (
+from omnibase_infra.nodes.node_consumer_attach_verdict_compute.handlers.handler_consumer_attach_verdict import (
     HandlerConsumerAttachVerdictCompute,
 )
 from omnibase_infra.protocols.protocol_consumer_attach_verdict import (
@@ -32,6 +32,7 @@ from omnibase_infra.runtime.service_kernel import bootstrap
 from omnibase_infra.services.health_checker import ServiceHealth
 from omnibase_infra.services.service_runtime_health_monitor import (
     ServiceRuntimeHealthMonitor,
+    load_consumer_attach_verdict,
 )
 from tests.conftest import check_service_registry_available
 from tests.helpers.application_db_topology import configure_projection_dsns
@@ -85,6 +86,7 @@ async def _boot(
     kafka: bool,
     monitor_fails: bool = False,
     probe_health: bool = False,
+    expected_exit: int = 0,
 ) -> _Seen:
     seen = _Seen()
     gate_class, monitor_class = _recorders(seen, monitor_fails=monitor_fails)
@@ -166,7 +168,7 @@ async def _boot(
         for p in reversed(patches):
             p.stop()
         await bus.close()
-    assert exit_code == 0
+    assert exit_code == expected_exit
     return seen
 
 
@@ -242,3 +244,27 @@ async def test_a_monitor_that_fails_to_start_leaves_the_gate_grading(
     ((gate, _, kwargs),) = seen.gates
     assert isinstance(_verdict_of(kwargs), HandlerConsumerAttachVerdictCompute)
     _assert_gate_grades(gate)
+
+
+@pytest.mark.parametrize("kafka", [False, True])
+@pytest.mark.asyncio
+async def test_a_verdict_contract_that_cannot_be_read_stops_the_boot(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    mock_wire_infrastructure: MagicMock,
+    caplog: pytest.LogCaptureFixture,
+    kafka: bool,
+) -> None:
+    # The loader finds the contract beside the monitor; here there is none.
+    monkeypatch.setattr(
+        f"{_MONITOR}.__file__", str(tmp_path / "gone" / "services" / "monitor.py")
+    )
+    load_consumer_attach_verdict.cache_clear()
+    try:
+        seen = await _boot(monkeypatch, tmp_path, kafka=kafka, expected_exit=1)
+    finally:
+        load_consumer_attach_verdict.cache_clear()
+
+    assert not seen.monitors
+    assert not seen.gates
+    assert str(tmp_path / "gone" / "nodes") in caplog.text
