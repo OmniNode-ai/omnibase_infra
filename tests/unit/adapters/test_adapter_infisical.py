@@ -813,6 +813,18 @@ class TestAdapterInfisicalDeleteSecret:
             adapter.delete_secret("CRED_KEY")
 
 
+@pytest.mark.parametrize(
+    ("name", "problem"),
+    [("", "be empty"), ("   ", "be empty"), (" KEY ", "have surrounding whitespace")],
+)
+def test_delete_secret_refuses_a_malformed_name(
+    adapter_config: ModelInfisicalAdapterConfig, name: str, problem: str
+) -> None:
+    adapter = AdapterInfisical(adapter_config)
+    with pytest.raises(SecretResolutionError, match=f"must not {problem}"):
+        adapter.delete_secret(name)
+
+
 class TestGetSecretLoginRefused:
     """get_secret re-logs in once on 401/403 and retries the read once."""
 
