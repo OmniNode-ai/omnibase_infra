@@ -9,6 +9,14 @@ delivers: [AC10]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
+context:
+  ac_binding_provenance:
+    dod-omn28279-code-jobs-final-tests-vendored:
+      - label: "AC10"
+        criterion_hash: "e7a7f664205dc13ecff1996780ffb860d61140ed0c573065565e6a62a3093d8d"
+        proposed_by: "lane=q-rsd-codejobcolumn-0105r2"
+        accepted_by: "lane=q-rsd-columnreader-0300"
+        accepted_at: "2026-12-30T04:26:49Z"
 requirements:
   - id: req-omn28279-code-job-counts-table
     statement: The table the code job count is written to is vendored, fenced and granted.
