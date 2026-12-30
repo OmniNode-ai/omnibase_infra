@@ -88,8 +88,8 @@
 # must not be) surfaced as an input here — set it as a repo/environment
 # variable to halt every run without touching this file.
 #
-# WINDOW SIZING — window_seconds=1800 deliberately EQUALS the 30-minute cron
-# interval. Unlike the lookback windows on the sibling sweeps (which
+# WINDOW SIZING — window_seconds defaults to 1800, the interval the lab alarm's
+# CronJob runs at. Unlike the lookback windows on the sibling sweeps (which
 # intentionally exceed their interval so a missed run never drops an event),
 # this measurement is a RATE, not a backlog scan: overlapping windows would
 # double-count arrivals across consecutive runs and inflate the apparent rate.
@@ -105,13 +105,12 @@
 name: DLQ Depth Monitor
 
 on:
-  schedule:
-    # Every 30 minutes; window_seconds below matches exactly (see WINDOW SIZING).
-    - cron: '*/30 * * * *'
+  # No schedule (OMN-24939). The periodic measurement is the dlq-depth condition of the lab alarm node
+  # (omnimarket node_lab_alarm), which the lab runs as a CronJob. This workflow runs by hand only.
   workflow_dispatch:
     inputs:
       window_seconds:
-        description: 'Arrival-measurement window in seconds. Keep equal to the cron interval for scheduled runs.'
+        description: 'Arrival-measurement window in seconds. Defaults to 1800.'
         required: false
         default: '1800'
       topic_prefix:
