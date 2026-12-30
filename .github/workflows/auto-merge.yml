@@ -291,6 +291,99 @@ jobs:
             echo "hold=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # Report only (OMN-26671): asks the proof gate node, the one omnimarket's arming step asks, whether the pull
+      # request carries a lab proof at its live head, and records the answer. No arming step reads it. A refusal is one
+      # warning annotation titled proof-gate-refusal; a day's count is the distinct pr and head pairs that carry it.
+      # An answer that could not be read is titled proof-gate-unread and is counted apart.
+      - name: Fetch the proof gate node (report only)
+        if: steps.resolve.outputs.skip != 'true' && steps.hold_gate.outputs.hold == 'false'
+        continue-on-error: true
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          repository: OmniNode-ai/omnimarket
+          ref: dev-20261230204302-a9f5768fdd5b
+          path: .proof-gate-node
+          persist-credentials: false
+
+      - name: Ask the proof gate node (report only)
+        id: proof_gate_report
+        if: steps.resolve.outputs.skip != 'true' && steps.hold_gate.outputs.hold == 'false'
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ steps.resolve.outputs.pr }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+          unread() {
+            echo "::warning title=proof-gate-unread::repo=${REPO#*/} pr=${PR} reason=$1"
+            exit 0
+          }
+          work="$(mktemp -d "${RUNNER_TEMP:?}/proof-gate.XXXXXX")" || unread no_work_folder
+          # The head, the author, the fork state and every comment with its author are read in one paged call.
+          query="$(cat <<'GQL'
+          query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
+            repository(owner: $owner, name: $name) {
+              pullRequest(number: $number) {
+                headRefOid baseRefName isDraft isCrossRepository body author { login }
+                comments(first: 100, after: $endCursor) {
+                  totalCount pageInfo { hasNextPage endCursor } nodes { author { login } body }
+                }
+              }
+            }
+          }
+          GQL
+          )"
+          gh api graphql --paginate -f query="$query" -f owner="${REPO%/*}" -f name="${REPO#*/}" -F number="$PR" \
+            > "${work}/pr_pages.json" || unread pull_request_text
+          # Complete means: one head over all pages, no page left, and as many comments as the server counts.
+          jq -s -e '
+            [.[].data.repository.pullRequest] as $p
+            | [$p[].comments.nodes[]] as $c
+            | if ($p | length) > 0
+                and ([$p[].headRefOid] | unique | length) == 1
+                and ($p | last | .comments.pageInfo.hasNextPage) == false
+                and all($p[]; .comments.totalCount == ($c | length))
+              then $p[0] | {head: .headRefOid, base: .baseRefName, draft: .isDraft, author: .author.login,
+                is_cross_repository: .isCrossRepository, body: .body,
+                comments: [$c[] | {author: .author.login, body: .body}]}
+              else error("the comments read are not the complete list") end
+            ' "${work}/pr_pages.json" > "${work}/pr_read.json" || unread text_not_complete
+          head="$(jq -r '.head' "${work}/pr_read.json")"
+          base="$(jq -r '.base' "${work}/pr_read.json")"
+          if [ "$(jq -r '.draft' "${work}/pr_read.json")" = "true" ]; then
+            echo "proof gate not asked: PR #${PR} is a draft"
+            exit 0
+          fi
+          refusal() {
+            echo "::warning title=proof-gate-refusal::repo=${REPO#*/} pr=${PR} head=${head} reasons=$1"
+            exit 0
+          }
+          if [ "$(jq -r '.is_cross_repository' "${work}/pr_read.json")" = "true" ]; then
+            refusal from_a_fork
+          fi
+          gh api "repos/${REPO}/pulls/${PR}/files" --paginate --jq '.[].filename' \
+            | jq -R -s 'split("\n") | map(select(length > 0))' > "${work}/pr_files.json" || unread changed_files
+          head_after="$(gh pr view "$PR" --repo "$REPO" --json headRefOid --jq '.headRefOid')" || unread head_again
+          [ "$head_after" = "$head" ] || unread head_moved
+          jq -s '(.[0] | del(.head, .base, .draft)) + {files: .[1]}' "${work}/pr_read.json" "${work}/pr_files.json" \
+            > "${work}/pr_text.json" || unread pull_request_text
+          if ! python3 -c "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('pydantic') else 1)"; then
+            python3 -m pip install --quiet "pydantic>=2" || unread node_dependency
+          fi
+          answer="$(cd .proof-gate-node && PYTHONPATH=src python3 -m omnimarket.nodes.node_landing_proof_gate_compute \
+            --repo "${REPO#*/}" --number "$PR" --base "$base" --head "$head" \
+            --pr-text-file "${work}/pr_text.json" --no-ledger --clone "${GITHUB_WORKSPACE:?}" || true)"
+          echo "proof gate for PR #${PR} at ${head}: ${answer}"
+          verdict="$(printf '%s' "$answer" | jq -r '.answer // empty')" || verdict=""
+          reasons="$(printf '%s' "$answer" | jq -r '[.reasons[]?.code] | join(",")')" || reasons=""
+          case "$verdict" in
+            PROVEN) echo "::notice title=proof-gate-report::repo=${REPO#*/} pr=${PR} head=${head} answer=PROVEN" ;;
+            DRAFT) refusal "$reasons" ;;
+            *) unread no_answer ;;
+          esac
+
       - name: Enable auto-merge
         if: >-
           steps.resolve.outputs.skip != 'true' &&

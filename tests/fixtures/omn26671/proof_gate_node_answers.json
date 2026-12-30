@@ -1,0 +1,14 @@
+{
+  "_provenance": {
+    "source": "python -m omnimarket.nodes.node_landing_proof_gate_compute at tag dev-20261230204302-a9f5768fdd5b, on a made-up pull request text",
+    "captured_utc": "2026-12-30T21:00:14Z"
+  },
+  "known_good": {
+    "exit_code": 0,
+    "stdout": "{\"answer\":\"PROVEN\",\"reasons\":[],\"exempt\":\"\",\"proof\":\"head\",\"ledger_checked\":false}\n"
+  },
+  "known_bad": {
+    "exit_code": 1,
+    "stdout": "{\"answer\":\"DRAFT\",\"reasons\":[{\"code\":\"lab_line_missing\",\"item\":\"a Lab line naming a commit\",\"detail\":\"\"}],\"exempt\":\"\",\"proof\":\"\",\"ledger_checked\":false}\n"
+  }
+}

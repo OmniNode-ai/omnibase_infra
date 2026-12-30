@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: 1.0.0
+ticket_id: OMN-26671
+title: The arming workflow reports the proof gate node's answer for each pull request
+summary: >-
+  The arming workflow asks omnimarket's proof gate node at the live head and records the answer. No arming step reads it. A later change makes the answer binding. No criterion of the ticket is delivered here.
+delivers: []
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+evidence_requirements:
+  - kind: tests
+    description: The report step's own script is run with a stand-in gh and a stand-in node.
+    command: uv run --frozen pytest tests/ci/test_auto_merge_proof_gate_report.py -q
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn26671-arming-reports-proof-gate
+    description: >-
+      The arming workflow asks the proof gate node and records its answer without gating on it. This delivers none of the ticket's criteria, which need a refusal.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_auto_merge_proof_gate_report.py -q
+        cwd: .
