@@ -230,8 +230,8 @@ runs:
         GIT_FETCH_TOKEN: ${{ inputs.github-token }}
       run: |
         if [ -n "${GIT_FETCH_TOKEN}" ]; then
-          # OMN-21765: the token goes to git as a header in the environment. An
-          # address that carries it reaches the command line of git remote-https.
+          # OMN-21765: the token goes to git as a header in the environment, and
+          # the fetch address stays plain.
           # Appended after any GIT_CONFIG_* already set; the empty value drops a
           # persisted header, so git never sends two.
           git_auth="$(printf 'x-access-token:%s' "${GIT_FETCH_TOKEN}" | base64 | tr -d '\n')"
@@ -243,7 +243,7 @@ runs:
           export "GIT_CONFIG_VALUE_$((git_config_index + 1))=AUTHORIZATION: basic ${git_auth}"
           export GIT_CONFIG_COUNT="$((git_config_index + 2))"
           echo "git github.com fetches: authenticated (http extraheader)"
-          # The script would put a token it sees inside the address.
+          # git is signed in here, so the script is handed no token.
           unset GIT_FETCH_TOKEN
         fi
         "${GITHUB_ACTION_PATH}/../../../scripts/ci/ensure_ci_env.sh"
@@ -283,8 +283,8 @@ runs:
         # GIT_CONFIG_* env vars below, so nothing writes the token to a persistent
         # gitconfig on the self-hosted runner. (OMN-12432)
         if [ -n "${GIT_FETCH_TOKEN}" ]; then
-          # OMN-21765: the token goes to git as a header in the environment. An
-          # address that carries it reaches the command line of git remote-https.
+          # OMN-21765: the token goes to git as a header in the environment, and
+          # the fetch address stays plain.
           # Appended after any GIT_CONFIG_* already set; the empty value drops a
           # persisted header, so git never sends two.
           git_auth="$(printf 'x-access-token:%s' "${GIT_FETCH_TOKEN}" | base64 | tr -d '\n')"

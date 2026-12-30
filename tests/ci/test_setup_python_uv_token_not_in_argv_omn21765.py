@@ -3,9 +3,8 @@
 
 """OMN-21765 AC4: no command line carries the token when git fetches a package.
 
-``setup-python-uv`` authenticates the git fetches ``uv sync`` makes. A token
-written inside the address reaches the command line of ``git remote-https``,
-which ``ps`` shows to every login on the runner host.
+``setup-python-uv`` authenticates the git fetches ``uv sync`` makes. git takes
+the token as a header from the environment, and no command line holds it.
 
 Each case runs the text of a step of the action, unchanged, with a made-up
 token. ``uv`` is a stub that makes one ``git fetch`` of a github.com address.

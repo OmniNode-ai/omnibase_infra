@@ -802,7 +802,7 @@ def test_setup_python_uv_authenticates_git_fetches() -> None:
     run_script = install_step["run"]
     assert 'if [ -n "${GIT_FETCH_TOKEN}" ]; then' in run_script
     assert "http.https://github.com/.extraheader" in run_script
-    # OMN-21765: never inside the address, which reaches git's command line.
+    # OMN-21765: the fetch address holds no credential.
     assert "@github.com" not in run_script
     # Token must never be written to a persistent global gitconfig on the runner.
     assert "git config --global http.https" not in run_script
