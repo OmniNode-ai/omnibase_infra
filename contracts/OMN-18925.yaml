@@ -2,7 +2,7 @@ schema_version: "1.0.0"
 ticket_id: OMN-18925
 title: The Bifrost delegation render writes no output limit into a backend row
 summary: >-
-  The render copied the output limit of a lane binding into the rendered backend rows. It now writes none: not for a rebound base backend, an added one, a dark one or a dogfood fault route. A value the base contract declares is left as written. The reader of the rendered contract fills its own default for a row without one, so the limit that follows from the model and its served window (AC47) is not delivered here. The other criteria of this epic are not bound here.
+  The render copied the output limit of a lane binding into the rendered backend rows. It now writes none: not for a rebound base backend, an added one, a dark one or a dogfood fault route. A value the base contract declares is left as written. A reader of the rendered contract gives such a row the documented maximum output of its model, or the declared catalogue fallback. The limit that follows from the model and its served window (AC47) is not delivered here. The other criteria of this epic are not bound here.
 delivers: [AC60]
 is_seam_ticket: false
 interface_change: false
@@ -34,6 +34,12 @@ requirements:
       - id: AC21
         statement: >-
           AC21: a delegate receipt left in_flight after its client process ended is closed by the next delegate run on the same host as 'client ended before recording', naming the seconds since dispatch and taking the outcome from workflow_result.json when that file exists -- falsifier: a unit test that writes a stale in_flight receipt and runs the closing step fails while the receipt still reads in_flight
+  - id: req-omn18925-core-pin-4deb63acedea
+    statement: The core this repository pins carries the delegation wire change.
+    acceptance:
+      - id: AC59
+        statement: >-
+          AC59: isolated: the delegation inference intent lets a producer name no output limit, carries a call time above 600 seconds and refuses one that is not a finite number of at least one second, and a successful inference response can say that no token arrived in parts from the model it names -- falsifier: uv run pytest tests/unit/models/delegation/wire/test_omn18925_intent_limits_and_silent_model.py -q in omnibase_core fails at the merge base and passes on the change
   - id: req-omn18925-render-no-row-limit
     statement: The delegation render writes no output limit into a backend row.
     acceptance:
@@ -121,6 +127,26 @@ dod_evidence:
       - check_type: command
         check_value: >-
           bash -o pipefail -c 'kubectl -n "${RUNTIME_NAMESPACE:?}" exec deploy/omninode-runtime -- python -c "from omnibase_infra.handlers.store_delegate_stale_receipt import close_stale_receipts"'
+        cwd: .
+  - id: dod-omn18925-core-pin-4deb63acedea
+    description: >-
+      The delegation wire records are sent through the event envelope with the core this repository pins (AC59). The core tag test reads the declared pin, the lock identity and the compatible range at core dev-20261229235805-4deb63acedea, the guard caller and the dependency-pins caller name the same tag, and the runner image identity lock matches the new shared environment digest. The ephemeral runner pool test reads the compose image tag against that lock. Red at the merge base, green on this head.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC59]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/runtime/test_omn18925_pinned_core_inference_limits.py tests/ci/test_core_dev_tag_pin_omn17427.py tests/ci/test_imperative_guard_pin_repaired_omn23544.py tests/ci/test_dependency_pins_hook_exemption_omn23246.py tests/ci/test_runner_image_identity.py tests/ci/test_runner_ephemeral_h051_pool_omn19998.py -n 0 -q -p no:cacheprovider
+        cwd: .
+  - id: dod-omn18925-deploy-runner-image-tag
+    description: >-
+      The ephemeral runner compose file renders, through docker compose config, the runner image tag that docker/runners/runner-image.lock.json names (read at check time, never a literal); a stale tag makes the grep fail.
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: "GITHUB_ORG_URL=x LLM_ENDPOINT_CIDR_ALLOWLIST=x LOCAL_LLM_SHARED_SECRET=x RUNNER_LAB_HOST_TABLE=x RUNNER_MEM_LIMIT_HP051_OMNIBASE_CI_RUNNER=1g RUNNER_STORE_BOOTSTRAP=x RUNNER_STORE_READER=x UV_HTTP_TIMEOUT=1 docker compose -f docker/docker-compose.runners-hp051-omnibase-ci-runner-ephemeral.yml config --images 2>/dev/null | grep -Fxq \"omninode-runner-hp051-omnibase-ci-runner:v$(python3 -c \"import json; d = json.load(open('docker/runners/runner-image.lock.json')); print('%d-%s' % (d['image_version'], d['identity_digest']))\")\""
         cwd: .
   - id: dod-omn18925-render-no-row-limit
     description: Red at the merge base (rendered rows carry the limit of the lane), green on this head.

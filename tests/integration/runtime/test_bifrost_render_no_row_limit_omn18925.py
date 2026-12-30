@@ -226,3 +226,16 @@ def test_a_limit_the_base_declares_is_left_as_the_base_wrote_it(
 
     assert rows["local-declared"]["max_tokens"] == _BASE_DECLARED_LIMIT
     assert rows["cloud-frontier"]["max_tokens"] == _BASE_DECLARED_LIMIT
+
+
+def test_a_dark_rung_keeps_the_limit_the_base_declares(tmp_path: Path) -> None:
+    rows = _render(
+        tmp_path,
+        [
+            _binding("local-declared", serving=False),
+            _added("local-second-host"),
+        ],
+    )
+
+    assert rows["local-declared"]["endpoint_url"] is None
+    assert rows["local-declared"]["max_tokens"] == _BASE_DECLARED_LIMIT
