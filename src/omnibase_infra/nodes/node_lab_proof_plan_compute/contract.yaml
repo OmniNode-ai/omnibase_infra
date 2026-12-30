@@ -36,7 +36,7 @@ node_name: "node_lab_proof_plan_compute"
 contract_version:
   major: 1
   minor: 0
-  patch: 1
+  patch: 2
 node_version:
   major: 1
   minor: 0
@@ -81,7 +81,7 @@ handler_routing:
       handler:
         name: "HandlerLabProofPlan"
         module: "omnibase_infra.nodes.node_lab_proof_plan_compute.handlers.handler_lab_proof_plan"
-      description: "Target-ref manifest, lane census host registry, lock, Compose hashes and broker/fleet declarations to canonical desired state (OMN-22152)"
+      description: "Target-ref manifest, lane census host registry, lock, Compose hashes and broker/fleet declarations to canonical desired state (OMN-22152). A runner pool declared at zero runners gets no pool row and no container rows, even when its Compose services remain (OMN-28604)"
       supported_operations: ["lab_desired_state.render"]
       input_model:
         name: "ModelLabDesiredStateRenderRequest"

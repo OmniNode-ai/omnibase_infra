@@ -145,6 +145,29 @@ def test_a_handler_its_contract_names_is_accepted(tmp_path: Path) -> None:
     assert done.returncode == 0, done.stderr
 
 
+@pytest.mark.parametrize(
+    ("named", "returncode"),
+    [("HandlerPick", 0), ("HandlerPicked", 1)],
+    ids=["the_named_class", "another_class"],
+)
+def test_a_shared_handler_needs_a_contract_that_names_its_class(
+    tmp_path: Path, named: str, returncode: int
+) -> None:
+    """OMN-28714: the shared handlers folder is a handler's home when a node contract names it."""
+    shared = "src/pkg/handlers/handler_pick.py"
+    done = _judge(
+        tmp_path,
+        {
+            "src/pkg/nodes/node_pick_compute/contract.yaml": (
+                f"handler:\n  module: pkg.handlers.handler_pick\n  class: {named}\n"
+            ),
+            shared: "class HandlerPick:\n    def handle(self, rows):\n        return rows[:3]\n",
+        },
+    )
+    assert done.returncode == returncode, done.stderr
+    assert (f"{shared}:2: [logic-outside-nodes] " in done.stderr) == bool(returncode)
+
+
 @pytest.mark.live_contact(
     "tests/ci/fixtures/ci_live_contact/canonical_architecture_merged_change_omn28642.json"
 )
