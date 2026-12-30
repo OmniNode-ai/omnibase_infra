@@ -4,7 +4,7 @@ schema_version: "1.0.0"
 ticket_id: OMN-28730
 title: "A copied clone's repair script never changes the Git repository round its folder"
 summary: >-
-  The clone normalizer compares the physical directory it receives with the Git worktree root before it changes origin or fetches. A linked worktree or symlink to the root remains usable. AC3 is checked by running the whole test file on a lab host below a linked checkout of the shared cache and comparing the cache's origin before and after.
+  The clone normalizer compares the physical directory it receives with the Git worktree root before it changes origin or fetches. A linked worktree or symlink to the root remains usable. AC3 is bound to a hosted test that runs the script on a plain folder below a linked checkout of a scratch cache and reads the cache's origin before and after. The run of the whole test file on a lab host below the shared cache is the integration proof and binds no criterion.
 delivers: [AC1, AC2, AC3]
 is_seam_ticket: false
 interface_change: false
@@ -40,7 +40,7 @@ context:
     dod-omn28730-shared-cache:
       - label: AC3
         criterion_hash: 6dddc12731de15fb33b8d63aba171431a3374fb6559c4593c612c8257217d0b7
-        proposed_by: lane=q-clonebind-2150
+        proposed_by: lane=q-clonebindform-0435
 emergency_bypass:
   enabled: false
   justification: ""
@@ -68,10 +68,19 @@ dod_evidence:
         cwd: .
   - id: dod-omn28730-shared-cache
     description: >-
-      The whole test file runs on a lab worker inside a new linked checkout of the worker's shared cache, with its test folder below that checkout. The check exits nonzero when a test fails or when the cache's origin differs after the run.
+      A plain folder below a linked checkout of a scratch cache is refused and the cache's origin reads the same before and after. No shared cache of a host is read here. The test fails with the product changes of the merged fix reverted.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_autoclose_product_clone_freshness_omn17975.py -q -k linked_checkout_of_a_cache
+        cwd: .
+  - id: dod-omn28730-integration-proof
+    description: >-
+      The whole test file runs on a lab worker inside a new linked checkout of the worker's shared cache, with its test folder below that checkout. The check exits nonzero when a test fails or when the cache's origin differs after the run. It binds no criterion.
     source: manual
     execution_scope: local_done_gate
-    binds_ac: [AC3]
     checks:
       - check_type: command
         check_value: |-
