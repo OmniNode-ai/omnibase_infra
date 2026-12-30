@@ -1,0 +1,60 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: "1.0.0"
+ticket_id: OMN-17446
+title: "Contract discovery loads lifecycle_hooks, so a declared start hook runs"
+summary: >-
+  The kernel reads lifecycle_hooks from each discovered contract, and discovery never loaded the field. This is the runtime half of the tenant registry writer's start fill; the fill itself is in omnimarket.
+delivers: [AC8]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn17446-start-hook-runs
+    statement: A start hook the writer's contract declares is discovered and run by the runtime.
+    acceptance:
+      - id: AC8
+        statement: "AC8: when the tenant registry writer starts, every tenant on the compacted tenant events topic that has no mirror row is written to the mirror and the count filled is reported, and a mirror that already holds them reports zero -- falsifier: uv run pytest tests/test_omn17446_mirror_fills_at_start.py -q --no-cov in omnimarket fails at the merge base"
+evidence_requirements:
+  - kind: tests
+    description: Run the lifecycle hook discovery tests.
+    command: uv run --frozen pytest tests/unit/runtime/auto_wiring/test_omn17446_contract_lifecycle_hooks.py -q --no-cov
+context:
+  ac_binding_provenance:
+    dod-omn17446-start-hook-discovered:
+      - label: AC8
+        criterion_hash: 1924e1e0f91d9908d5224b3e3e0db2c109cdd46c3de095e7a1f9012256b7d9ae
+        proposed_by: lane=q-starthook17446-2310
+        accepted_by: lane=q-rd7089-1035
+        accepted_at: "2026-12-29T10:10:00Z"
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn17446-start-hook-discovered
+    description: >-
+      The runtime half of AC8: a contract's lifecycle_hooks are discovered and its on_start hook is run by the lifecycle executor. The fill itself is proven by the omnimarket test.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC8]
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/runtime/auto_wiring/test_omn17446_contract_lifecycle_hooks.py -q --no-cov
+        cwd: .
+  - id: dod-omn17446-deploy-head-content
+    description: >-
+      Deploy-gate evidence, read from the pushed head on GitHub rather than from the working tree: discovery passes lifecycle_hooks to the discovered contract.
+    source: manual
+    checks:
+      - check_type: command
+        check_value: "gh api repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/runtime/auto_wiring/discovery.py?ref=$(git rev-parse HEAD) --jq .content | base64 -d | grep 'lifecycle_hooks=raw.get' > /dev/null"
+        cwd: .
+  - id: dod-omn17446-integration-proof
+    description: Run the hook tests at the pushed revision on a lab worker. It binds no criterion.
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: 'env PYTHONDONTWRITEBYTECODE=1 onex lab-work run --bus-lane dev --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane q-starthook17446-2310 --kind test -- env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/unit/runtime/auto_wiring/test_omn17446_contract_lifecycle_hooks.py tests/unit/runtime/auto_wiring/test_lifecycle_hooks.py -q --no-cov -n 0 -p no:randomly'
+        cwd: .

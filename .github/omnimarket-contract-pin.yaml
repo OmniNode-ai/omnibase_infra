@@ -32,4 +32,4 @@
 # An `Omnimarket-Source-Ref: <ref>` PR-body trailer still overrides this pin for
 # cross-repo co-development (OMN-15703's escape hatch, unchanged).
 repository: OmniNode-ai/omnimarket
-omnimarket_contract_ref: 408b9790337c37683dc362205a53d929816cf65b
+omnimarket_contract_ref: e673d7c8db439769dda6f218db960319451b4596

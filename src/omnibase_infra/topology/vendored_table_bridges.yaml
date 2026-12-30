@@ -70,16 +70,6 @@
   prefix: ""
   opts: {access: read_write, role: exemplar_registry}
   tables: [exemplar_registry]
-# OMN-28328: infra vendors criterion_readings (node_projection_criterion_reading
-# 0000) ahead of the omnimarket node. The node's writer declares access write, so
-# the runtime refuses it without SELECT, INSERT and UPDATE. Retired when the
-# omnimarket pin carries node_projection_criterion_reading.
-- ticket: OMN-28328
-  node: node_projection_criterion_reading
-  create: 0000_create_criterion_readings.sql
-  prefix: ""
-  opts: {access: write, role: criterion_reading}
-  tables: [criterion_readings]
 # OMN-28369: infra vendors required_contexts (node_projection_required_contexts 0001)
 # ahead of the omnimarket db_io block (omnimarket#9192); 0002 grants omninode_runtime
 # SELECT, INSERT, UPDATE and no DELETE. Retired when the omnimarket pin declares the table.
@@ -99,3 +89,21 @@
   prefix: ""
   opts: {schema: public, access: read_write, role: delegation_capability_code_jobs}
   tables: [delegation_capability_code_jobs]
+# OMN-17446: the omnimarket contracts at the pin no longer declare these two relations
+# (omnimarket#9249 removed the daily delegation projection, omnimarket#9317 the cost summary
+# node's table), while the vendored migrations still grant them. A grant with no declaration
+# fails check_topology_grant_delivery, so each keeps the fields its contract declared. No
+# contract will declare them again, so neither is in the OMN-18863 expiry map; retiring one
+# takes a migration that revokes the grant.
+- ticket: OMN-17446 # omnimarket#9249
+  node: node_llm_delegation_projection
+  create: 0001_create_llm_delegation_daily_projection.sql
+  prefix: ""
+  opts: {access: read_write, role: projection}
+  tables: [llm_delegation_daily_projection]
+- ticket: OMN-17446 # omnimarket#9317
+  node: node_projection_cost_summary
+  create: 0001_create_llm_cost_aggregates.sql
+  prefix: ""
+  opts: {schema: public, access: write, role: cost_summary}
+  tables: [llm_cost_aggregates]

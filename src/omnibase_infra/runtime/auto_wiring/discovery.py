@@ -597,14 +597,12 @@ def _parse_contract(
 
     # Extract contract version
     cv_raw = raw.get("contract_version", {})
-    if isinstance(cv_raw, dict):
-        contract_version = ModelContractVersion(
-            major=cv_raw.get("major", 0),
-            minor=cv_raw.get("minor", 0),
-            patch=cv_raw.get("patch", 0),
-        )
-    else:
-        contract_version = ModelContractVersion(major=0, minor=0, patch=0)
+    cv = cv_raw if isinstance(cv_raw, dict) else {}
+    contract_version = ModelContractVersion(
+        major=cv.get("major", 0),
+        minor=cv.get("minor", 0),
+        patch=cv.get("patch", 0),
+    )
 
     # Extract event bus wiring
     event_bus: ModelEventBusWiring | None = None
@@ -676,6 +674,7 @@ def _parse_contract(
         required_secrets=_extract_required_secrets(raw),
         event_bus=event_bus,
         handler_routing=handler_routing,
+        lifecycle_hooks=raw.get("lifecycle_hooks"),
         db_io=db_io,
     )
 
