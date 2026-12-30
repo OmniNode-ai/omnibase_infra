@@ -5,9 +5,13 @@
 from __future__ import annotations
 
 import pytest
+from pydantic import ValidationError
 
 from omnibase_infra.observability.runner_health.model_runner_fleet_config import (
     load_runner_fleet_config,
+)
+from omnibase_infra.observability.runner_health.model_runner_fleet_pool import (
+    ModelRunnerFleetPool,
 )
 from tests.ci.test_runner_listener_liveness import (
     FLEET_CONFIG,
@@ -29,6 +33,17 @@ def test_the_fleet_declaration_loads_and_keeps_its_runner_counts() -> None:
         if pool.general_label_count is not None
     ]
     assert [(p.general_label_count, p.expected_count) for p in reduced] == [(4, 16)]
+
+
+def test_a_negative_general_label_count_is_refused() -> None:
+    row = {
+        "runner_name_prefix": "example-ci-runner",
+        "expected_count": 16,
+        "classes": ("action",),
+        "general_label_count": -1,
+    }
+    with pytest.raises(ValidationError, match="general_label_count"):
+        ModelRunnerFleetPool.model_validate(row)
 
 
 @pytest.mark.parametrize("size", [4, 16, 12])
