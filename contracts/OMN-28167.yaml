@@ -207,7 +207,7 @@ dod_evidence:
   - id: "dod-omn28167-canary-behaviour"
     description: "The declaration loads with its runner counts unchanged, and one general runner missing from any pool still fails the canary."
     source: manual
-    binds_ac: []
+    binds_ac: [AC116]
     checks:
       - check_type: test_passes
         check_value: "uv run --frozen pytest tests/integration/ci/test_runner_fleet_canary_omn28167.py -q --no-cov -n 0"
