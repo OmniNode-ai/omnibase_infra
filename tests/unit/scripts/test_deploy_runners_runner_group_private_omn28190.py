@@ -68,7 +68,7 @@ else:
 """
 
 
-def _install(root: Path) -> None:
+def _install(root: Path, env: dict[str, str]) -> None:
     programs = {
         "ssh": _SSH,
         "gh": _GH,
@@ -80,6 +80,8 @@ def _install(root: Path) -> None:
         program.write_text(f"#!{sys.executable}\n" + textwrap.dedent(body).lstrip())
         program.chmod(0o755)
     (root / "repo" / "src").symlink_to(ROOT / "src")
+    # The uv stand-in runs this checkout even when the project isn't installed.
+    env["PYTHONPATH"] = str(ROOT / "src")
 
 
 @pytest.mark.parametrize(
@@ -94,7 +96,7 @@ def test_runner_group_private_refuses_before_registration(
     boundary: tuple[dict[str, str], Path], case: str, refusal: str
 ) -> None:
     env, root = boundary
-    _install(root)
+    _install(root, env)
     env["RUNNER_TEST_GROUP"] = case
     env["DEPLOY_RUNNER_TOKEN"] = "test-registration-handle"
     # The installer starts the real node; a loaded host needs more than 30 s.
@@ -108,7 +110,7 @@ def test_runner_group_private_group_registers(
     boundary: tuple[dict[str, str], Path],
 ) -> None:
     env, root = boundary
-    _install(root)
+    _install(root, env)
     env["RUNNER_TEST_GROUP"] = "private"
     env["DEPLOY_RUNNER_TOKEN"] = "test-registration-handle"
     # The installer starts the real node; a loaded host needs more than 30 s.

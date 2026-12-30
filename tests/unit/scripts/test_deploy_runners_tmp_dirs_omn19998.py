@@ -39,9 +39,7 @@ POOL_COUNT = 12
 # The only settings the script takes from the machine running the test. A deploy
 # host also exports the script's own inputs (OMNI_HOME starts an action archive
 # fill that reaches GitHub), and those must not steer the modeled host.
-# PYTHONPATH is how the node's interpreter finds the code where the project is not
-# installed (CI syncs with --no-install-project).
-INHERITED_ENV = ("PATH", "TMPDIR", "LANG", "LC_ALL", "PYTHONPATH")
+INHERITED_ENV = ("PATH", "TMPDIR", "LANG", "LC_ALL")
 
 HOST_TOOL = r"""#!/usr/bin/env python3
 import json, os, subprocess, sys
@@ -196,6 +194,8 @@ main "$@"
     env = {
         **{name: os.environ[name] for name in INHERITED_ENV if name in os.environ},
         "PATH": f"{bindir}:{os.environ['PATH']}",
+        # The uv stand-in starts a fresh interpreter without pytest's sys.path.
+        "PYTHONPATH": str(ROOT / "src"),
         "HOME": str(state.parent),
         "TMP_HOST_STATE": str(state),
         "TMP_HOST_CALLS": str(calls),
@@ -240,6 +240,11 @@ def test_deploy_ignores_the_settings_of_the_machine_running_the_test(
     # An empty clone root is enough: the fill would still prepare the host's
     # archive directory, one privileged install more than the pool's binds.
     monkeypatch.setenv("OMNI_HOME", str(tmp_path / "clones"))
+    # A different checkout on the caller's import path must not supply the node.
+    (tmp_path / "omnibase_infra.py").write_text(
+        "raise AssertionError('wrong checkout')\n"
+    )
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
     result = deploy(host)
     assert result.returncode == 0, result.stdout + result.stderr
     installs = [
