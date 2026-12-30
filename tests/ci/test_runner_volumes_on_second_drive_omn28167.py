@@ -134,6 +134,18 @@ def test_fleet_allows_runner_work_and_cache_only_on_the_first_fast_drive() -> No
         mounts = [v.mount for v in host.volumes if writer in v.writers]
         assert mounts == [FIRST_DRIVE], (writer, mounts)
 
+    # Drive reading on 2026-12-30 at 1:33 PM Eastern. Charge both limits in
+    # full, even if the existing work folders give back no space.
+    capacity_bytes, used_bytes = 943_940_464_640, 705_800_355_840
+    services = _document(host.runner_name_prefix)["services"]
+    assert len(services) == host.declared_count("action")
+    pool_mib = sum(
+        int(service["environment"][limit])
+        for service in services.values()
+        for limit in (WORK_LIMIT, TOOL_LIMIT)
+    )
+    assert 100 * (used_bytes + pool_mib * 1024**2) < 85 * capacity_bytes
+
 
 def _assert_backing_folders(prefix: str, drive: str) -> None:
     document = _document(prefix)
