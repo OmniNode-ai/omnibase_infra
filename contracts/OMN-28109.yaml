@@ -9,6 +9,17 @@ delivers: [AC4]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
+requirements:
+  - id: req-omn28109-runtime-attached
+    statement: The customer runtime for the test tenant stays attached.
+    acceptance:
+      - id: AC2
+        statement: "AC2: integrated: applied on the lab cluster, the running runtime is attached to cloud dev as the test tenant and stays attached through a pod restart"
+  - id: req-omn28109-login-refused
+    statement: A login the store refuses as expired is taken again.
+    acceptance:
+      - id: AC4
+        statement: "AC4: isolated: a read of the runtime login that the store refuses as expired logs in to the store again and names the status of the store, and while the login cannot be read the pod reads not Ready and one alarm goes out"
 evidence_requirements:
   - kind: tests
     description: The attach answer shape tests and the keeper attach tests.
