@@ -41,8 +41,6 @@ context:
       - label: AC3
         criterion_hash: 6dddc12731de15fb33b8d63aba171431a3374fb6559c4593c612c8257217d0b7
         proposed_by: lane=q-clonebind-2150
-        accepted_by: lane=q-clonebindreader-0355
-        accepted_at: "2026-12-30T04:10:00Z"
 emergency_bypass:
   enabled: false
   justification: ""
