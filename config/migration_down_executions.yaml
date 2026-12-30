@@ -39,3 +39,12 @@ executions:
     executed_at: '2026-12-26T03:49:32Z'
     outcome: PASS
     evidence: 'forward exit 0; down exit 0; forward re-apply exit 0; catalog objects before=55 after-forward=59 after-down=55 after-reforward=59; down restored the pre-forward catalog exactly; prerequisites: forward/044_create_event_ledger.sql, forward/045_create_validation_event_ledger.sql'
+  - migration: forward/122_index_event_ledger_envelope_id.sql
+    down_script: rollback/rollback_122_index_event_ledger_envelope_id.sql
+    forward_sha256: 4112fb26be29f4971d76607dc36d729ed4ca35421c962392de21366e867c7dff
+    down_sha256: 23c426fd278e4de054b221d631e70171de6dca5cd553d393e6173ae6c4f0be98
+    surface: 051-scratchdb:q-evschema28763
+    database: downproof_20261230064739 on container q-evschema28763-0015b-down (created and dropped by this run)
+    executed_at: '2026-12-30T06:47:43Z'
+    outcome: PASS
+    evidence: 'forward exit 0; down exit 0; forward re-apply exit 0; catalog objects before=29 after-forward=31 after-down=29 after-reforward=31; down restored the pre-forward catalog exactly; prerequisites: forward/044_create_event_ledger.sql'
