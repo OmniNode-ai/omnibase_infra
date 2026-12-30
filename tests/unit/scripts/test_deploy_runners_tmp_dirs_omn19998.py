@@ -36,6 +36,10 @@ ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "scripts/deploy-runners.sh"
 COMPOSE = ROOT / "docker/docker-compose.runners-hp053-ci-runner.yml"
 POOL_COUNT = 12
+# The only settings the script takes from the machine running the test. A deploy
+# host also exports the script's own inputs (OMNI_HOME starts an action archive
+# fill that reaches GitHub), and those must not steer the modeled host.
+INHERITED_ENV = ("PATH", "TMPDIR", "LANG", "LC_ALL")
 
 HOST_TOOL = r"""#!/usr/bin/env python3
 import json, os, subprocess, sys
@@ -188,7 +192,7 @@ main "$@"
     harness = fixture_root / "scripts/deploy-runners.sh"
     harness.write_text(script)
     env = {
-        **os.environ,
+        **{name: os.environ[name] for name in INHERITED_ENV if name in os.environ},
         "PATH": f"{bindir}:{os.environ['PATH']}",
         "HOME": str(state.parent),
         "TMP_HOST_STATE": str(state),
@@ -225,6 +229,23 @@ def test_deploy_repairs_recorded_root_owned_0755_tmp_binds(host) -> None:
     )
     assert "/other/tmp" not in calls.read_text()
     assert "RUNNER-TMP-READY" in result.stdout + result.stderr
+
+
+def test_deploy_ignores_the_settings_of_the_machine_running_the_test(
+    host, monkeypatch, tmp_path
+) -> None:
+    _, _, calls = host
+    # An empty clone root is enough: the fill would still prepare the host's
+    # archive directory, one privileged install more than the pool's binds.
+    monkeypatch.setenv("OMNI_HOME", str(tmp_path / "clones"))
+    result = deploy(host)
+    assert result.returncode == 0, result.stdout + result.stderr
+    installs = [
+        line
+        for line in calls.read_text().splitlines()
+        if line.startswith("sudo -n install ")
+    ]
+    assert len(installs) == POOL_COUNT, installs
 
 
 @pytest.mark.parametrize(
