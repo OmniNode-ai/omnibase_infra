@@ -33,6 +33,12 @@ import sys
 import tempfile
 from pathlib import Path
 from types import ModuleType
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from omnibase_infra.models.model_dev_agent_self_check_result import (
+        ModelDevAgentSelfCheckResult,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -64,10 +70,11 @@ TICKS = _handler.TICKS
 _SELF_CHECK = _handler.HandlerDevAgentSelfCheck()
 
 
-def run_self_check(agent: object, repo_root: Path) -> object:
+def run_self_check(agent: object, repo_root: Path) -> ModelDevAgentSelfCheckResult:
     """``HandlerDevAgentSelfCheck`` on ``agent`` and the checkout at ``repo_root``."""
     request = _request.ModelDevAgentSelfCheckRequest(agent=agent, repo_root=repo_root)
-    return _SELF_CHECK.handle(request)
+    result: ModelDevAgentSelfCheckResult = _SELF_CHECK.handle(request)
+    return result
 
 
 def main() -> int:

@@ -199,7 +199,7 @@ class HandlerDevAgentSelfCheck:
             vars(agent)["_idle_converge_last_check"] = None
             methodcaller("_maybe_idle_converge")(agent)
 
-        runs: dict[str, Callable[[], object]] = {
+        runs: dict[str, Callable[[object], object]] = {
             attribute: methodcaller(attribute)
             for _, attribute in TICKS
             if "." not in attribute
