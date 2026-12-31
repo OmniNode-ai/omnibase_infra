@@ -3,6 +3,8 @@ ticket_id: OMN-25194
 title: The h201 dev runtime log holds at least 26 hours, so hourly and daily node runs can be read from it
 summary: >-
   omninode-runtime on the dev lane inherited json-file 10m x 3 from the base compose file's x-runtime-base, which held 18 to 27 minutes of its log at about 79 MB of json-file an hour (measured on the dev lane host, 2026-11-17). docker/docker-compose.dev-lane.yml now declares x-dev-lane-runtime-logging, json-file 200m x 15, and omninode-runtime takes it; the other services keep x-dev-lane-logging. json-file drops its oldest file whole, so the guaranteed window is (max-file - 1) x max-size, 2800 MB, 35 hours at the measured rate and above the 26 hour floor of 2080 MB. tests/ci/test_dev_runtime_log_retention_omn25194.py reads the overlay and renders every lane stack that layers it, and fails when the guaranteed window falls below the floor. The base file, the prod overlay and the catalog are untouched. The change reaches the dev lane at the next deploy-agent redeploy, which recreates omninode-runtime because its rendered compose config hash changes.
+delivers:
+  - AC2
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -52,4 +54,14 @@ dod_evidence:
     checks:
       - check_type: command
         check_value: "bash -c 'docker compose --env-file docker/runtime-policy.env -f docker/docker-compose.infra.yml -f docker/docker-compose.dev-lane.yml config --no-interpolate --format json | jq -e \".services[\\\"omninode-runtime\\\"].logging.options | .[\\\"max-size\\\"] == \\\"200m\\\" and .[\\\"max-file\\\"] == \\\"15\\\"\"'"
+        cwd: .
+  - id: dod-omn25194-ac2-deploy-file-set
+    description: >-
+      The floor holds over the compose files the deploy agent brings the dev lane up from, including the dev-tenant-fold overlay, so a later overlay cannot shrink the window unseen. With the product change of the merged retention fix reverted, the service merges to the base file's 10m x 3 and the test fails.
+    source: manual
+    binds_ac:
+      - AC2
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_dev_runtime_log_retention_omn25194.py -k deploy_file_set -q --no-cov -n 0 -p no:cacheprovider
         cwd: .
