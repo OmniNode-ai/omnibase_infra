@@ -6,7 +6,7 @@ summary: >-
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
-delivers: [AC1, AC2, AC3, AC4]
+delivers: [AC1, AC3, AC4]
 requirements:
   - id: req-omn26485-routing-key-check
     statement: The router refuses an instance whose agent key check differs from the runtime's and an alarm fires when a routed command gets no job record inside the declared window.

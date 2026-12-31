@@ -125,7 +125,8 @@ def test_routed_command_no_job_alarm_fires_for_a_command_the_routed_agent_drops(
     assert reason == "invalid_signature"
     line = json.loads((state / "routed-commands.jsonl").read_text())
     assert (line["correlation_id"], line["instance"]) == (command, "instance-b")
-    assert runtime_mod.check_routed_commands(force=True).alarms == ()
+    inside_window = runtime_mod.check_routed_commands(force=True)
+    assert inside_window.alarms == ()
 
     _age(state, 11)
     result = runtime_mod.check_routed_commands(force=True)
