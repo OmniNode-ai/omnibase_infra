@@ -103,6 +103,7 @@ services:
       # OMN-28167: temp files are kept in memory, not in this container's layer
       # on the system disk. /tmp itself stays as the image built it.
       TMPDIR: ${RUNNER_USER_HOME:-/home/runner}/tmp
+      RUNNER_JOB_TMP_DIR: ${RUNNER_USER_HOME:-/home/runner}/tmp
       # One job runs at a time, so what an earlier job left goes at the next job.
       RUNNER_TMP_REAP_MINUTES: "5"
       # pytest keeps every test's folder and three run folders by default;
@@ -193,6 +194,31 @@ configs:
           fi
           ;;
       esac
+      # OMN-28167: the job's temporary folder, declared in RUNNER_JOB_TMP_DIR, is emptied when the job ends.
+      job_tmp="$${RUNNER_JOB_TMP_DIR:-}"
+      if [ -n "$${job_tmp}" ] && [ -d "$${job_tmp}" ]; then
+        user_home="$$(realpath -m -- "$${HOME:-/}")"
+        job_tmp="$$(realpath -m -- "$${job_tmp}")"
+        case "$${job_tmp}" in
+          "$${user_home}"/?*) ;;
+          *) echo "[runner-job-completed] refusing $${job_tmp}: not strictly below the user home" >&2; job_tmp="" ;;
+        esac
+        if [ -n "$${job_tmp}" ]; then
+          case "$${home}" in
+            "$${job_tmp}"|"$${job_tmp}"/?*) echo "[runner-job-completed] refusing $${job_tmp}: holds the runner home" >&2; job_tmp="" ;;
+          esac
+          case "$${job_tmp}" in
+            "$${home}"|"$${home}"/?*) echo "[runner-job-completed] refusing $${job_tmp}: inside the runner home" >&2; job_tmp="" ;;
+          esac
+        fi
+        if [ -n "$${job_tmp}" ]; then
+          if find "$${job_tmp}" -mindepth 1 -maxdepth 1 -exec rm -rf --one-file-system -- {} + 2>/dev/null; then
+            echo "[runner-job-completed] emptied $${job_tmp}"
+          else
+            echo "[runner-job-completed] could not remove everything under $${job_tmp}" >&2
+          fi
+        fi
+      fi
       work="$$(realpath -m -- "$${home}/$${RUNNER_WORK_DIR:-_work}")"
       case "$${work}" in "$${home}"/?*) ;; *) echo "[runner-job-completed] refusing $${work}: not under the runner home" >&2; exit 0 ;; esac
       [ -d "$${work}" ] || exit 0

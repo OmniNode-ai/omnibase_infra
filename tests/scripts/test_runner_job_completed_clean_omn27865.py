@@ -143,8 +143,15 @@ def _run_completed(
     diag_days: str | None = None,
     shared: Path | None = None,
     cap_mb: str | None = None,
+    job_tmp: Path | None = None,
+    user_home: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
     env = dict(os.environ)
+    env.pop("RUNNER_JOB_TMP_DIR", None)
+    if job_tmp is not None:
+        env["RUNNER_JOB_TMP_DIR"] = str(job_tmp)
+    if user_home is not None:
+        env["HOME"] = str(user_home)
     env.pop("RUNNER_DIAG_LOG_MAX_AGE_DAYS", None)
     env.pop("RUNNER_WORK_DIR", None)
     env.pop("RUNNER_TERRAFORM_PLUGIN_CACHE_MAX_MB", None)
@@ -514,3 +521,116 @@ def test_a_shared_cache_under_its_cap_is_kept(hook: Path, tmp_path: Path) -> Non
 
     assert result.returncode == 0, result.stderr
     assert kept.is_dir()
+
+
+def _fill(folder: Path) -> None:
+    (folder / "nested" / "deep").mkdir(parents=True)
+    (folder / "nested" / "deep" / "file").write_text("x", encoding="utf-8")
+    (folder / "pytest-of-runner" / "pytest-0").mkdir(parents=True)
+    (folder / "plain").write_text("x", encoding="utf-8")
+    (folder / ".hidden").write_text("x", encoding="utf-8")
+
+
+@needs_gnu
+def test_the_job_temp_folder_is_emptied(hook: Path, tmp_path: Path) -> None:
+    user_home = tmp_path / "home"
+    runner_home = user_home / "actions-runner"
+    work = _populate(runner_home)
+    job_tmp = user_home / "tmp"
+    _fill(job_tmp)
+
+    result = _run_completed(hook, runner_home, job_tmp=job_tmp, user_home=user_home)
+
+    assert result.returncode == 0, result.stderr
+    assert job_tmp.is_dir()
+    assert list(job_tmp.iterdir()) == []
+    assert not (work / "sibling_checkout").exists()
+
+
+@needs_gnu
+def test_the_job_temp_folder_is_emptied_without_a_work_folder(
+    hook: Path, tmp_path: Path
+) -> None:
+    user_home = tmp_path / "home"
+    runner_home = user_home / "actions-runner"
+    runner_home.mkdir(parents=True)
+    job_tmp = user_home / "tmp"
+    _fill(job_tmp)
+
+    result = _run_completed(hook, runner_home, job_tmp=job_tmp, user_home=user_home)
+
+    assert result.returncode == 0, result.stderr
+    assert list(job_tmp.iterdir()) == []
+
+
+@needs_gnu
+def test_a_job_temp_folder_outside_the_user_home_is_refused(
+    hook: Path, tmp_path: Path
+) -> None:
+    user_home = tmp_path / "home"
+    runner_home = user_home / "actions-runner"
+    _populate(runner_home)
+    job_tmp = tmp_path / "elsewhere"
+    _fill(job_tmp)
+
+    result = _run_completed(hook, runner_home, job_tmp=job_tmp, user_home=user_home)
+
+    assert result.returncode == 0, result.stderr
+    assert (job_tmp / "plain").is_file()
+    assert "refusing" in result.stderr
+
+
+@needs_gnu
+@pytest.mark.parametrize(
+    "declared", ["", "actions-runner", "actions-runner/_work/_temp"]
+)
+def test_a_job_temp_folder_that_is_or_holds_or_lies_in_the_runner_is_refused(
+    hook: Path, tmp_path: Path, declared: str
+) -> None:
+    user_home = tmp_path / "home"
+    runner_home = user_home / "actions-runner"
+    _populate(runner_home)
+    job_tmp = user_home / declared
+    marker = job_tmp / "marker"
+    marker.write_text("x", encoding="utf-8")
+
+    result = _run_completed(hook, runner_home, job_tmp=job_tmp, user_home=user_home)
+
+    assert result.returncode == 0, result.stderr
+    assert marker.is_file()
+    assert "refusing" in result.stderr
+
+
+@needs_gnu
+def test_an_undeclared_job_temp_folder_is_left_alone(
+    hook: Path, tmp_path: Path
+) -> None:
+    user_home = tmp_path / "home"
+    runner_home = user_home / "actions-runner"
+    _populate(runner_home)
+    job_tmp = user_home / "tmp"
+    _fill(job_tmp)
+
+    result = _run_completed(hook, runner_home, user_home=user_home)
+
+    assert result.returncode == 0, result.stderr
+    assert (job_tmp / "plain").is_file()
+
+
+def test_the_job_temp_folder_is_declared_by_every_pool_with_a_dedicated_one() -> None:
+    texts = {
+        name: (REPO_ROOT / "docker" / name).read_text(encoding="utf-8").splitlines()
+        for name in COMPOSES
+    }
+
+    def values(name: str, key: str) -> list[str]:
+        lines = [line.strip() for line in texts[name]]
+        return [line[len(key) :].strip() for line in lines if line.startswith(key)]
+
+    declaring = {name for name in COMPOSES if values(name, "RUNNER_JOB_TMP_DIR:")}
+    with_tmpdir = {name for name in COMPOSES if values(name, "TMPDIR:")}
+
+    assert declaring == with_tmpdir
+    assert declaring
+    for name in declaring:
+        assert values(name, "RUNNER_JOB_TMP_DIR:") == values(name, "TMPDIR:"), name
