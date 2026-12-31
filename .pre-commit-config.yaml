@@ -127,6 +127,13 @@ repos:
         files: ^(\.github/workflows/(plugin-pin-cascade|ci)\.yml|docker/Dockerfile\.runtime|tests/ci/test_plugin_pin_cascade_evidence_omn20864\.py|tests/unit/docker/test_runtime_plugin_pin_floors_omn20864\.py|tests/ci/fixtures/runtime_plugin_pin_floors_omn20864\.yaml|\.pre-commit-config\.yaml)$
         pass_filenames: false
         stages: [pre-commit]
+      - id: runtime-image-pynacl
+        name: Check PyNaCl installation and import in the runtime image (OMN-28811)
+        entry: uv run --frozen pytest tests/unit/docker/test_runtime_image_installs_pynacl.py -q
+        language: system
+        files: ^(docker/Dockerfile\.runtime|tests/unit/docker/test_runtime_image_installs_pynacl\.py)$
+        pass_filenames: false
+        stages: [pre-commit]
       # OMN-20910: a review voter's model is declared only in the contract
       # overlay. SYNC with the ci.yml lint step "Review voter model comes from
       # the overlay (OMN-20910)".
