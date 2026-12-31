@@ -6,7 +6,7 @@ summary: >-
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
-delivers: [AC20]
+delivers: [AC33]
 requirements:
   - id: req-omn25856-publisher-malformed-not-replayed
     statement: A dead letter classified publisher_malformed is never published back to its original topic; it is counted as quarantined and kept on the quarantine topic with its reason, and a transient failure is still replayed.
@@ -54,6 +54,11 @@ requirements:
     acceptance:
       - id: AC20
         statement: "AC20: isolated: the runtime image installs jq with its other runtime tools, so the verifier's GitHub checks can apply their filters -- falsifier: uv run pytest tests/unit/docker/test_runtime_session_health_tools.py -q fails at the merge base and passes on the change"
+  - id: req-omn25856-omn24765-checks-hermetic
+    statement: A repaired ticket contract's test checks do not depend on the settings store kind the verifier's deployment names.
+    acceptance:
+      - id: AC33
+        statement: "AC33: isolated: the OMN-24765 contract test checks clear the deployment settings store kind, so a verifier that names a store kind its tree cannot load runs them as a bare shell does -- falsifier: uv run pytest tests/ci/test_omn25856_omn24765_checks_hermetic.py -q fails at the merge base and passes on the change"
 evidence_requirements:
   - kind: tests
     description: The publisher-malformed refusal, the handler's quarantine count and the transient-failure control.
@@ -264,4 +269,12 @@ dod_evidence:
       - check_type: command
         check_value: >-
           bash -o pipefail -c 'git show "HEAD:docker/Dockerfile.runtime" | grep -E "^    jq \\\\$" >/dev/null'
+        cwd: .
+  - id: dod-omn25856-omn24765-checks-hermetic
+    description: Every OMN-24765 integration test check clears ONEX_SETTINGS_STORE_KIND; the case fails at the merge base.
+    source: manual
+    binds_ac: [AC33]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_omn25856_omn24765_checks_hermetic.py -q --no-cov -n 0 -p no:randomly
         cwd: .
