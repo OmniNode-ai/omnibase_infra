@@ -62,9 +62,9 @@ from omnibase_infra.runtime.health.contract_attach_readiness_gate import (
     ContractAttachReadinessGate,
     contract_subscribes_a_command_topic,
     derive_required_contract_names,
-    is_command_topic,
 )
 from omnibase_infra.runtime.runtime_host_process import RuntimeHostProcess
+from tests.helpers.consumer_attach_caller_args import gate_for_names, is_command_topic
 from tests.helpers.runtime_helpers import make_runtime_config
 
 
@@ -204,7 +204,7 @@ async def test_registry_only_runtime_is_not_ready_when_a_command_contract_is_not
 ):
     """RED on parent: a command contract that never attached must block /ready."""
     process = _running_process(REGISTRY_ONLY_TOPICS)
-    gate = ContractAttachReadinessGate({"node_delegation_router"})
+    gate = gate_for_names({"node_delegation_router"})
     gate.record([_not_ready("node_delegation_router")])
     process.register_readiness_probe(CONTRACT_ATTACH_PROBE_NAME, gate.probe)
 
@@ -224,7 +224,7 @@ async def test_registry_only_runtime_is_not_ready_when_a_command_contract_is_not
 async def test_fully_attached_runtime_is_ready() -> None:
     """GREEN: once every required contract is ATTACHED, /ready is 200 again."""
     process = _running_process(REGISTRY_ONLY_TOPICS)
-    gate = ContractAttachReadinessGate({"node_delegation_router"})
+    gate = gate_for_names({"node_delegation_router"})
     gate.record([_attached("node_delegation_router")])
     process.register_readiness_probe(CONTRACT_ATTACH_PROBE_NAME, gate.probe)
 
@@ -240,7 +240,7 @@ async def test_fully_attached_runtime_is_ready() -> None:
 async def test_gate_is_not_ready_before_any_result_is_recorded() -> None:
     """Fail-closed: during wiring, with no results yet, /ready must be 503."""
     process = _running_process(REGISTRY_ONLY_TOPICS)
-    gate = ContractAttachReadinessGate({"node_delegation_router"})
+    gate = gate_for_names({"node_delegation_router"})
     process.register_readiness_probe(CONTRACT_ATTACH_PROBE_NAME, gate.probe)
 
     result = await process.readiness_check()
@@ -275,7 +275,7 @@ async def test_gate_never_makes_an_unready_bus_ready() -> None:
     process._event_bus = _UnreadyBus()  # type: ignore[assignment]
     process._is_running = True
     process._is_draining = False
-    gate = ContractAttachReadinessGate({"node_delegation_router"})
+    gate = gate_for_names({"node_delegation_router"})
     gate.record([_attached("node_delegation_router")])
     process.register_readiness_probe(CONTRACT_ATTACH_PROBE_NAME, gate.probe)
 
@@ -285,7 +285,7 @@ async def test_gate_never_makes_an_unready_bus_ready() -> None:
 
 
 def test_a_failed_contract_blocks_and_is_named() -> None:
-    gate = ContractAttachReadinessGate({"a", "b"})
+    gate = gate_for_names({"a", "b"})
     gate.record([_attached("a"), _failed("b")])
 
     status = gate.status()
@@ -298,7 +298,7 @@ def test_a_failed_contract_blocks_and_is_named() -> None:
 
 def test_reconciliation_result_flips_the_gate_without_a_restart() -> None:
     """OMN-15215's bounded retry must be able to clear a NOT_READY blocker."""
-    gate = ContractAttachReadinessGate({"a"})
+    gate = gate_for_names({"a"})
     gate.record([_not_ready("a")])
     assert gate.status().ready is False
 
@@ -309,7 +309,7 @@ def test_reconciliation_result_flips_the_gate_without_a_restart() -> None:
 
 
 def test_a_regressing_contract_flips_the_gate_back() -> None:
-    gate = ContractAttachReadinessGate({"a"})
+    gate = gate_for_names({"a"})
     gate.record([_attached("a")])
     assert gate.status().ready is True
 
@@ -320,7 +320,7 @@ def test_a_regressing_contract_flips_the_gate_back() -> None:
 
 def test_no_command_contracts_imposes_no_constraint() -> None:
     """A profile that consumes no commands is not wedged by this gate."""
-    gate = ContractAttachReadinessGate(frozenset())
+    gate = gate_for_names(frozenset())
 
     status = gate.status()
 
@@ -462,9 +462,8 @@ def test_kernel_feeds_the_gate_from_the_real_manifest_not_a_literal() -> None:
 
     assert (
         "ContractAttachReadinessGate(\n"
-        "                derive_required_contract_names("
-        "auto_wiring_manifest_for_subscriptions)\n"
-        "            )" in source
+        "                attach_contract_facts(auto_wiring_manifest_for_subscriptions),\n"
+        in source
     ), (
         "the kernel must derive the required set from "
         "auto_wiring_manifest_for_subscriptions -- the same manifest object "

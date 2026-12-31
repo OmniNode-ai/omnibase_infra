@@ -55,6 +55,7 @@ from tests.helpers.application_db_topology import (
     configure_projection_dsns,
     projection_database_target,
 )
+from tests.helpers.consumer_attach_caller_args import monitor_args
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "dev_job_a7474c42"
 DIVERGENCE = "projection_apply_divergence"
@@ -136,6 +137,7 @@ def _drive(topic: str, events: int) -> EvalResultsProjectionWriter:
 
 async def _run_monitor_once() -> ModelRuntimeHealthCheckEvent:
     monitor = ServiceRuntimeHealthMonitor(
+        **monitor_args(),
         event_bus=None,
         bootstrap_servers="",
         check_interval_seconds=300.0,

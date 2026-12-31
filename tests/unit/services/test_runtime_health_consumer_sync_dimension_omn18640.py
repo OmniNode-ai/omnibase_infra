@@ -38,8 +38,8 @@ from omnibase_infra.runtime.health.runtime_health_block import (
 )
 from omnibase_infra.services.service_runtime_health_monitor import (
     ServiceRuntimeHealthMonitor,
-    describe_consumer_sync,
 )
+from tests.helpers.consumer_attach_caller_args import monitor_args, monitor_dimension
 
 pytestmark = pytest.mark.unit
 
@@ -108,6 +108,7 @@ def _manifest() -> MagicMock:
 
 async def _run_once(bus: object) -> object:
     monitor = ServiceRuntimeHealthMonitor(
+        **monitor_args(),
         event_bus=bus,  # type: ignore[arg-type]
         bootstrap_servers="",
         check_interval_seconds=300.0,
@@ -241,10 +242,12 @@ async def test_one_wedged_group_among_healthy_ones_is_enough() -> None:
     assert _dimension(event, "consumer_sync").status == "CRITICAL"  # type: ignore[union-attr]
 
 
-def test_a_failed_rejoin_is_named_in_the_detail_separately_from_the_stall() -> None:
+async def test_a_failed_rejoin_is_named_in_the_detail_separately_from_the_stall() -> (
+    None
+):
     """The remedy failing and the group being behind are two different facts."""
-    detail = describe_consumer_sync(
-        (
+    _, detail = await monitor_dimension(
+        _FakeBus(
             _status(
                 ready=False,
                 backlog=0,
@@ -252,7 +255,8 @@ def test_a_failed_rejoin_is_named_in_the_detail_separately_from_the_stall() -> N
                 reason=EnumConsumerStallReason.STALLED_BACKLOG_NOT_DRAINING,
                 last_rejoin_failed=True,
             ),
-        )
+        ),
+        "consumer_sync",
     )
     assert "rejoin" in detail.lower()
 

@@ -47,9 +47,7 @@ from omnibase_infra.protocols.protocol_rejoinable_consumer import (
 from omnibase_infra.runtime.health.runtime_health_block import (
     fold_runtime_verdict_into_status,
 )
-from omnibase_infra.services.service_runtime_health_monitor import (
-    evaluate_consumer_sync,
-)
+from tests.helpers.consumer_attach_caller_args import monitor_dimension
 from tests.unit.event_bus.test_consumer_rejoin_on_coordinator_loss import (
     FakeClock,
     FakeConsumer,
@@ -139,7 +137,7 @@ async def test_standby_with_live_peer_holding_the_partition_is_in_sync() -> None
         return True
 
     supervisor = await _run(peer_holds)
-    status, detail = evaluate_consumer_sync(_SyncSource(supervisor))
+    status, detail = await monitor_dimension(_SyncSource(supervisor), "consumer_sync")
     assert status == "HEALTHY", detail
     assert supervisor.sync_status().stalled_seconds == 0.0
 
@@ -157,7 +155,7 @@ async def test_backlog_with_no_live_holder_is_still_the_outage(peer: str) -> Non
 
     probe = {"absent": None, "no_holder": no_holder, "probe_raises": probe_raises}[peer]
     supervisor = await _run(probe)
-    status, detail = evaluate_consumer_sync(_SyncSource(supervisor))
+    status, detail = await monitor_dimension(_SyncSource(supervisor), "consumer_sync")
     assert status == "CRITICAL", detail
     assert supervisor.sync_status().reason in {
         EnumConsumerStallReason.STALLED_NO_ASSIGNMENT,

@@ -1,0 +1,50 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+name: node_consumer_attach_verdict_compute
+contract_name: node_consumer_attach_verdict_compute
+node_name: node_consumer_attach_verdict_compute
+contract_version: {major: 1, minor: 0, patch: 0}
+node_version: {major: 1, minor: 0, patch: 0}
+node_type: COMPUTE_GENERIC
+descriptor:
+  node_archetype: compute
+  purity: pure
+  idempotent: true
+description: Grade whether the runtime's consumers are attached, from readings already taken, without I/O.
+input_model:
+  name: ModelConsumerAttachVerdictComputeRequest
+  module: omnibase_infra.models.health.model_consumer_attach_verdict_compute_request
+  description: The sync, deadline, broker, live-registry and attach readings of one moment.
+output_model:
+  name: ModelConsumerAttachVerdictComputeResult
+  module: omnibase_infra.models.health.model_consumer_attach_verdict_compute_result
+  description: The grade, the health dimensions and the readiness gate status.
+capabilities:
+  - name: consumer_attach.grade
+    description: Grade consumer attachment from readings already taken.
+handler_routing:
+  routing_strategy: operation_match
+  handlers:
+    - operation: consumer_attach.grade
+      handler:
+        name: HandlerConsumerAttachVerdictCompute
+        module: omnibase_infra.handlers.handler_consumer_attach_verdict
+      description: Pure grading of one set of readings.
+      supported_operations: [consumer_attach.grade]
+      input_model:
+        name: ModelConsumerAttachVerdictComputeRequest
+        module: omnibase_infra.models.health.model_consumer_attach_verdict_compute_request
+        description: The readings of one moment.
+error_handling:
+  retry_policy:
+    max_retries: 0
+    initial_delay_ms: 0
+    max_delay_ms: 0
+    exponential_base: 1
+    retry_on: []
+metadata:
+  description: Grade consumer attachment from readings already taken, without I/O.
+  author: OmniNode Team
+  license: MIT
+  tags: [compute, consumer, attach, health]
+  related_tickets: [OMN-28648]

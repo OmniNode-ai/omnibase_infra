@@ -19,9 +19,9 @@ import pytest
 from omnibase_infra.runtime.auto_wiring.models import ModelAutoWiringManifest
 from omnibase_infra.services.service_runtime_health_monitor import (
     ServiceRuntimeHealthMonitor,
-    _expected_consumer_groups_from_manifest,
 )
 from scripts.render_runtime_policy_env import load_contract, render_env
+from tests.helpers.consumer_attach_caller_args import expected_groups, monitor_args
 from tests.unit.services.test_service_runtime_health_monitor import (
     ConsumerGroupSnapshot,
     _make_discovered_contract,
@@ -57,14 +57,16 @@ async def _verdict(
     monkeypatch.setenv("ONEX_RUNTIME_FOLDED_PROFILES", folded)
     manifest = _manifest()
     groups = {
-        expected.node_name: expected.group_id
-        for expected in _expected_consumer_groups_from_manifest(manifest)
+        expected.contract: expected.effective_group
+        for expected in expected_groups(manifest)
     }
     present = [groups[MAIN_NODE]]
     if effects_handler_present:
         present.append(groups[EFFECTS_NODE])
     snapshots = [ConsumerGroupSnapshot(group_id=g, state="STABLE") for g in present]
-    monitor = ServiceRuntimeHealthMonitor(bootstrap_servers="localhost:9092")
+    monitor = ServiceRuntimeHealthMonitor(
+        **monitor_args(), bootstrap_servers="localhost:9092"
+    )
     with (
         patch(f"{_MONITOR}._discover_contracts", return_value=manifest),
         patch(f"{_MONITOR}._list_consumer_group_snapshots", return_value=snapshots),

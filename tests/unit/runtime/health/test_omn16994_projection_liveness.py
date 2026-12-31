@@ -61,7 +61,6 @@ from omnibase_infra.runtime.auto_wiring.models import (
 from omnibase_infra.runtime.health.projection_liveness import (
     DLQ_SATURATION_MIN_MESSAGES,
     describe_dlq_saturation,
-    describe_projection_attachment,
     evaluate_projection_liveness,
     select_kernel_nonwriting_projections,
     select_projection_contracts,
@@ -74,6 +73,7 @@ from omnibase_infra.services.service_runtime_health_monitor import (
     ConsumerGroupSnapshot,
     ServiceRuntimeHealthMonitor,
 )
+from tests.helpers.consumer_attach_caller_args import attachment_reading, monitor_args
 
 PROJECTION_TOPIC = "onex.evt.omniclaude.tool-executed.v1"
 ORCHESTRATOR_TOPIC = "onex.cmd.omnimarket.contract-sweep-start.v1"
@@ -315,7 +315,7 @@ class TestSelectProjectionContracts:
 class TestEvaluateProjectionLiveness:
     """The pure verdict. No clock, no bus, no database."""
 
-    def test_unattached_projection_is_named(self) -> None:
+    async def test_unattached_projection_is_named(self) -> None:
         projections = select_projection_contracts(
             ModelAutoWiringManifest(contracts=(_projection_contract(),), errors=())
         )
@@ -325,9 +325,13 @@ class TestEvaluateProjectionLiveness:
             flow_windows=(),
         )
         assert verdict.attachment_evaluated is True
-        assert verdict.unattached_projections == ("node_projection_session_replay",)
+        count, detail = await attachment_reading(
+            projections, frozenset({ORCHESTRATOR_TOPIC})
+        )
+        assert count == 1
+        assert "node_projection_session_replay" in detail
 
-    def test_attached_projection_is_not_named(self) -> None:
+    async def test_attached_projection_is_not_named(self) -> None:
         projections = select_projection_contracts(
             ModelAutoWiringManifest(contracts=(_projection_contract(),), errors=())
         )
@@ -336,9 +340,10 @@ class TestEvaluateProjectionLiveness:
             attached_topics=frozenset({PROJECTION_TOPIC}),
             flow_windows=(),
         )
-        assert verdict.unattached_projections == ()
+        count, _ = await attachment_reading(projections, frozenset({PROJECTION_TOPIC}))
+        assert count == 0
 
-    def test_empty_attached_topics_is_unknown_not_a_failure(self) -> None:
+    async def test_empty_attached_topics_is_unknown_not_a_failure(self) -> None:
         """An empty registry means "we cannot tell", never "nothing attached"."""
         projections = select_projection_contracts(
             ModelAutoWiringManifest(contracts=(_projection_contract(),), errors=())
@@ -349,7 +354,8 @@ class TestEvaluateProjectionLiveness:
             flow_windows=(),
         )
         assert verdict.attachment_evaluated is False
-        assert verdict.unattached_projections == ()
+        count, _ = await attachment_reading(projections, frozenset())
+        assert count == 0
 
     def test_fully_dlqing_projection_is_named(self) -> None:
         projections = select_projection_contracts(
@@ -471,17 +477,14 @@ class TestEvaluateProjectionLiveness:
 class TestDimensionDetails:
     """Details are the durable record — a bare count forces a log dig."""
 
-    def test_attachment_detail_names_the_projection(self) -> None:
-        verdict = evaluate_projection_liveness(
-            projections=select_projection_contracts(
+    async def test_attachment_detail_names_the_projection(self) -> None:
+        _, detail = await attachment_reading(
+            select_projection_contracts(
                 ModelAutoWiringManifest(contracts=(_projection_contract(),), errors=())
             ),
-            attached_topics=frozenset({ORCHESTRATOR_TOPIC}),
-            flow_windows=(),
+            frozenset({ORCHESTRATOR_TOPIC}),
         )
-        assert "node_projection_session_replay" in describe_projection_attachment(
-            verdict
-        )
+        assert "node_projection_session_replay" in detail
 
     def test_saturation_detail_names_the_projection(self) -> None:
         verdict = evaluate_projection_liveness(
@@ -598,7 +601,7 @@ class TestMonitorFoldsProjectionLiveness:
             (ORCHESTRATOR_TOPIC, "runtime.sweep.consume.v1"): live_group
         }
         monitor = ServiceRuntimeHealthMonitor(
-            event_bus=bus, bootstrap_servers="localhost:9092"
+            **monitor_args(), event_bus=bus, bootstrap_servers="localhost:9092"
         )
 
         with (
@@ -635,7 +638,7 @@ class TestMonitorFoldsProjectionLiveness:
             (ORCHESTRATOR_TOPIC, "runtime.sweep.consume.v1"): live_group
         }
         monitor = ServiceRuntimeHealthMonitor(
-            event_bus=bus, bootstrap_servers="localhost:9092"
+            **monitor_args(), event_bus=bus, bootstrap_servers="localhost:9092"
         )
         with (
             patch(
@@ -746,7 +749,7 @@ class TestMonitorFoldsProjectionLiveness:
         counters.drain(node_id=node_id, now=base + timedelta(seconds=30))
 
         monitor = ServiceRuntimeHealthMonitor(
-            event_bus=bus, bootstrap_servers="localhost:9092"
+            **monitor_args(), event_bus=bus, bootstrap_servers="localhost:9092"
         )
         with (
             patch(
@@ -790,7 +793,7 @@ class TestMonitorFoldsProjectionLiveness:
         counters.drain(node_id=node_id, now=base + timedelta(seconds=30))
 
         monitor = ServiceRuntimeHealthMonitor(
-            event_bus=bus, bootstrap_servers="localhost:9092"
+            **monitor_args(), event_bus=bus, bootstrap_servers="localhost:9092"
         )
         with (
             patch(
@@ -898,7 +901,7 @@ class TestInducedCredentialFailureFlipsTheEndpoint:
             (PROJECTION_TOPIC, consumer_group): live_group
         }
         monitor = ServiceRuntimeHealthMonitor(
-            event_bus=bus, bootstrap_servers="localhost:9092"
+            **monitor_args(), event_bus=bus, bootstrap_servers="localhost:9092"
         )
         with (
             patch(

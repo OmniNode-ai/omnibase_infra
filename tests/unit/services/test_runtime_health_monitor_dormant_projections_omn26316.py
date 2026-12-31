@@ -58,6 +58,7 @@ from omnibase_infra.services.service_runtime_health_monitor import (
     ConsumerGroupSnapshot,
     ServiceRuntimeHealthMonitor,
 )
+from tests.helpers.consumer_attach_caller_args import monitor_args
 
 pytestmark = pytest.mark.unit
 
@@ -152,7 +153,7 @@ async def _health(*contracts: ModelDiscoveredContract) -> ModelRuntimeHealthChec
         (_topic(LIVE), "runtime.live.consume.v1"): live_group
     }
     monitor = ServiceRuntimeHealthMonitor(
-        event_bus=bus, bootstrap_servers="localhost:9092"
+        **monitor_args(), event_bus=bus, bootstrap_servers="localhost:9092"
     )
     with (
         patch(f"{_MONITOR}._discover_contracts", return_value=manifest),

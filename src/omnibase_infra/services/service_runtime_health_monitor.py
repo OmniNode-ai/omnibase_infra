@@ -29,21 +29,41 @@ import logging
 import math
 import os
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Literal, NamedTuple
+from functools import partial
+from typing import TYPE_CHECKING, Literal, NamedTuple, Self
+from uuid import UUID
 
 from omnibase_core.models.events.model_event_envelope import ModelEventEnvelope
 from omnibase_infra.enums import EnumConsumerGroupPurpose
+from omnibase_infra.enums.enum_attach_reading import EnumAttachReading
 from omnibase_infra.enums.enum_infra_transport_type import EnumInfraTransportType
+from omnibase_infra.enums.enum_reading_source import EnumReadingSource
 from omnibase_infra.errors import InfraConnectionError, ModelInfraErrorContext
+from omnibase_infra.event_bus.models.config import ModelKafkaEventBusConfig
 from omnibase_infra.handlers import lazy_start_projection_deferral as deferral
 from omnibase_infra.handlers import projection_noop_classification as noop
+from omnibase_infra.handlers.handler_consumer_attach_verdict import (
+    effective_topic_group_id,
+)
 from omnibase_infra.handlers.kafka_idle_topic_watches import idle_watched_topics
 from omnibase_infra.models import ModelNodeIdentity
+from omnibase_infra.models.health.model_attach_read_failure import (
+    ModelAttachReadFailure,
+)
+from omnibase_infra.models.health.model_broker_group import ModelBrokerGroup
+from omnibase_infra.models.health.model_consumer_attach_verdict_compute_request import (
+    ModelConsumerAttachVerdictComputeRequest,
+)
 from omnibase_infra.models.health.model_consumer_sync_status import (
     ModelConsumerSyncStatus,
 )
+from omnibase_infra.models.health.model_dispatch_deadline_status import (
+    ModelDispatchDeadlineStatus,
+)
+from omnibase_infra.models.health.model_expected_group import ModelExpectedGroup
+from omnibase_infra.models.health.model_malformed_entry import ModelMalformedEntry
 from omnibase_infra.models.health.model_runtime_health_check_event import (
     ModelRuntimeHealthCheckEvent,
 )
@@ -53,6 +73,9 @@ from omnibase_infra.models.health.model_runtime_health_dimension import (
 from omnibase_infra.protocols import ProtocolTopicRegistry
 from omnibase_infra.protocols.protocol_auto_wiring_manifest_like import (
     ProtocolAutoWiringManifestLike,
+)
+from omnibase_infra.protocols.protocol_consumer_attach_verdict import (
+    ProtocolConsumerAttachVerdict,
 )
 from omnibase_infra.protocols.protocol_consumer_sync_source import (
     ProtocolConsumerSyncSource,
@@ -68,7 +91,6 @@ from omnibase_infra.runtime.health.projection_apply_flow import (
 )
 from omnibase_infra.runtime.health.projection_liveness import (
     describe_dlq_saturation,
-    describe_projection_attachment,
     describe_projection_write_path,
     dlq_saturation_status,
     evaluate_projection_liveness,
@@ -88,10 +110,7 @@ from omnibase_infra.runtime.projection_dispatch_ledger import (
     projections_with_no_live_dispatcher,
 )
 from omnibase_infra.topics import topic_keys
-from omnibase_infra.utils import (
-    apply_instance_discriminator,
-    compute_consumer_group_id,
-)
+from omnibase_infra.utils import compute_consumer_group_id
 from omnibase_infra.utils.correlation import generate_correlation_id
 
 if TYPE_CHECKING:
@@ -179,15 +198,6 @@ class ConsumerGroupSnapshot(NamedTuple):
     state: str
 
 
-class ExpectedConsumerGroup(NamedTuple):
-    """Expected per-topic consumer group derived from discovered contracts."""
-
-    topic: str
-    group_id: str
-    node_name: str
-    package_name: str
-
-
 def _consumer_group_state_name(state: object) -> str:
     """Normalize confluent-kafka consumer group states to plain uppercase names."""
     enum_name = getattr(state, "name", None)
@@ -255,16 +265,20 @@ def _list_consumer_group_snapshots(
 
 
 def _expected_consumer_groups_from_manifest(
-    manifest: ProtocolAutoWiringManifestLike, instance_id: str | None = None
-) -> list[ExpectedConsumerGroup]:
+    manifest: ProtocolAutoWiringManifestLike,
+    *,
+    environment: str,
+    instance_id: str | None,
+) -> list[ModelExpectedGroup]:
     """Derive the exact Kafka group IDs runtime wiring should create.
 
     Runtime auto-wiring subscribes each contract topic with a node identity based
-    group and ``EventBusKafka`` appends the per-topic ``.__t.<topic>`` suffix.
-    The health monitor must compare against that exact shape; topic substring
-    matching lets unrelated groups mask missing runtime consumers.
+    group and ``EventBusKafka`` scopes it per instance and topic. The health
+    monitor must compare against that exact shape; topic substring matching
+    lets unrelated groups mask missing runtime consumers. ``environment`` and
+    ``instance_id`` are the resolved values the runtime subscribes with.
     """
-    expected: list[ExpectedConsumerGroup] = []
+    expected: list[ModelExpectedGroup] = []
     contracts = getattr(manifest, "contracts", ())
     for contract in contracts:
         event_bus = getattr(contract, "event_bus", None)
@@ -275,89 +289,172 @@ def _expected_consumer_groups_from_manifest(
             continue
 
         node_name = str(getattr(contract, "name", "unknown"))
-        package_name = str(getattr(contract, "package_name", "unknown"))
-        version = str(getattr(contract, "contract_version", "0.0.0"))
         identity = ModelNodeIdentity(
-            env=os.environ.get("ONEX_ENVIRONMENT", "local"),
-            service=package_name,
+            env=environment,
+            service=str(getattr(contract, "package_name", "unknown")),
             node_name=node_name,
-            version=version,
+            version=str(getattr(contract, "contract_version", "0.0.0")),
         )
         base_group_id = compute_consumer_group_id(
             identity, EnumConsumerGroupPurpose.CONSUME
         )
-        discriminated_group_id = apply_instance_discriminator(
-            base_group_id, instance_id
-        )
         for topic in topics:
             topic_str = str(topic)
             expected.append(
-                ExpectedConsumerGroup(
+                ModelExpectedGroup(
+                    contract=node_name,
                     topic=topic_str,
-                    group_id=f"{discriminated_group_id}.__t.{topic_str}",
-                    node_name=node_name,
-                    package_name=package_name,
+                    base_group=base_group_id,
+                    effective_group=effective_topic_group_id(
+                        base_group_id, topic_str, instance_id
+                    ),
                 )
             )
     return expected
 
 
-def _expected_consumer_groups_from_event_bus(
+def _live_consumer_groups(
     event_bus: ProtocolEventBusLike | None,
-) -> list[ExpectedConsumerGroup]:
-    """Return live expected groups from the runtime event bus, when available.
+    manifest_groups: Sequence[ModelExpectedGroup],
+) -> tuple[EnumAttachReading, list[ModelExpectedGroup], list[ModelMalformedEntry]]:
+    """Read the runtime event bus's live registry.
 
     ``discover_contracts()`` sees every installed contract, including contracts
     skipped by auto-wiring because they lack handler routing or are superseded by
     dedicated runtime wiring. The event bus registry is the authoritative source
-    for subscriptions that this runtime actually attempted to start.
+    for subscriptions that this runtime actually attempted to start. It names no
+    contract, so the manifest's groups are a table to look the name up in; a base
+    group and topic with no single name there is marked as not known.
     """
-    if event_bus is None:
-        return []
-
     get_consumer_groups = getattr(event_bus, "get_consumer_groups", None)
     if not callable(get_consumer_groups):
-        return []
+        return EnumAttachReading.NOT_AVAILABLE, [], []
 
     groups = get_consumer_groups()
     if inspect.isawaitable(groups):
         close = getattr(groups, "close", None)
         if callable(close):
             close()
-        return []
-    if not isinstance(groups, Mapping):
-        return []
+        return EnumAttachReading.NOT_AVAILABLE, [], []
+    entries = list(groups.items()) if isinstance(groups, Mapping) else [(groups, None)]
 
-    expected: list[ExpectedConsumerGroup] = []
-    for key, effective_group_id in groups.items():
-        if (
-            not isinstance(key, tuple)
-            or len(key) != 2
-            or not isinstance(effective_group_id, str)
-            or not effective_group_id
+    owners: dict[tuple[str, str], set[str]] = {}
+    for group in manifest_groups:
+        owners.setdefault((group.base_group, group.topic), set()).add(group.contract)
+
+    live: list[ModelExpectedGroup] = []
+    malformed: list[ModelMalformedEntry] = []
+    for index, (key, effective_group_id) in enumerate(entries):
+        if not (
+            isinstance(key, tuple)
+            and len(key) == 2
+            and all(isinstance(part, str) for part in key)
+            and isinstance(effective_group_id, str)
+            and effective_group_id
         ):
+            malformed.append(
+                ModelMalformedEntry(
+                    source=EnumReadingSource.LIVE,
+                    index=index,
+                    identity=None,
+                    detail="live registry entry is not (topic, group) -> group id",
+                )
+            )
             continue
         topic, base_group_id = key
-        if not isinstance(topic, str) or not isinstance(base_group_id, str):
-            continue
-        expected.append(
-            ExpectedConsumerGroup(
+        names = owners.get((base_group_id, topic), set())
+        live.append(
+            ModelExpectedGroup(
+                contract=next(iter(names)) if len(names) == 1 else base_group_id,
                 topic=topic,
-                group_id=effective_group_id,
-                node_name=base_group_id,
-                package_name="event_bus",
+                base_group=base_group_id,
+                effective_group=effective_group_id,
+                contract_known=len(names) == 1,
             )
         )
-    return expected
+    return EnumAttachReading.ANSWERED, live, malformed
 
 
-def _topic_is_covered_by_legacy_group(topic: str, group_id: str) -> bool:
-    """Best-effort coverage check for manifests without contract records."""
-    return (
-        f".__t.{topic}" in group_id
-        or f"-{topic}-" in group_id
-        or group_id.endswith(f"-{topic}")
+def _attempted[T](
+    source: str,
+    read: Callable[[], T],
+    passthrough: tuple[type[Exception], ...] = (),
+) -> tuple[T | None, ModelAttachReadFailure | None]:
+    """Take one reading; a raise is logged with its type and text, and recorded.
+
+    A health service must not die reporting on something else.
+    """
+    try:
+        return read(), None
+    except passthrough:
+        raise
+    except Exception as error:
+        logger.exception(
+            "Runtime health: %s reading failed: %s: %s",
+            source,
+            type(error).__name__,
+            error,
+        )
+        return None, ModelAttachReadFailure(
+            error_type=type(error).__name__, error_text=str(error)
+        )
+
+
+def _sync_reading(
+    event_bus: object | None,
+) -> tuple[
+    EnumAttachReading,
+    tuple[ModelConsumerSyncStatus, ...],
+    ModelAttachReadFailure | None,
+    list[ModelMalformedEntry],
+]:
+    """Read the consumer-group sync statuses of whatever bus the kernel wired."""
+    if not isinstance(event_bus, ProtocolConsumerSyncSource):
+        return EnumAttachReading.NOT_AVAILABLE, (), None, []
+    entries, failure = _attempted(
+        "consumer_sync", lambda: tuple(event_bus.consumer_sync_statuses())
     )
+    if entries is None:
+        return EnumAttachReading.FAILED, (), failure, []
+    statuses = tuple(e for e in entries if isinstance(e, ModelConsumerSyncStatus))
+    malformed = [
+        ModelMalformedEntry(
+            source=EnumReadingSource.SYNC,
+            index=index,
+            identity=None,
+            detail=f"sync entry is a {type(entry).__name__}",
+        )
+        for index, entry in enumerate(entries)
+        if not isinstance(entry, ModelConsumerSyncStatus)
+    ]
+    return EnumAttachReading.ANSWERED, statuses, None, malformed
+
+
+def _deadline_reading(
+    event_bus: object | None,
+) -> tuple[
+    EnumAttachReading,
+    ModelDispatchDeadlineStatus | None,
+    ModelAttachReadFailure | None,
+    list[ModelMalformedEntry],
+]:
+    """Read the abandoned-dispatch status of whatever bus the kernel wired."""
+    if not isinstance(event_bus, ProtocolDispatchDeadlineSource):
+        return EnumAttachReading.NOT_AVAILABLE, None, None, []
+    status, failure = _attempted(
+        "dispatch_deadline", event_bus.dispatch_deadline_status
+    )
+    if failure is not None:
+        return EnumAttachReading.FAILED, None, failure, []
+    if isinstance(status, ModelDispatchDeadlineStatus):
+        return EnumAttachReading.ANSWERED, status, None, []
+    entry = ModelMalformedEntry(
+        source=EnumReadingSource.DEADLINE,
+        index=0,
+        identity=None,
+        detail=f"deadline status is a {type(status).__name__}",
+    )
+    return EnumAttachReading.ANSWERED, None, None, [entry]
 
 
 _HealthStatus = Literal["HEALTHY", "DEGRADED", "CRITICAL"]
@@ -407,174 +504,6 @@ def _describe_discovery_errors(
     return f"{base}: {listed}"
 
 
-def _worst(statuses: list[_HealthStatus]) -> _HealthStatus:
-    """Return the worst status from a list."""
-    if "CRITICAL" in statuses:
-        return "CRITICAL"
-    if "DEGRADED" in statuses:
-        return "DEGRADED"
-    return "HEALTHY"
-
-
-# --- consumer_sync dimension (OMN-18640 AC1) -------------------------------
-
-#: Groups named in the dimension detail before it is capped. The detail lands
-#: in container logs and in ``docker inspect`` output on every probe interval;
-#: a runtime with fifty wedged groups has one problem, and the first few name
-#: it.
-_MAX_NAMED_SYNC = 5
-
-#: What the dimension reports when the transport cannot answer the question --
-#: the in-memory bus, and any process that consumes nothing. Stated rather
-#: than omitted: a dimension that disappears is indistinguishable from one
-#: that was never added, and this whole ticket is about surfaces that were
-#: silent when they should have been speaking.
-CONSUMER_SYNC_UNAVAILABLE = (
-    "consumer-group sync reporting is not available on this transport"
-)
-
-
-def describe_consumer_sync(statuses: Sequence[ModelConsumerSyncStatus]) -> str:
-    """Render the evidence for the ``consumer_sync`` dimension.
-
-    Always carries the measured numbers, green or red. A detail that is only
-    informative when it is failing cannot distinguish "measured and fine" from
-    "not measured", which is the distinction the 2026-09-19T04:51Z wedge came
-    down to.
-    """
-    if not statuses:
-        return "no consumer groups attached yet"
-
-    out_of_sync = [status for status in statuses if not status.ready]
-    # OMN-22291: a group that CARRIES a stall the declared window is still
-    # covering is named rather than omitted. The self-heal owns it until the
-    # window passes, so it is correctly not out of sync -- but a reader could
-    # not tell that from the group never having been measured, because both
-    # read as absence. That is the confusion this dimension exists to end, and
-    # it is what let a CRITICAL verdict rest on three groups whose own reason
-    # string cleared them.
-    held = [status for status in statuses if status.stalled and status.ready]
-    inside = "; ".join(_describe_one_group(s) for s in held[:_MAX_NAMED_SYNC])
-    preamble = f"; {len(held)} group(s) carrying a stall held inside the window: "
-    excluded = preamble + inside if held else ""
-    if not out_of_sync:
-        return (
-            f"{len(statuses)} consumer group(s) in sync; max lag "
-            f"{max(s.backlog_records for s in statuses)} record(s), last advance "
-            f"{min(s.seconds_since_last_record for s in statuses):.0f}s ago{excluded}"
-        )
-
-    named = [_describe_one_group(s) for s in out_of_sync[:_MAX_NAMED_SYNC]]
-    if len(out_of_sync) > len(named):
-        named.append(f"+{len(out_of_sync) - len(named)} more")
-    return (
-        f"{len(out_of_sync)} of {len(statuses)} consumer group(s) out of sync: "
-        + "; ".join(named)
-        + excluded
-    )
-
-
-def _describe_one_group(status: ModelConsumerSyncStatus) -> str:
-    """One group, with the facts that prove its verdict and the window it met."""
-    # ``window`` is carried for every group, in or out of sync: the stall
-    # figure means nothing without the number it was judged against, and a held
-    # group's whole point is that its stall has not outlived it (OMN-22291).
-    # rejoin_failed is named separately from the stall: the group being behind
-    # and the self-heal being unable to fix it are two findings, and only the
-    # second one says the container needs outside help.
-    failed = f" rejoin_failed(attempts={status.rejoin_count})"
-    return (
-        f"{status.consumer_group} lag={status.backlog_records} "
-        f"stalled={status.stalled_seconds:.0f}s of "
-        f"{status.unready_after_seconds:.0f}s window "
-        f"last_advance={status.seconds_since_last_record:.0f}s "
-        f"reason={status.reason.value}{failed if status.last_rejoin_failed else ''}"
-    )
-
-
-def evaluate_consumer_sync(
-    event_bus: object | None,
-) -> tuple[_HealthStatus, str]:
-    """Grade the consumer-sync dimension from whatever bus the kernel wired.
-
-    CRITICAL rather than DEGRADED when a group is out of sync, for two
-    reasons. A runtime holding a group it is not draining is not partially
-    doing that topic's work, it is doing none of it while every record
-    published meanwhile waits on a client that will not return unaided. And
-    CRITICAL is the only grade that fails the container healthcheck
-    irrespective of that lane's ``--degraded-policy``, which is what makes
-    this fail-closed rather than dependent on a flag.
-    """
-    if not isinstance(event_bus, ProtocolConsumerSyncSource):
-        return "HEALTHY", CONSUMER_SYNC_UNAVAILABLE
-    try:
-        statuses = tuple(event_bus.consumer_sync_statuses())
-    except Exception as read_error:  # noqa: BLE001 — boundary: a health service must not die reporting on something else
-        logger.warning(
-            "consumer_sync dimension could not read the event bus: %s",
-            read_error,
-            exc_info=True,
-        )
-        return "DEGRADED", f"consumer-group sync could not be read: {read_error}"
-    detail = describe_consumer_sync(statuses)
-    if any(not status.ready for status in statuses):
-        return "CRITICAL", detail
-    return "HEALTHY", detail
-
-
-# --- dispatch_deadline dimension (OMN-19355) ---------------------------------
-
-#: What the dimension reports on a transport with no consume loop to abandon a
-#: dispatch from. Stated rather than omitted, as for consumer_sync.
-DISPATCH_DEADLINE_UNAVAILABLE = (
-    "per-dispatch deadline reporting is not available on this transport"
-)
-
-#: Abandoned dispatches named in the detail before it is capped.
-_MAX_NAMED_ORPHANS = 3
-
-
-def evaluate_dispatch_deadline(
-    event_bus: object | None,
-) -> tuple[_HealthStatus, str]:
-    """Grade the abandoned-dispatch dimension from whatever bus the kernel wired.
-
-    DEGRADED while an abandoned dispatch is inside its degraded grace window
-    (OMN-20464): the consumer kept polling and the record is quarantined, but a handler is parked somewhere in the process
-    holding what it held, and nothing in Python can stop it. CRITICAL at the
-    bus's declared orphan limit, because CRITICAL is the grade that fails the
-    container healthcheck irrespective of the lane's ``--degraded-policy``, and
-    past the limit the parked threads start to starve the projection gate every
-    other projection waits on. Only a new process frees them.
-    """
-    if not isinstance(event_bus, ProtocolDispatchDeadlineSource):
-        return "HEALTHY", DISPATCH_DEADLINE_UNAVAILABLE
-    try:
-        status = event_bus.dispatch_deadline_status()
-    except Exception as read_error:  # noqa: BLE001 — boundary: a health service must not die reporting on something else
-        logger.warning(
-            "dispatch_deadline dimension could not read the event bus: %s",
-            read_error,
-            exc_info=True,
-        )
-        return "DEGRADED", f"abandoned dispatches could not be read: {read_error}"
-    detail = (
-        f"{status.orphaned_dispatches} abandoned dispatch(es) still running "
-        f"(limit {status.orphan_limit}, deadline {status.deadline_seconds:.0f}s, "
-        f"{status.deadline_expiries_total} expired since start)"
-    )
-    if status.orphans:
-        named = list(status.orphans[:_MAX_NAMED_ORPHANS])
-        if len(status.orphans) > len(named):
-            named.append(f"+{len(status.orphans) - len(named)} more")
-        detail += ": " + "; ".join(named)
-    if status.status == "unhealthy":
-        return "CRITICAL", detail
-    if status.status == "degraded":
-        return "DEGRADED", detail
-    return "HEALTHY", detail
-
-
 class ServiceRuntimeHealthMonitor:
     """Periodic runtime health monitor.
 
@@ -584,11 +513,46 @@ class ServiceRuntimeHealthMonitor:
             event_bus=bus,
             bootstrap_servers="redpanda:9092",
             check_interval_seconds=300.0,
+            attach_verdict=handler,
+            environment="dev",
+            instance_id=None,
         )
         await monitor.start()
         ...
         await monitor.stop()
     """
+
+    @classmethod
+    async def start_for_runtime(
+        cls,
+        *,
+        event_bus: ProtocolEventBusLike | None,
+        check_interval_seconds: float,
+        boot_grace_seconds: float,
+        attach_verdict: ProtocolConsumerAttachVerdict,
+        environment: str,
+        correlation_id: UUID,
+    ) -> Self:
+        """Build and start the monitor of a booting runtime.
+
+        The instance id is the one a bus of the default config subscribes with;
+        a value that config refuses raises here, before anything starts.
+        """
+        monitor = cls(
+            event_bus=event_bus,
+            check_interval_seconds=check_interval_seconds,
+            boot_grace_seconds=boot_grace_seconds,
+            attach_verdict=attach_verdict,
+            environment=environment,
+            instance_id=ModelKafkaEventBusConfig.default().instance_id,
+        )
+        await monitor.start()
+        logger.info(
+            "ServiceRuntimeHealthMonitor started (interval=%ds, correlation_id=%s)",
+            int(check_interval_seconds),
+            correlation_id,
+        )
+        return monitor
 
     def __init__(
         self,
@@ -597,6 +561,10 @@ class ServiceRuntimeHealthMonitor:
         check_interval_seconds: float = _DEFAULT_CHECK_INTERVAL,
         topic_registry: ProtocolTopicRegistry | None = None,
         boot_grace_seconds: float = _DEFAULT_BOOT_GRACE,
+        *,
+        attach_verdict: ProtocolConsumerAttachVerdict,
+        environment: str,
+        instance_id: str | None,
     ) -> None:
         """Initialize the health monitor.
 
@@ -609,6 +577,9 @@ class ServiceRuntimeHealthMonitor:
                 ``ServiceTopicRegistry.from_defaults()``.
             boot_grace_seconds: Seconds to suppress event emission after the
                 monitor starts, protecting boot from not-yet-provisioned topics.
+            attach_verdict: Grades the consumer attach readings of a cycle.
+            environment: The environment the runtime subscribes with.
+            instance_id: The instance discriminator the runtime subscribes with.
         """
         if check_interval_seconds <= 0:
             raise ValueError(
@@ -629,6 +600,9 @@ class ServiceRuntimeHealthMonitor:
 
         self._health_topic = topic_registry.resolve(topic_keys.RUNTIME_HEALTH_CHECK)
         self._event_bus = event_bus
+        self._attach_verdict = attach_verdict
+        self._environment = environment
+        self._instance_id = instance_id
         # Only fall back to env var when caller passes None (not when they pass "").
         if bootstrap_servers is None:
             self._bootstrap_servers = os.environ.get("KAFKA_BOOTSTRAP_SERVERS", "")
@@ -706,13 +680,17 @@ class ServiceRuntimeHealthMonitor:
             A ``ModelRuntimeHealthCheckEvent`` with the current health state.
         """
         correlation_id = generate_correlation_id()
-        dimensions: list[ModelRuntimeHealthDimension] = []
 
         # --- Dimension 1: Contract discovery health -------------------------
         contract_count = 0
         discovery_error_count = 0
         subscribe_topics: set[str] = set()
-        expected_groups: list[ExpectedConsumerGroup] = []
+        expected_groups: list[ModelExpectedGroup] = []
+        live_reading = EnumAttachReading.NOT_AVAILABLE
+        live_groups: list[ModelExpectedGroup] = []
+        live_failure: ModelAttachReadFailure | None = None
+        malformed: list[ModelMalformedEntry] = []
+        idle_topics: frozenset[str] = frozenset()
         # OMN-16994: the contract-declared projection set and the topics that
         # actually have a live subscription. Held outside the try so a discovery
         # failure leaves them at "unobservable" (empty) rather than at a
@@ -773,7 +751,9 @@ class ServiceRuntimeHealthMonitor:
             discovery_error_count = manifest.total_errors
             subscribe_topics = set(manifest.all_subscribe_topics())
             expected_groups = _expected_consumer_groups_from_manifest(
-                manifest, os.environ.get("KAFKA_INSTANCE_ID")
+                manifest,
+                environment=self._environment,
+                instance_id=self._instance_id,
             )
             # OMN-17562. The kernel withholds the Kafka subscription for a
             # contract EVERY handler entry of which wires a no-op dispatch, so
@@ -796,11 +776,12 @@ class ServiceRuntimeHealthMonitor:
             # cannot hold one for it: 37 of the 38 projections the dev runtime read
             # as unattached were dormant, which held the container unhealthy. The
             # evaluation below sets apart the ones nothing has reached.
+            idle_topics = idle_watched_topics()
             projections = deferral.without_idle(
                 select_projection_contracts(
                     manifest, kernel_nonwriting=kernel_nonwriting
                 ),
-                idle_watched_topics(),
+                idle_topics,
             )
             nonwriting_projections = select_kernel_nonwriting_projections(
                 manifest, kernel_nonwriting
@@ -811,39 +792,34 @@ class ServiceRuntimeHealthMonitor:
             nonprojection_group_infixes = select_nonprojection_group_infixes(
                 manifest, projection_group_suffixes
             )
-            live_expected_groups = _expected_consumer_groups_from_event_bus(
-                self._event_bus
+            # OMN-16994: the live registry names what did subscribe. It is
+            # handed to the grading beside the manifest's groups, never in place
+            # of them for projections: a contract that never subscribed is
+            # absent from the registry and must still be expected.
+            live, live_failure = _attempted(
+                "live registry",
+                partial(_live_consumer_groups, self._event_bus, expected_groups),
             )
-            # OMN-16994: capture the live registry BEFORE it overwrites
-            # ``expected_groups`` below. That override is what hid nineteen
-            # unattached projections for months — a contract that never
-            # subscribed is absent from the registry, so replacing the
-            # manifest-derived expectation set with it makes the missing
-            # consumer stop being expected instead of being reported.
-            attached_topics = frozenset(
-                expected.topic for expected in live_expected_groups
+            live_reading, live_groups, malformed = live or (
+                EnumAttachReading.FAILED,
+                [],
+                [],
             )
-            if live_expected_groups:
-                expected_groups = live_expected_groups
-                subscribe_topics = {expected.topic for expected in live_expected_groups}
+            attached_topics = frozenset(group.topic for group in live_groups)
+            if live_groups:
+                subscribe_topics = set(attached_topics)
 
             if discovery_error_count > 0:
-                dimensions.append(
-                    ModelRuntimeHealthDimension(
-                        name="discovery_errors",
-                        status="DEGRADED",
-                        detail=_describe_discovery_errors(
-                            manifest, discovery_error_count
-                        ),
-                    )
+                discovery = ModelRuntimeHealthDimension(
+                    name="discovery_errors",
+                    status="DEGRADED",
+                    detail=_describe_discovery_errors(manifest, discovery_error_count),
                 )
             else:
-                dimensions.append(
-                    ModelRuntimeHealthDimension(
-                        name="discovery_errors",
-                        status="HEALTHY",
-                        detail=f"{contract_count} contracts loaded cleanly",
-                    )
+                discovery = ModelRuntimeHealthDimension(
+                    name="discovery_errors",
+                    status="HEALTHY",
+                    detail=f"{contract_count} contracts loaded cleanly",
                 )
         except Exception as exc:  # noqa: BLE001 — boundary: dimension degrades
             logger.warning(
@@ -851,160 +827,45 @@ class ServiceRuntimeHealthMonitor:
                 type(exc).__name__,
                 correlation_id,
             )
-            dimensions.append(
-                ModelRuntimeHealthDimension(
-                    name="discovery_errors",
-                    status="CRITICAL",
-                    detail=f"discover_contracts() raised: {type(exc).__name__}",
-                )
+            discovery = ModelRuntimeHealthDimension(
+                name="discovery_errors",
+                status="CRITICAL",
+                detail=f"discover_contracts() raised: {type(exc).__name__}",
             )
 
-        # --- Dimension 2 & 3: Consumer group coverage -----------------------
-        consumer_group_count = 0
-        empty_consumer_group_count = 0
-        uncovered_topic_count = 0
+        # --- Broker listing --------------------------------------------------
+        broker_reading = EnumAttachReading.NOT_AVAILABLE
+        broker_failure: ModelAttachReadFailure | None = None
+        broker_client_missing = False
+        group_snapshots: list[ConsumerGroupSnapshot] = []
 
         if self._bootstrap_servers:
             try:
-                group_snapshots = await asyncio.to_thread(
-                    _list_consumer_group_snapshots,
-                    self._bootstrap_servers,
-                    _KAFKA_ADMIN_TIMEOUT_MS,
+                listed, broker_failure = await asyncio.to_thread(
+                    _attempted,
+                    "consumer group listing",
+                    partial(
+                        _list_consumer_group_snapshots,
+                        self._bootstrap_servers,
+                        _KAFKA_ADMIN_TIMEOUT_MS,
+                    ),
+                    (ImportError,),
                 )
-                all_group_ids = [g.group_id for g in group_snapshots]
-                consumer_group_count = len(all_group_ids)
-
-                empty_states = {"DEAD", "EMPTY", "UNKNOWN"}
-                empty_group_ids = {
-                    g.group_id for g in group_snapshots if g.state in empty_states
-                }
-
-                # Check which subscribe topics have a matching non-empty group.
-                non_empty_groups = set(all_group_ids) - empty_group_ids
-                if expected_groups:
-                    expected_group_ids = {
-                        expected.group_id for expected in expected_groups
-                    }
-                    empty_groups = empty_group_ids & expected_group_ids
-                    missing_expected = [
-                        expected
-                        for expected in expected_groups
-                        if expected.group_id not in non_empty_groups
-                    ]
-                    uncovered_topic_count = len(missing_expected)
-                    uncovered_details = [
-                        f"{expected.topic} ({expected.node_name}: {expected.group_id})"
-                        for expected in missing_expected
-                    ]
-                else:
-                    empty_groups = empty_group_ids
-                    # Test doubles and older manifest protocols may only expose
-                    # topic names. Keep a bounded fallback, but production
-                    # manifests use exact expected group IDs above.
-                    uncovered_topics: list[str] = []
-                    for topic in sorted(subscribe_topics):
-                        covered = any(
-                            _topic_is_covered_by_legacy_group(topic, group_id)
-                            for group_id in non_empty_groups
-                        )
-                        if not covered:
-                            uncovered_topics.append(topic)
-                    uncovered_topic_count = len(uncovered_topics)
-                    uncovered_details = uncovered_topics
-                empty_consumer_group_count = len(empty_groups)
-
-                if empty_consumer_group_count > 0:
-                    dimensions.append(
-                        ModelRuntimeHealthDimension(
-                            name="empty_consumer_groups",
-                            status="DEGRADED",
-                            detail=(
-                                f"{empty_consumer_group_count}/{consumer_group_count}"
-                                " consumer groups are Empty"
-                            ),
-                        )
-                    )
-                else:
-                    dimensions.append(
-                        ModelRuntimeHealthDimension(
-                            name="empty_consumer_groups",
-                            status="HEALTHY",
-                            detail=f"All {consumer_group_count} consumer groups active",
-                        )
-                    )
-
-                if uncovered_topic_count > 0:
-                    detail_topics = ", ".join(uncovered_details[:5])
-                    if len(uncovered_details) > 5:
-                        detail_topics += f" … +{len(uncovered_details) - 5} more"
-                    dimensions.append(
-                        ModelRuntimeHealthDimension(
-                            name="topic_coverage",
-                            status="CRITICAL"
-                            if uncovered_topic_count > 10
-                            else "DEGRADED",
-                            detail=(
-                                f"{uncovered_topic_count} subscribe topic(s) have"
-                                f" no active consumer group: {detail_topics}"
-                            ),
-                        )
-                    )
-                else:
-                    coverage_target_count = (
-                        len(expected_groups)
-                        if expected_groups
-                        else len(subscribe_topics)
-                    )
-                    dimensions.append(
-                        ModelRuntimeHealthDimension(
-                            name="topic_coverage",
-                            status="HEALTHY",
-                            detail=(
-                                f"All {coverage_target_count} expected "
-                                "consumer group(s) covered"
-                            ),
-                        )
-                    )
-
+                broker_reading = (
+                    EnumAttachReading.ANSWERED
+                    if broker_failure is None
+                    else EnumAttachReading.FAILED
+                )
+                group_snapshots = listed or []
             except ImportError:
-                logger.debug(
-                    "Runtime health: confluent-kafka not available — consumer checks skipped"
-                )
-                dimensions.append(
-                    ModelRuntimeHealthDimension(
-                        name="consumer_coverage",
-                        status="HEALTHY",
-                        detail="confluent-kafka not installed — consumer checks skipped",
-                    )
-                )
-            except Exception as exc:  # noqa: BLE001 — boundary: dimension degrades
-                logger.warning(
-                    "Runtime health: consumer group check failed — %s (correlation_id=%s)",
-                    type(exc).__name__,
-                    correlation_id,
-                )
-                dimensions.append(
-                    ModelRuntimeHealthDimension(
-                        name="consumer_coverage",
-                        status="DEGRADED",
-                        detail=f"Admin client error: {type(exc).__name__}",
-                    )
-                )
-        else:
-            dimensions.append(
-                ModelRuntimeHealthDimension(
-                    name="consumer_coverage",
-                    status="HEALTHY",
-                    detail="No bootstrap_servers configured — consumer checks skipped",
-                )
-            )
+                broker_client_missing = True
 
-        # --- Dimension 4 & 5: Projection liveness (OMN-16994) ----------------
-        # OMN-16843's deferred AC6. Every dimension above measures
+        # --- Projection liveness (OMN-16994) ---------------------------------
+        # OMN-16843's deferred AC6. Coverage and attachment measure
         # CONNECTEDNESS; none of them measures whether a projection persists
-        # anything. A projection that never attached, and a projection that
-        # attaches and quarantines 100% of what it takes, both read green on
-        # consumer-group state, on lag, and on process health.
+        # anything. A projection that attaches and quarantines 100% of what it
+        # takes reads green on consumer-group state, on lag, and on process
+        # health.
         liveness = evaluate_projection_liveness(
             projections=projections,
             attached_topics=attached_topics,
@@ -1012,14 +873,6 @@ class ServiceRuntimeHealthMonitor:
             kernel_nonwriting=nonwriting_projections,
             projection_group_suffixes=projection_group_suffixes,
             nonprojection_group_infixes=nonprojection_group_infixes,
-            awaiting_first_request=deferral.awaiting_first_request(),
-        )
-        dimensions.append(
-            ModelRuntimeHealthDimension(
-                name="projection_attachment",
-                status="DEGRADED" if liveness.unattached_projections else "HEALTHY",
-                detail=describe_projection_attachment(liveness),
-            )
         )
         # OMN-16753. The status comes from ``dlq_saturation_status`` rather than
         # being recomputed here, so it cannot disagree with the prose beside it.
@@ -1029,13 +882,13 @@ class ServiceRuntimeHealthMonitor:
         # saturation: flow this process cannot attribute is excluded from every
         # ratio, and publishing HEALTHY over that exclusion is a false all-clear
         # on the one dimension that exists to catch a silent total loss.
-        dimensions.append(
+        after_attachment = [
             ModelRuntimeHealthDimension(
                 name="projection_dlq_saturation",
                 status=dlq_saturation_status(liveness),
                 detail=describe_dlq_saturation(liveness),
             )
-        )
+        ]
         # --- Dimension 6: Projection write path (OMN-17448/OMN-17562) -------
         # The third way to persist nothing. Dimensions 4 and 5 both read green
         # through it by construction: the topic IS attached (only the dispatch
@@ -1054,7 +907,7 @@ class ServiceRuntimeHealthMonitor:
         # (OMN-17448 AC5) that a kernel process cannot see, and asserting it
         # here would be a permanent DEGRADED no operator action could clear.
         # The names stay on the detail either way.
-        dimensions.append(
+        after_attachment.append(
             ModelRuntimeHealthDimension(
                 name="projection_write_path",
                 status=(
@@ -1066,50 +919,20 @@ class ServiceRuntimeHealthMonitor:
             )
         )
 
-        # --- Dimension 7: Consumer group sync (OMN-18640 AC1) ---------------
-        # Every dimension above reads BROKER-side or PROCESS-side state. None
-        # of them reads whether this runtime's own consumers are still
-        # fetching. On 2026-09-19T04:51:48Z the .201 dev-lane broker was
-        # recreated, the effects consumer wedged with its offsets frozen at
-        # 7540, and it stayed that way for about fifty minutes until the whole
-        # lane was recreated at 05:41:22Z -- while the group reported Stable
-        # with its partition assigned (so `empty_consumer_groups` and
-        # `consumer_coverage` were green), the contracts had all loaded, the
-        # projections were attached, and the container reported Up with
-        # RestartCount 0. The deploy agent's force-recreate backstop never
-        # fired because the only thing it probes is that container's health.
-        #
-        # This is deliberately NOT computed from the profile-filtered manifest
-        # like the coverage dimensions above. The supervisors exist one per
-        # (topic, group) this PROCESS actually polls, so the set is scoped by
-        # construction -- there is no ownership filter here to get wrong.
-        consumer_sync_status, consumer_sync_detail = evaluate_consumer_sync(
+        # --- Consumer group sync (OMN-18640 AC1) -----------------------------
+        # Coverage reads BROKER-side and PROCESS-side state; neither reads
+        # whether this runtime's own consumers are still fetching. On
+        # 2026-09-19 a dev-lane consumer wedged for fifty minutes while its
+        # group reported Stable with its partition assigned. The set is scoped
+        # by construction: one supervisor per (topic, group) this process polls.
+        sync_reading, sync_groups, sync_failure, sync_malformed = _sync_reading(
             self._event_bus
         )
-        dimensions.append(
-            ModelRuntimeHealthDimension(
-                name="consumer_sync",
-                status=consumer_sync_status,
-                detail=consumer_sync_detail,
-            )
-        )
-
-        # --- Dimension 7b: Abandoned dispatches (OMN-19355) -----------------
-        # consumer_sync reads whether a group is still fetching. A handler that
-        # never returns used to stop its group from fetching, and that is how
-        # the 2026-09-23 lab_lane_health hang was seen: 32 minutes later, at
-        # eviction. The consume loop now abandons such a dispatch at its
-        # deadline and keeps polling, so consumer_sync stays green -- and the
-        # parked handler would be invisible without this dimension.
-        dispatch_deadline_status, dispatch_deadline_detail = evaluate_dispatch_deadline(
-            self._event_bus
-        )
-        dimensions.append(
-            ModelRuntimeHealthDimension(
-                name="dispatch_deadline",
-                status=dispatch_deadline_status,
-                detail=dispatch_deadline_detail,
-            )
+        # --- Abandoned dispatches (OMN-19355) --------------------------------
+        # A handler that never returns no longer stops its group from fetching,
+        # so the parked handler is invisible to the sync reading above.
+        deadline_reading, deadline_status, deadline_failure, deadline_malformed = (
+            _deadline_reading(self._event_bus)
         )
 
         # --- Dimensions 8 and 9: Projection flow invariants (OMN-18910) -----
@@ -1159,28 +982,89 @@ class ServiceRuntimeHealthMonitor:
             immutable_grain_projections=apply_counters.immutable_grain_projections(),
             grain_unresolved_projections=apply_counters.grain_unresolved_projections(),
         )
-        dimensions.append(
+        after_deadline = [
             ModelRuntimeHealthDimension(
                 name="projection_apply_divergence",
                 status=projection_apply_divergence_status(apply_flow),
                 detail=noop.describe_named_divergence(apply_flow),
-            )
-        )
-        dimensions.append(
+            ),
             ModelRuntimeHealthDimension(
                 name="projection_delta_dropped",
                 status=projection_delta_dropped_status(apply_flow),
                 detail=describe_projection_delta_dropped(apply_flow),
-            )
-        )
+            ),
+        ]
 
-        aggregate_status: _HealthStatus = _worst([d.status for d in dimensions])
+        # --- The grade (OMN-28648) -------------------------------------------
+        # The node grades; building its request is inside the boundary, so a
+        # refused reading ends like a failed node and never leaves the last
+        # good event standing.
+        aggregate_status: _HealthStatus
+        unattached_count = empty_consumer_group_count = uncovered_topic_count = 0
+        consumer_group_count = len(group_snapshots)
+        try:
+            request = ModelConsumerAttachVerdictComputeRequest(
+                broker_reading=broker_reading,
+                broker_groups=tuple(
+                    ModelBrokerGroup(group=g.group_id, state=g.state)
+                    for g in group_snapshots
+                ),
+                broker_failure=broker_failure,
+                broker_client_missing=broker_client_missing,
+                live_reading=live_reading,
+                live_groups=tuple(live_groups),
+                live_failure=live_failure,
+                expected_groups=tuple(expected_groups),
+                projections=projections,
+                idle_topics=tuple(sorted(idle_topics)),
+                awaiting_first_request=tuple(sorted(deferral.awaiting_first_request())),
+                sync_reading=sync_reading,
+                sync_groups=sync_groups,
+                sync_failure=sync_failure,
+                deadline_reading=deadline_reading,
+                deadline_status=deadline_status,
+                deadline_failure=deadline_failure,
+                malformed=(*malformed, *sync_malformed, *deadline_malformed),
+                dimensions_before_coverage=(discovery,),
+                dimensions_after_attachment=tuple(after_attachment),
+                dimensions_after_deadline=tuple(after_deadline),
+            )
+            verdict = self._attach_verdict.handle(request).grade_consumer_attach
+        except Exception as error:
+            logger.exception(
+                "Runtime health: consumer attach verdict failed (correlation_id=%s)",
+                correlation_id,
+            )
+            dimensions: tuple[ModelRuntimeHealthDimension, ...] = (
+                discovery,
+                *after_attachment,
+                ModelRuntimeHealthDimension(
+                    name="consumer_attach_verdict",
+                    status="CRITICAL",
+                    detail=(
+                        f"{type(error).__name__}: {error}; consumer coverage, "
+                        "attachment, sync and deadline not judged"
+                    ),
+                ),
+                *after_deadline,
+            )
+            aggregate_status = "CRITICAL"
+        else:
+            dimensions = verdict.dimensions
+            aggregate_status = verdict.grade.value
+            consumer_group_count = verdict.consumer_group_count
+            empty_consumer_group_count = verdict.empty_consumer_group_count
+            uncovered_topic_count = verdict.uncovered_topic_count
+            unattached_count = len(verdict.unattached_projections)
+            deferral.log_unattached(
+                verdict.unattached_projections, verdict.dormant_projections
+            )
 
         event = ModelRuntimeHealthCheckEvent(
             correlation_id=correlation_id,
             timestamp=datetime.now(UTC),
             status=aggregate_status,
-            dimensions=tuple(dimensions),
+            dimensions=dimensions,
             contract_count=contract_count,
             discovery_error_count=discovery_error_count,
             consumer_group_count=consumer_group_count,
@@ -1188,7 +1072,7 @@ class ServiceRuntimeHealthMonitor:
             subscribe_topic_count=len(subscribe_topics),
             uncovered_topic_count=uncovered_topic_count,
             projection_count=liveness.projection_count,
-            unattached_projection_count=len(liveness.unattached_projections),
+            unattached_projection_count=unattached_count,
             dlq_saturated_projection_count=len(liveness.dlq_saturated_projections),
             nonwriting_projection_count=len(liveness.nonwriting_projections),
             # OMN-18769: the lane this verdict is ABOUT. Absent when the
@@ -1209,7 +1093,7 @@ class ServiceRuntimeHealthMonitor:
             empty_consumer_group_count,
             uncovered_topic_count,
             liveness.projection_count,
-            len(liveness.unattached_projections),
+            unattached_count,
             len(liveness.dlq_saturated_projections),
             len(liveness.nonwriting_projections),
         )

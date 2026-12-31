@@ -1,0 +1,59 @@
+{
+  "enum_package": "omnibase_infra.enums",
+  "model_package": "omnibase_infra.models.health",
+  "handler_module": "omnibase_infra.handlers.handler_consumer_attach_verdict",
+  "source_root": "src",
+  "external_imports": {
+    "EnumHandlerType": "omnibase_infra.enums",
+    "EnumHandlerTypeCategory": "omnibase_infra.enums",
+    "EnumContractAttachStatus": "omnibase_infra.event_bus.enum_contract_attach_status",
+    "EnumContractAttachGatePhase": "omnibase_infra.runtime.enums.enum_contract_attach_gate_phase",
+    "ModelContractAttachExclusion": "omnibase_infra.event_bus.model_contract_attach_exclusion",
+    "ModelContractAttachResult": "omnibase_infra.event_bus.model_contract_attach_result",
+    "ModelConsumerSyncStatus": "omnibase_infra.models.health.model_consumer_sync_status",
+    "ModelDispatchDeadlineStatus": "omnibase_infra.models.health.model_dispatch_deadline_status",
+    "ModelProjectionContractRef": "omnibase_infra.models.health.model_projection_contract_ref",
+    "ModelRuntimeHealthDimension": "omnibase_infra.models.health.model_runtime_health_dimension",
+    "ModelContractAttachGateStatus": "omnibase_infra.runtime.models.model_contract_attach_gate_status"
+  },
+  "facts_records": {
+    "grade_consumer_attach": "ModelConsumerAttachFacts"
+  },
+  "attribute_renames": {
+    "grade_consumer_attach": {
+      "contract_name": "contract",
+      "base_group_id": "base_group",
+      "effective_group_id": "effective_group",
+      "group_id": "group"
+    }
+  },
+  "request_defaults": {
+    "contracts": "()",
+    "exclusions": "()",
+    "attempts": "()",
+    "sync_reading": "EnumAttachReading.ANSWERED",
+    "sync_groups": "()",
+    "sync_failure": "None",
+    "malformed": "()",
+    "deadline_reading": "EnumAttachReading.NOT_AVAILABLE",
+    "deadline_status": "None",
+    "deadline_failure": "None",
+    "broker_reading": "EnumAttachReading.ANSWERED",
+    "broker_groups": "()",
+    "broker_failure": "None",
+    "broker_client_missing": "False",
+    "live_reading": "EnumAttachReading.ANSWERED",
+    "live_groups": "()",
+    "live_failure": "None",
+    "expected_groups": "()",
+    "projections": "()",
+    "idle_topics": "()",
+    "awaiting_first_request": "()",
+    "dimensions_before_coverage": "()",
+    "dimensions_after_attachment": "()",
+    "dimensions_after_deadline": "()"
+  },
+  "open_decisions": [
+    "grade_consumer_attach"
+  ]
+}

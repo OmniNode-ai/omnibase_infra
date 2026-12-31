@@ -61,6 +61,7 @@ from omnibase_infra.services.service_runtime_health_monitor import (
     ConsumerGroupSnapshot,
     ServiceRuntimeHealthMonitor,
 )
+from tests.helpers.consumer_attach_caller_args import monitor_args
 
 INGRESS = "node_lazy_start_ingress"
 INGRESS_TOPIC = "onex.cmd.platform.lazy-start-ingress.v1"
@@ -169,7 +170,7 @@ async def _run_monitor(
     bus = MagicMock(spec=ProtocolEventBusLike)
     bus.get_consumer_groups.return_value = live
     monitor = ServiceRuntimeHealthMonitor(
-        event_bus=bus, bootstrap_servers="localhost:9092"
+        **monitor_args(), event_bus=bus, bootstrap_servers="localhost:9092"
     )
     with (
         patch(

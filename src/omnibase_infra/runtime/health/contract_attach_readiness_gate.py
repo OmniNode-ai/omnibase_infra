@@ -58,16 +58,21 @@ Related Tickets:
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING
 
-from omnibase_infra.event_bus.enum_contract_attach_status import (
-    EnumContractAttachStatus,
-)
 from omnibase_infra.event_bus.model_contract_attach_exclusion import (
     ModelContractAttachExclusion,
 )
 from omnibase_infra.handlers.lazy_start_boot_split import lazy_start_serving_detail
+from omnibase_infra.models.health.model_attach_attempt import ModelAttachAttempt
+from omnibase_infra.models.health.model_attach_contract_facts import (
+    ModelAttachContractFacts,
+)
+from omnibase_infra.models.health.model_consumer_attach_verdict_compute_request import (
+    ModelConsumerAttachVerdictComputeRequest,
+)
 from omnibase_infra.runtime.enums.enum_contract_attach_gate_phase import (
     EnumContractAttachGatePhase,
 )
@@ -79,10 +84,15 @@ if TYPE_CHECKING:
     from omnibase_infra.event_bus.model_contract_attach_result import (
         ModelContractAttachResult,
     )
+    from omnibase_infra.protocols.protocol_consumer_attach_verdict import (
+        ProtocolConsumerAttachVerdict,
+    )
     from omnibase_infra.runtime.auto_wiring.models import (
         ModelAutoWiringManifest,
         ModelDiscoveredContract,
     )
+
+logger = logging.getLogger(__name__)
 
 #: Segment index 1 of an ONEX topic carries the message kind.
 _ONEX_TOPIC_PREFIX: str = "onex"
@@ -94,188 +104,119 @@ _ONEX_MIN_SEGMENTS: int = 5
 CONTRACT_ATTACH_PROBE_NAME: str = "contract_attach"
 
 
-def is_command_topic(topic: str) -> bool:
-    """Return True when *topic* is an ONEX command topic.
+def contract_subscribes_a_command_topic(contract: ModelDiscoveredContract) -> bool:
+    """Whether readiness requires ``contract``, as the node rules.
 
-    Convention: ``onex.<kind>.<producer>.<event-name>.v<n>`` with ``<kind>``
-    one of ``evt`` / ``cmd`` / ``intent``. Only ``cmd`` is a command.
-
-    Deliberately stricter than
-    ``handler_wiring._derive_message_category``: that function reads segment 1
-    without checking the ``onex`` prefix or the 5-segment shape, because it
-    only ever classifies topics that already passed topic-name validation. A
-    readiness requirement is a fail-closed decision about which contracts may
-    block traffic, so it demands the full canonical shape and treats anything
-    else as not-a-command (i.e. not required) rather than guessing.
+    A plain pass to the node, for the boot demand split.
     """
-    parts = topic.split(".")
-    return (
-        len(parts) >= _ONEX_MIN_SEGMENTS
-        and parts[0] == _ONEX_TOPIC_PREFIX
-        and parts[1] == _ONEX_COMMAND_KIND
+    from omnibase_infra.handlers.handler_consumer_attach_verdict import (
+        contract_is_required,
     )
 
-
-def contract_subscribes_a_command_topic(contract: ModelDiscoveredContract) -> bool:
-    """Return True when *contract* declares at least one command subscribe topic.
-
-    The two exclusions below are the ones decidable from the CONTRACT ALONE,
-    before any wiring runs. Both drop a contract the boot interleave provably
-    never attempts, so requiring it would wedge ``/ready`` at 503 forever. The
-    exclusions that are only decidable from the wiring REPORT (zero registered
-    dispatchers, a raw projection with no applier, an all-no-op dispatch) are
-    NOT guessed at here — the interleave reports those itself through
-    :meth:`ContractAttachReadinessGate.exclude`, which is the single authority.
-    """
-    event_bus = contract.event_bus
-    if event_bus is None:
-        return False
-    if event_bus.plugin_managed:
-        # OMN-10864: a plugin-managed contract owns its own subscription and is
-        # never attached by the boot interleave, so it can never report a
-        # result here. Requiring it would wedge /ready at 503 forever.
-        return False
-    if contract.handler_routing is None:
-        # OMN-17372: a contract with no handler_routing is SKIPPED by
-        # ``_prepare_contract_wiring`` ("No handler_routing declared in
-        # contract"), so ``subscribe_wired_contract_topics`` drops it at the
-        # outcome-is-not-WIRED filter and it can never report a result — the
-        # identical failure mode as plugin_managed above.
-        #
-        # The identical failure mode as plugin_managed: a contract with no
-        # handler_routing can never report a result, so requiring it would
-        # wedge /ready at 503 forever (measured on node_contract_resolver_bridge,
-        # whose subscribe declaration #3281 (OMN-18013) has since deleted).
-        return False
-    return any(is_command_topic(topic) for topic in event_bus.subscribe_topics)
+    return contract_is_required(contract)
 
 
 def derive_required_contract_names(
     manifest: ModelAutoWiringManifest,
 ) -> frozenset[str]:
-    """Derive the readiness-required contract set FROM THE CONTRACTS.
+    """The required set of ``manifest``, as the node derives it.
 
-    A contract is required when it subscribes at least one ONEX command topic.
-    No hand list, no environment variable, no allowlist file: adding a contract
-    that consumes a command automatically makes it a readiness requirement, and
-    deleting one automatically stops it from blocking.
-
-    Args:
-        manifest: The auto-wiring manifest the kernel is about to subscribe.
-
-    Returns:
-        The required contract names. Empty when the runtime profile consumes no
-        commands at all (e.g. a pure projection writer), in which case this gate
-        imposes no constraint and readiness is decided entirely by the existing
-        event-bus required-topic check.
+    A plain pass to the node, kept while a test of another repository imports it.
     """
-    return frozenset(
-        contract.name
-        for contract in manifest.contracts
-        if contract_subscribes_a_command_topic(contract)
+    from omnibase_infra.handlers.handler_consumer_attach_verdict import (
+        HandlerConsumerAttachVerdictCompute,
+        attach_contract_facts,
     )
+
+    return ContractAttachReadinessGate(
+        attach_contract_facts(manifest),
+        attach_verdict=HandlerConsumerAttachVerdictCompute(),
+    ).required_contract_names
 
 
 class ContractAttachReadinessGate:
     """AND-term for ``/ready``: every required contract must be ATTACHED.
 
-    The gate starts NOT ready with every required contract ``pending`` and only
-    becomes ready once a result of status ATTACHED has been recorded for each
-    one. Results arrive from the boot interleave and, later, from the bounded
-    NOT_READY reconciliation loop; the newest result for a contract wins, so a
-    contract that converges on retry flips the gate without a restart, and a
-    contract that regresses flips it back.
+    The gate keeps the facts of the contracts, the newest result of each and the
+    exclusions, and asks the node what they amount to. Results arrive from the
+    boot interleave and, later, from the bounded NOT_READY reconciliation loop,
+    so a contract that converges on retry flips the gate without a restart, and
+    a contract that regresses flips it back.
     """
 
-    __slots__ = ("_excluded", "_required", "_status_by_contract")
+    __slots__ = ("_contracts", "_excluded", "_results", "_roster", "_verdict")
 
-    def __init__(self, required_contract_names: Iterable[str]) -> None:
-        self._required: frozenset[str] = frozenset(required_contract_names)
-        self._status_by_contract: dict[str, EnumContractAttachStatus] = {}
+    def __init__(
+        self,
+        contracts: Iterable[ModelAttachContractFacts],
+        *,
+        attach_verdict: ProtocolConsumerAttachVerdict,
+    ) -> None:
+        self._contracts: tuple[ModelAttachContractFacts, ...] = tuple(contracts)
+        self._verdict = attach_verdict
+        self._results: dict[str, ModelContractAttachResult] = {}
         self._excluded: dict[str, ModelContractAttachExclusion] = {}
+        #: The node's required and excluded names together, once it answered.
+        self._roster: frozenset[str] | None = None
 
     @property
     def required_contract_names(self) -> frozenset[str]:
-        """The contract names this gate requires to be ATTACHED."""
-        return self._required
+        """The contract names this gate requires to be ATTACHED.
+
+        While the node has answered nothing this is every given contract: a
+        roster that could not be judged is never reported as empty.
+        """
+        if self._roster is None:
+            self.status()
+        if self._roster is None:
+            return frozenset(contract.name for contract in self._contracts)
+        return self._roster
 
     def exclude(self, exclusions: Sequence[ModelContractAttachExclusion]) -> None:
         """Fold in the contracts the boot interleave says it will NEVER attempt.
 
-        This is the fix for the class of defect OMN-17372 shipped: the required
-        set is derived statically from the contracts, but results are produced
-        only for the subset the interleave finds eligible, and that eligibility
-        depends on facts (registered dispatchers, live dispatch targets, applier
-        registration) that do not exist until wiring has run. Mirroring those
-        filters here — guessing a second time, in a second place — is what
-        broke; the interleave reporting its own exclusions is what fixes it.
-
-        This is NOT a default-open and NOT a timeout. Exclusion applies only to
-        a contract the interleave never TRIED: a contract with a recorded
-        NOT_READY or FAILED result keeps blocking readiness no matter what
-        arrives here, so nothing that actually failed to attach can be excluded
-        into readiness.
+        This is the fix for the class of defect OMN-17372 shipped: results are
+        produced only for the subset the interleave finds eligible, which
+        depends on facts that do not exist until wiring has run. The node never
+        lets an exclusion override a contract the interleave tried and could not
+        attach.
         """
         for exclusion in exclusions:
             self._excluded[exclusion.contract_name] = exclusion
 
     def record(self, results: Sequence[ModelContractAttachResult]) -> None:
-        """Fold attach results in. Results for non-required contracts are kept.
-
-        Non-required results are still recorded so the gate's status body can
-        stay truthful if the required set is ever widened at runtime; they
-        never affect ``ready``.
-        """
+        """Fold attach results in; the newest result of a contract wins."""
         for result in results:
-            self._status_by_contract[result.contract_name] = result.status
+            self._results[result.contract_name] = result
 
     def status(self) -> ModelContractAttachGateStatus:
-        """Return the typed gate status, naming the blocking contracts."""
-        attached: list[str] = []
-        not_ready: list[str] = []
-        failed: list[str] = []
-        pending: list[str] = []
-        effective_required: list[str] = []
-        excluded: list[ModelContractAttachExclusion] = []
-        for name in sorted(self._required):
-            status = self._status_by_contract.get(name)
-            exclusion = self._excluded.get(name)
-            # Fail-closed: an exclusion never overrides a contract the
-            # interleave actually TRIED and could not attach. Only a contract
-            # with no result, or one already ATTACHED, can be excluded.
-            if exclusion is not None and status in (
-                None,
-                EnumContractAttachStatus.ATTACHED,
-            ):
-                excluded.append(exclusion)
-                continue
-            effective_required.append(name)
-            if status is None:
-                pending.append(name)
-            elif status is EnumContractAttachStatus.ATTACHED:
-                attached.append(name)
-            elif status is EnumContractAttachStatus.NOT_READY:
-                not_ready.append(name)
-            else:
-                failed.append(name)
+        """Return the typed gate status, naming the blocking contracts.
 
-        if pending:
-            phase = EnumContractAttachGatePhase.WIRING_IN_PROGRESS
-        elif not_ready or failed:
-            phase = EnumContractAttachGatePhase.BLOCKED
-        else:
-            phase = EnumContractAttachGatePhase.ATTACHED
-
-        return ModelContractAttachGateStatus(
-            phase=phase,
-            ready=phase is EnumContractAttachGatePhase.ATTACHED,
-            required_contracts=tuple(effective_required),
-            attached_contracts=tuple(attached),
-            not_ready_contracts=tuple(not_ready),
-            failed_contracts=tuple(failed),
-            pending_contracts=tuple(pending),
-            excluded_contracts=tuple(sorted(excluded, key=lambda e: e.contract_name)),
-        )
+        A node that raises, or a request it refuses, gives a BLOCKED status that
+        says why; nothing raises through to the boot or the probe.
+        """
+        try:
+            request = ModelConsumerAttachVerdictComputeRequest(
+                contracts=self._contracts,
+                exclusions=tuple(self._excluded.values()),
+                attempts=(ModelAttachAttempt(results=tuple(self._results.values())),),
+            )
+            status = self._verdict.handle(request).grade_consumer_attach.gate
+        except Exception as error:
+            failure = f"consumer attach verdict failed: {type(error).__name__}: {error}"
+            if self._roster is None:
+                failure += "; roster not judged"
+            logger.exception("Contract-attach readiness gate: %s", failure)
+            return ModelContractAttachGateStatus(
+                phase=EnumContractAttachGatePhase.BLOCKED,
+                ready=False,
+                required_contracts=tuple(sorted(self._roster or ())),
+                failure=failure,
+            )
+        self._roster = frozenset(status.required_contracts) | {
+            exclusion.contract_name for exclusion in status.excluded_contracts
+        }
+        return status
 
     def probe(self) -> tuple[bool, dict[str, object]]:
         """The ``register_readiness_probe`` callable (OMN-14758 shape).
@@ -296,7 +237,13 @@ class ContractAttachReadinessGate:
         # ``ready`` is supplied by the probe tuple and re-added by the caller;
         # dropping it here keeps the merged supplemental block single-valued.
         detail.pop("ready", None)
-        detail["summary"] = gate_status.summary_line()
+        if gate_status.failure is None:
+            del detail["failure"]
+        from omnibase_infra.handlers.handler_consumer_attach_verdict import (
+            format_attach_summary,
+        )
+
+        detail["summary"] = format_attach_summary(gate_status)
         # OMN-26316: the lazy-start front door's serving set and wake failures,
         # reported only; ``ready`` is never changed by it.
         detail.update(lazy_start_serving_detail())
@@ -308,5 +255,4 @@ __all__: list[str] = [
     "ContractAttachReadinessGate",
     "contract_subscribes_a_command_topic",
     "derive_required_contract_names",
-    "is_command_topic",
 ]

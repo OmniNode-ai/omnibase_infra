@@ -36,6 +36,7 @@ from omnibase_infra.runtime.health.contract_attach_readiness_gate import (
     ContractAttachReadinessGate,
 )
 from omnibase_infra.runtime.message_dispatch_engine import MessageDispatchEngine
+from tests.helpers.consumer_attach_caller_args import gate_for_names
 from tests.integration.runtime.test_lazy_start_composed_boot_handover_omn21753 import (
     BROKEN,
     BROKEN_TOPIC,
@@ -54,7 +55,7 @@ __all__ = ["lane"]
 
 
 def _lazy_start_block() -> dict[str, object]:
-    ready, detail = ContractAttachReadinessGate(()).probe()
+    ready, detail = gate_for_names(()).probe()
     assert ready is True, "the serving read must never change readiness"
     block = detail["lazy_start"]
     assert isinstance(block, dict)

@@ -42,6 +42,7 @@ from omnibase_infra.runtime.health.runtime_lane_identity import (
 from omnibase_infra.services.service_runtime_health_monitor import (
     ServiceRuntimeHealthMonitor,
 )
+from tests.helpers.consumer_attach_caller_args import monitor_args
 
 pytestmark = pytest.mark.integration
 
@@ -87,6 +88,7 @@ def _declared_lane() -> str:
 def _monitor() -> ServiceRuntimeHealthMonitor:
     """One offline monitor, boot grace off so a cycle is not suppressed."""
     return ServiceRuntimeHealthMonitor(
+        **monitor_args(),
         event_bus=None,
         bootstrap_servers="",
         check_interval_seconds=60.0,

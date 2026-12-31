@@ -89,6 +89,7 @@ if TYPE_CHECKING:
     from omnibase_infra.handlers.handler_kafka_topic_demand_source import (
         HandlerKafkaTopicDemandSource,
     )
+from tests.helpers.consumer_attach_caller_args import gate_for_manifest
 
 pytestmark = pytest.mark.unit
 
@@ -525,7 +526,7 @@ async def test_error_chain_a_failed_first_request_retries_and_shows_not_ready_th
         contracts=(_contract("node_in_use", (ACTIVE,)), _contract("node_idle", (IDLE,)))
     )
     # Both contracts subscribe onex.cmd.* topics, so the gate requires both.
-    gate = ContractAttachReadinessGate(derive_required_contract_names(manifest))
+    gate = gate_for_manifest(manifest)
     assert gate.required_contract_names == frozenset({"node_in_use", "node_idle"})
     attempts: list[tuple[ModelContractAttachResult, ...]] = []
 
@@ -610,7 +611,7 @@ async def test_error_chain_a_failed_first_request_never_attaching_keeps_the_gate
     manifest = ModelAutoWiringManifest(
         contracts=(_contract("node_in_use", (ACTIVE,)), _contract("node_idle", (IDLE,)))
     )
-    gate = ContractAttachReadinessGate(derive_required_contract_names(manifest))
+    gate = gate_for_manifest(manifest)
     wire_calls = {"count": 0}
 
     def _always_failing_wirer(

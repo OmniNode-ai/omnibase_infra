@@ -53,6 +53,7 @@ from tests.helpers.application_db_topology import (
     configure_projection_dsns,
     projection_database_target,
 )
+from tests.helpers.consumer_attach_caller_args import monitor_args
 
 TOPIC = "onex.evt.omniclaude.task-delegated.v1"  # onex-topic-allow: dispatch drive
 DIVERGENCE = "projection_apply_divergence"
@@ -129,6 +130,7 @@ def _drive(handler: _RefusingProjection, events: int) -> None:
 
 async def _run_monitor_once() -> object:
     monitor = ServiceRuntimeHealthMonitor(
+        **monitor_args(),
         event_bus=_SilentBus(),  # type: ignore[arg-type]
         bootstrap_servers="",
         check_interval_seconds=300.0,

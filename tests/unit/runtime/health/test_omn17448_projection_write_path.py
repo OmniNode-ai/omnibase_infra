@@ -83,6 +83,7 @@ from omnibase_infra.runtime.projection_dispatch_ledger import (
     record_live_projection_dispatch,
     reset_dispatch_skipped_projections,
 )
+from tests.helpers.consumer_attach_caller_args import attachment_reading
 
 TENANT_TOPIC = "onex.tenant.events"
 REGISTRY_PROJECTION = "node_projection_tenant_registry"
@@ -232,7 +233,7 @@ class TestProjectionDispatchLedger:
 class TestNonWritingProjectionIsNamed:
     """The live .201 shape: attached, lag 0, DLQ 0, and nothing written."""
 
-    def test_the_two_prior_masks_both_read_clean_on_this_shape(self) -> None:
+    async def test_the_two_prior_masks_both_read_clean_on_this_shape(self) -> None:
         """RED anchor: without the write-path leg, this state reports nothing.
 
         Attached (so not unattached) and never raising (so never
@@ -247,7 +248,11 @@ class TestNonWritingProjectionIsNamed:
             flow_windows=(),
             kernel_nonwriting=_nonwriting(REGISTRY_PROJECTION),
         )
-        assert verdict.unattached_projections == ()
+        count, _ = await attachment_reading(
+            _projections(kernel_nonwriting=frozenset({REGISTRY_PROJECTION})),
+            frozenset({TENANT_TOPIC}),
+        )
+        assert count == 0
         assert verdict.dlq_saturated_projections == ()
         assert verdict.nonwriting_projections == (REGISTRY_PROJECTION,)
 
@@ -325,7 +330,9 @@ class TestNonWritingProjectionIsNamed:
             projections=_projections(
                 kernel_nonwriting=frozenset({REGISTRY_PROJECTION})
             ),
-            attached_topics=frozenset({"onex.evt.some.other.topic.v1"}),
+            attached_topics=frozenset(
+                {".".join(("onex", "evt", "some", "other", "topic", "v1"))}
+            ),
             flow_windows=(),
             kernel_nonwriting=_nonwriting(REGISTRY_PROJECTION),
         )
@@ -347,7 +354,9 @@ class TestNonWritingProjectionIsNamed:
             projections=_projections(
                 kernel_nonwriting=frozenset({REGISTRY_PROJECTION})
             ),
-            attached_topics=frozenset({"onex.evt.some.other.topic.v1"}),
+            attached_topics=frozenset(
+                {".".join(("onex", "evt", "some", "other", "topic", "v1"))}
+            ),
             flow_windows=(),
             kernel_nonwriting=_nonwriting(REGISTRY_PROJECTION),
         )

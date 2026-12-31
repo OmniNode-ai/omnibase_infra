@@ -51,7 +51,6 @@ from typing import TYPE_CHECKING, Literal
 from omnibase_infra.enums.enum_consumer_group_purpose import (
     EnumConsumerGroupPurpose,
 )
-from omnibase_infra.handlers import lazy_start_projection_deferral as deferral
 from omnibase_infra.models.health.model_flow_attribution import (
     ModelFlowAttribution,
 )
@@ -583,7 +582,6 @@ def evaluate_projection_liveness(
     kernel_nonwriting: tuple[ModelProjectionContractRef, ...] = (),
     projection_group_suffixes: Mapping[str, str] | None = None,
     nonprojection_group_infixes: Mapping[str, str] | None = None,
-    awaiting_first_request: frozenset[str] = frozenset(),
 ) -> ModelProjectionLivenessVerdict:
     """Compute the projection liveness verdict from injected observations.
 
@@ -618,22 +616,15 @@ def evaluate_projection_liveness(
             same conservative reading: nothing is excluded, so a reducer's flow
             falls through to UNATTRIBUTABLE exactly as it did before this
             argument existed.
-        awaiting_first_request: OMN-26316. Lazy-start contracts no request has
-            reached; a projection among them with no consumer is deferred, not
-            unattached (see ``lazy_start_projection_deferral``).
 
     Returns:
         The verdict. Names, counts, and two UNKNOWN flags; no status word.
     """
     windows = tuple(flow_windows)
 
+    # Which projections have no consumer is graded by the consumer attach node
+    # (OMN-28648); only whether the registry was readable is carried here.
     attachment_evaluated = bool(attached_topics)
-    unattached: list[str] = []
-    dormant: list[str] = []
-    if attachment_evaluated:
-        unattached, dormant = deferral.split_unattached(
-            projections, attached_topics, awaiting_first_request
-        )
 
     saturation_evaluated = bool(windows)
     saturated: list[str] = []
@@ -763,7 +754,6 @@ def evaluate_projection_liveness(
     return ModelProjectionLivenessVerdict(
         projection_count=len(projections),
         attachment_evaluated=attachment_evaluated,
-        unattached_projections=tuple(sorted(unattached)),
         saturation_evaluated=saturation_evaluated,
         dlq_saturated_projections=tuple(saturated),
         observed_window_count=len(windows),
@@ -773,7 +763,6 @@ def evaluate_projection_liveness(
         ),
         nonwriting_projections=nonwriting,
         nonwriting_attached_projections=nonwriting_attached,
-        dormant_projections=tuple(sorted(dormant)),
     )
 
 
@@ -784,16 +773,6 @@ def _name_list(names: tuple[str, ...]) -> str:
     if remaining > 0:
         listed = f"{listed}, +{remaining} more"
     return listed
-
-
-def describe_projection_attachment(verdict: ModelProjectionLivenessVerdict) -> str:
-    """Build the ``projection_attachment`` dimension detail."""
-    if not verdict.attachment_evaluated:
-        return (
-            "no live subscription registry available — projection attachment "
-            "UNKNOWN (not asserted healthy)"
-        )
-    return deferral.describe_attachment(verdict, _name_list)
 
 
 #: The runtime health-dimension vocabulary, declared here so the saturation
@@ -935,7 +914,6 @@ __all__: list[str] = [
     "MAX_NAMED_PROJECTIONS",
     "NONPROJECTION_EXCLUSION_REASON",
     "describe_dlq_saturation",
-    "describe_projection_attachment",
     "describe_projection_write_path",
     "evaluate_projection_liveness",
     "select_kernel_nonwriting_projections",

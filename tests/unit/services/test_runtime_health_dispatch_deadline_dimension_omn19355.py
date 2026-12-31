@@ -19,9 +19,12 @@ from omnibase_infra.models.health.model_dispatch_deadline_status import (
     ModelDispatchDeadlineStatus,
 )
 from omnibase_infra.services.service_runtime_health_monitor import (
-    DISPATCH_DEADLINE_UNAVAILABLE,
     ServiceRuntimeHealthMonitor,
-    evaluate_dispatch_deadline,
+)
+from tests.helpers.consumer_attach_caller_args import monitor_args, monitor_dimension
+
+DISPATCH_DEADLINE_UNAVAILABLE = (
+    "per-dispatch deadline reporting is not available on this transport"
 )
 
 pytestmark = pytest.mark.unit
@@ -56,26 +59,26 @@ class _SilentBus:
     """A bus with no consume loop (the in-memory bus)."""
 
 
-def test_no_abandoned_dispatch_is_healthy_and_says_what_it_measured() -> None:
-    status, detail = evaluate_dispatch_deadline(_FakeBus(_status(0)))
+async def test_no_abandoned_dispatch_is_healthy_and_says_what_it_measured() -> None:
+    status, detail = await monitor_dimension(_FakeBus(_status(0)), "dispatch_deadline")
     assert status == "HEALTHY"
     assert "0 abandoned" in detail
     assert "600s" in detail
 
 
-def test_one_abandoned_dispatch_is_degraded_and_named() -> None:
-    status, detail = evaluate_dispatch_deadline(_FakeBus(_status(1)))
+async def test_one_abandoned_dispatch_is_degraded_and_named() -> None:
+    status, detail = await monitor_dimension(_FakeBus(_status(1)), "dispatch_deadline")
     assert status == "DEGRADED"
     assert "offset=51808" in detail, "the parked record must be named"
 
 
-def test_the_orphan_limit_is_critical() -> None:
-    status, _ = evaluate_dispatch_deadline(_FakeBus(_status(3)))
+async def test_the_orphan_limit_is_critical() -> None:
+    status, _ = await monitor_dimension(_FakeBus(_status(3)), "dispatch_deadline")
     assert status == "CRITICAL"
 
 
-def test_a_bus_that_cannot_answer_is_healthy_and_says_so() -> None:
-    status, detail = evaluate_dispatch_deadline(_SilentBus())
+async def test_a_bus_that_cannot_answer_is_healthy_and_says_so() -> None:
+    status, detail = await monitor_dimension(_SilentBus(), "dispatch_deadline")
     assert status == "HEALTHY"
     assert detail == DISPATCH_DEADLINE_UNAVAILABLE
 
@@ -85,8 +88,8 @@ class _BrokenBus:
         raise RuntimeError("boom")
 
 
-def test_a_read_failure_is_degraded_not_silent() -> None:
-    status, detail = evaluate_dispatch_deadline(_BrokenBus())
+async def test_a_read_failure_is_degraded_not_silent() -> None:
+    status, detail = await monitor_dimension(_BrokenBus(), "dispatch_deadline")
     assert status == "DEGRADED"
     assert "boom" in detail
 
@@ -100,6 +103,7 @@ async def test_the_monitor_publishes_the_dimension_and_aggregates_it() -> None:
     manifest.errors = ()
     manifest.all_subscribe_topics.return_value = ()
     monitor = ServiceRuntimeHealthMonitor(
+        **monitor_args(),
         event_bus=_FakeBus(_status(3)),  # type: ignore[arg-type]
         bootstrap_servers="",
         check_interval_seconds=300.0,

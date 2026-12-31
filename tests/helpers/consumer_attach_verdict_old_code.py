@@ -1,17 +1,27 @@
 # SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
 # SPDX-License-Identifier: MIT
-"""The old grading behind the request and verdict records (OMN-28647).
+"""The runtime's own callers behind the request and verdict records (OMN-28647).
 
-``grade_with_old_code`` drives one real ``ServiceRuntimeHealthMonitor`` cycle
-and the real ``ContractAttachReadinessGate``. Only the sources they read (the
-bus, the broker listing, discovery, the idle watches) are stood in for.
+``grade_with_old_code`` keeps its name from the time the callers graded by
+themselves; since OMN-28648 they ask the node. It drives one real ``ServiceRuntimeHealthMonitor`` cycle,
+and the real ``ContractAttachReadinessGate`` through the kernel's own
+``record_attach_gate``. Only the sources they read (the bus, the broker listing,
+discovery, the idle watches) are stood in for: the expected groups are derived
+by the monitor from a discovered manifest, and the live ones are read by it from
+the bus registry. Only the dimensions the grading owns are answered; the
+monitor's other dimensions stay with its own caller.
 """
 
 from __future__ import annotations
 
+import builtins
 from typing import cast
 from unittest.mock import patch
 
+from omnibase_infra.handlers.boot_readiness_checks import record_attach_gate
+from omnibase_infra.handlers.handler_consumer_attach_verdict import (
+    HandlerConsumerAttachVerdictCompute,
+)
 from omnibase_infra.models.health.model_consumer_sync_status import (
     ModelConsumerSyncStatus,
 )
@@ -25,37 +35,55 @@ from omnibase_infra.protocols.protocol_event_bus_like import ProtocolEventBusLik
 from omnibase_infra.runtime.auto_wiring.models.model_auto_wiring_manifest import (
     ModelAutoWiringManifest,
 )
-from omnibase_infra.runtime.health.contract_attach_readiness_gate import (
-    ContractAttachReadinessGate,
-    derive_required_contract_names,
-)
 from omnibase_infra.services.service_runtime_health_monitor import (
     ConsumerGroupSnapshot,
     ServiceRuntimeHealthMonitor,
+    _expected_consumer_groups_from_manifest,
 )
+from tests.helpers.consumer_attach_caller_args import gate_for_manifest
 from tests.helpers.consumer_attach_verdict_checks import (
+    GROUP_ENV,
+    GROUP_INSTANCE,
+)
+from tests.helpers.consumer_attach_verdict_records import (
     EnumAttachGrade,
     EnumAttachReading,
+    EnumReadingSource,
     ModelAttachGradingRequest,
     ModelAttachGradingVerdict,
+    ModelAttachReadFailure,
 )
 from tests.unit.runtime.health.test_contract_attach_readiness_gate_omn17372 import (
     _contract,
 )
-from tests.unit.services.test_runtime_health_consumer_sync_dimension_omn18640 import (
-    _manifest as _empty_manifest,
-)
 
 _MONITOR = "omnibase_infra.services.service_runtime_health_monitor"
-_BROKER_DIMENSIONS = (
+_SEVERITY = ("HEALTHY", "DEGRADED", "CRITICAL")
+_OWNED_DIMENSIONS = (
     "consumer_coverage",
     "empty_consumer_groups",
     "topic_coverage",
+    "projection_attachment",
+    "consumer_sync",
+    "dispatch_deadline",
 )
 
 
+def _raised(failure: ModelAttachReadFailure | None) -> Exception:
+    """The exception a failed source raises, with its own type name and text."""
+    assert failure is not None
+    kind = getattr(builtins, failure.error_type, None)
+    if not (isinstance(kind, type) and issubclass(kind, Exception)):
+        kind = type(failure.error_type, (Exception,), {})
+    return cast("Exception", kind(failure.error_text))
+
+
 class _Bus:
-    """A bus that answers, or fails, exactly as the request says."""
+    """A bus that answers, or fails, exactly as the request says.
+
+    A source that is not available is a method the bus does not have, which is
+    how the monitor finds that out.
+    """
 
     def __init__(self, request: ModelAttachGradingRequest) -> None:
         self._request = request
@@ -63,35 +91,66 @@ class _Bus:
             self.consumer_sync_statuses = self._sync
         if request.deadline_reading is not EnumAttachReading.NOT_AVAILABLE:
             self.dispatch_deadline_status = self._deadline
+        if request.live_reading is not EnumAttachReading.NOT_AVAILABLE:
+            self.get_consumer_groups = self._live
 
     async def publish_envelope(self, envelope: object, topic: str) -> None:
         """The monitor's own event goes nowhere."""
 
-    def get_consumer_groups(self) -> dict[tuple[str, str], str]:
-        return {
-            (g.topic, g.group_id): g.group_id for g in self._request.expected_groups
+    def _malformed(self, source: EnumReadingSource) -> list[tuple[int, str]]:
+        return sorted(
+            (m.index, m.detail) for m in self._request.malformed if m.source is source
+        )
+
+    def _live(self) -> dict[object, str]:
+        if self._request.live_reading is EnumAttachReading.FAILED:
+            raise _raised(self._request.live_failure)
+        groups: dict[object, str] = {
+            (g.topic, g.base_group_id): g.effective_group_id
+            for g in self._request.live_groups
         }
+        for index, _detail in self._malformed(EnumReadingSource.LIVE):
+            groups[f"malformed-{index}"] = ""
+        return groups
 
     def _sync(self) -> tuple[ModelConsumerSyncStatus, ...]:
         if self._request.sync_reading is EnumAttachReading.FAILED:
-            raise RuntimeError("sync read failed")
-        return self._request.sync_groups
+            raise _raised(self._request.sync_failure)
+        entries: list[object] = list(self._request.sync_groups)
+        for index, detail in self._malformed(EnumReadingSource.SYNC):
+            entries.insert(index, detail)
+        return cast("tuple[ModelConsumerSyncStatus, ...]", tuple(entries))
 
-    def _deadline(self) -> ModelDispatchDeadlineStatus:
+    def _deadline(self) -> ModelDispatchDeadlineStatus | None:
         if self._request.deadline_reading is EnumAttachReading.FAILED:
-            raise RuntimeError("deadline read failed")
-        status = self._request.deadline_status
-        if status is None:
-            status = ModelDispatchDeadlineStatus(
-                deadline_seconds=600.0,
-                orphan_limit=3,
-                orphaned_dispatches=0,
-                degrading_orphans=0,
-                deadline_expiries_total=0,
-                oldest_orphan_age_seconds=0.0,
-                orphans=(),
-            )
-        return status
+            raise _raised(self._request.deadline_failure)
+        return self._request.deadline_status
+
+
+def _discovered_manifest(
+    request: ModelAttachGradingRequest,
+) -> ModelAutoWiringManifest:
+    """The manifest the monitor derives the expected groups from."""
+    topics: dict[str, list[str]] = {}
+    for group in request.expected_groups:
+        topics.setdefault(group.contract_name, []).append(group.topic)
+    manifest = ModelAutoWiringManifest(
+        contracts=tuple(
+            _contract(name, tuple(subscribed)) for name, subscribed in topics.items()
+        )
+    )
+    derived = {
+        (g.topic, g.effective_group)
+        for g in _expected_consumer_groups_from_manifest(
+            manifest, environment=GROUP_ENV, instance_id=GROUP_INSTANCE
+        )
+    }
+    requested = {(g.topic, g.effective_group_id) for g in request.expected_groups}
+    if derived != requested:
+        raise ValueError(
+            f"expected groups {requested} are not the ones the runtime derives {derived}"
+        )
+    return manifest
 
 
 async def _run_monitor(
@@ -100,26 +159,33 @@ async def _run_monitor(
     def list_groups(
         bootstrap_servers: str, request_timeout_ms: int
     ) -> list[ConsumerGroupSnapshot]:
+        if request.broker_client_missing:
+            raise ImportError("confluent_kafka")
         if request.broker_reading is EnumAttachReading.FAILED:
-            raise RuntimeError("broker read failed")
+            raise _raised(request.broker_failure)
         return [
             ConsumerGroupSnapshot(group_id=g.group_id, state=g.state)
             for g in request.broker_groups
         ]
 
-    broker = (
-        ""
-        if request.broker_reading is EnumAttachReading.NOT_AVAILABLE
-        else "broker.invalid:9092"
+    addressed = (
+        request.broker_reading is not EnumAttachReading.NOT_AVAILABLE
+        or request.broker_client_missing
     )
     monitor = ServiceRuntimeHealthMonitor(
         event_bus=cast("ProtocolEventBusLike", _Bus(request)),
-        bootstrap_servers=broker,
+        bootstrap_servers="broker.invalid:9092" if addressed else "",
         check_interval_seconds=300.0,
         boot_grace_seconds=0.0,
+        attach_verdict=HandlerConsumerAttachVerdictCompute(),
+        environment=GROUP_ENV,
+        instance_id=GROUP_INSTANCE,
     )
     with (
-        patch(f"{_MONITOR}._discover_contracts", return_value=_empty_manifest()),
+        patch(
+            f"{_MONITOR}._discover_contracts",
+            return_value=_discovered_manifest(request),
+        ),
         patch(
             f"{_MONITOR}._filter_manifest_for_runtime_profile",
             side_effect=lambda manifest: manifest,
@@ -146,12 +212,7 @@ async def grade_with_old_code(
 ) -> ModelAttachGradingVerdict:
     """Grade ``request`` with the monitor and the gate as they are."""
     event = await _run_monitor(request)
-    dimensions = {d.name: d for d in event.dimensions}
-    broker = [dimensions[n] for n in _BROKER_DIMENSIONS if n in dimensions]
-    broker_grades = {d.status for d in broker}
-    broker_grade = next(
-        (g for g in ("CRITICAL", "DEGRADED") if g in broker_grades), "HEALTHY"
-    )
+    owned = tuple(d for d in event.dimensions if d.name in _OWNED_DIMENSIONS)
 
     manifest = ModelAutoWiringManifest(
         contracts=tuple(
@@ -164,20 +225,16 @@ async def grade_with_old_code(
             for c in request.contracts
         )
     )
-    gate = ContractAttachReadinessGate(derive_required_contract_names(manifest))
-    gate.exclude(request.exclusions)
-    for one_attempt in request.attempts:
-        gate.record(one_attempt.results)
+    gate = gate_for_manifest(manifest)
+    first = request.attempts[0].results if request.attempts else ()
+    record_attach_gate(gate, first, request.exclusions, "attach-verdict-check")
+    for later in request.attempts[1:]:
+        gate.record(later.results)
 
     return ModelAttachGradingVerdict(
-        grade=EnumAttachGrade(event.status),
-        sync_grade=EnumAttachGrade(dimensions["consumer_sync"].status),
-        sync_detail=dimensions["consumer_sync"].detail,
-        deadline_grade=EnumAttachGrade(dimensions["dispatch_deadline"].status),
-        deadline_detail=dimensions["dispatch_deadline"].detail,
-        broker_grade=EnumAttachGrade(broker_grade),
-        broker_detail="; ".join(d.detail for d in broker),
-        projection_grade=EnumAttachGrade(dimensions["projection_attachment"].status),
-        projection_detail=dimensions["projection_attachment"].detail,
+        grade=EnumAttachGrade(
+            max((d.status for d in owned), key=_SEVERITY.index, default=_SEVERITY[0])
+        ),
+        dimensions=owned,
         gate=gate.status(),
     )

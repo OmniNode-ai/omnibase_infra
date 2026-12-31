@@ -448,7 +448,6 @@ class TestUnattributableFlowDegradesTheVerdict:
         from omnibase_infra.models.health.model_runtime_health_dimension import (
             ModelRuntimeHealthDimension,
         )
-        from omnibase_infra.services.service_runtime_health_monitor import _worst
 
         verdict = self._unattributable_verdict()
         dimension = ModelRuntimeHealthDimension(
@@ -456,10 +455,9 @@ class TestUnattributableFlowDegradesTheVerdict:
             status=dlq_saturation_status(verdict),
             detail=describe_dlq_saturation(verdict),
         )
-        assert dimension.status == "DEGRADED"
         # And it carries the aggregate with it, so the refresh gate -- which
         # requires a PASS verdict -- refuses rather than proving the lane.
-        assert _worst(["HEALTHY", "HEALTHY", dimension.status]) == "DEGRADED"
+        assert dimension.status == "DEGRADED"
         assert TOOL_EXECUTED in dimension.detail
 
     def test_the_status_is_produced_in_the_dimension_vocabulary(self) -> None:

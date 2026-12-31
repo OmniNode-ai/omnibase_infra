@@ -48,6 +48,7 @@ from omnibase_infra.runtime.observability.projection_apply_counters import (
 from omnibase_infra.services.service_runtime_health_monitor import (
     ServiceRuntimeHealthMonitor,
 )
+from tests.helpers.consumer_attach_caller_args import monitor_args
 
 pytestmark = pytest.mark.unit
 
@@ -81,6 +82,7 @@ def _manifest() -> MagicMock:
 
 async def _run_once() -> object:
     monitor = ServiceRuntimeHealthMonitor(
+        **monitor_args(),
         event_bus=_SilentBus(),  # type: ignore[arg-type]
         bootstrap_servers="",
         check_interval_seconds=300.0,

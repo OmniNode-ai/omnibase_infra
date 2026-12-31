@@ -43,6 +43,7 @@ from omnibase_infra.protocols import ProtocolEventBusLike
 from omnibase_infra.services.service_runtime_health_monitor import (
     ServiceRuntimeHealthMonitor,
 )
+from tests.helpers.consumer_attach_caller_args import monitor_args
 
 pytestmark = [pytest.mark.integration]
 
@@ -79,6 +80,7 @@ class TestBootGraceSuppressesEmit:
         bus.publish_envelope = AsyncMock()
 
         monitor = ServiceRuntimeHealthMonitor(
+            **monitor_args(),
             event_bus=bus,
             bootstrap_servers="",
             boot_grace_seconds=9999.0,  # effectively never expires
@@ -94,6 +96,7 @@ class TestBootGraceSuppressesEmit:
         bus.publish_envelope = AsyncMock()
 
         monitor = ServiceRuntimeHealthMonitor(
+            **monitor_args(),
             event_bus=bus,
             bootstrap_servers="",
             boot_grace_seconds=0.0,  # already expired at first emit

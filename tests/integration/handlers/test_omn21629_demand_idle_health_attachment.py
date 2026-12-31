@@ -50,6 +50,7 @@ from omnibase_infra.services.service_runtime_health_monitor import (
     ConsumerGroupSnapshot,
     ServiceRuntimeHealthMonitor,
 )
+from tests.helpers.consumer_attach_caller_args import monitor_args
 from tests.helpers.kafka_demand_source_container import demand_source_for
 
 PROJECTION_TOPIC = "onex.evt.omniclaude.tool-executed.v1"
@@ -188,7 +189,7 @@ async def _health() -> ModelRuntimeHealthCheckEvent:
         (ORCHESTRATOR_TOPIC, "runtime.sweep.consume.v1"): live_group
     }
     monitor = ServiceRuntimeHealthMonitor(
-        event_bus=bus, bootstrap_servers="localhost:9092"
+        **monitor_args(), event_bus=bus, bootstrap_servers="localhost:9092"
     )
     with (
         patch(f"{_MONITOR}._discover_contracts", return_value=manifest),

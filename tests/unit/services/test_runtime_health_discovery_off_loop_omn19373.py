@@ -48,6 +48,7 @@ import pytest
 from omnibase_infra.services.service_runtime_health_monitor import (
     ServiceRuntimeHealthMonitor,
 )
+from tests.helpers.consumer_attach_caller_args import monitor_args
 
 pytestmark = pytest.mark.unit
 
@@ -94,6 +95,7 @@ async def _run_once_with(discover) -> tuple[object, list[float]]:
     check blocks the loop, one of those gaps swallows the whole block.
     """
     monitor = ServiceRuntimeHealthMonitor(
+        **monitor_args(),
         event_bus=_SilentBus(),  # type: ignore[arg-type]
         bootstrap_servers="",
         check_interval_seconds=300.0,
@@ -176,6 +178,7 @@ async def test_the_positive_control_detects_an_inline_call() -> None:
     above pass for the wrong reason and stop guarding anything.
     """
     monitor = ServiceRuntimeHealthMonitor(
+        **monitor_args(),
         event_bus=_SilentBus(),  # type: ignore[arg-type]
         bootstrap_servers="",
         check_interval_seconds=300.0,

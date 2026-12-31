@@ -145,7 +145,6 @@ from omnibase_infra.errors import (
 from omnibase_infra.event_bus.event_bus_inmemory import EventBusInmemory
 from omnibase_infra.event_bus.event_bus_kafka import EventBusKafka
 from omnibase_infra.event_bus.kafka_auth import build_aiokafka_auth_kwargs_from_env
-from omnibase_infra.event_bus.models.config import ModelKafkaEventBusConfig
 from omnibase_infra.event_bus.models.model_event_message import ModelEventMessage
 from omnibase_infra.handlers import boot_readiness_checks, boot_wiring_deferral
 from omnibase_infra.handlers import handler_kafka_topic_demand_source as dsrc
@@ -158,6 +157,10 @@ from omnibase_infra.handlers.contract_result_appliers import (
 )
 from omnibase_infra.handlers.deregistered_topic import provision_deregistered_topic
 from omnibase_infra.handlers.event_bus_recovering import EventBusRecovering
+from omnibase_infra.handlers.handler_consumer_attach_verdict import (
+    HandlerConsumerAttachVerdictCompute,
+    attach_contract_facts,
+)
 from omnibase_infra.handlers.handler_package_announcer import (
     build_registered_events,
     run_boot_step0,
@@ -206,7 +209,6 @@ from omnibase_infra.runtime.handler_registry import RegistryProtocolBinding
 from omnibase_infra.runtime.health.contract_attach_readiness_gate import (
     CONTRACT_ATTACH_PROBE_NAME,
     ContractAttachReadinessGate,
-    derive_required_contract_names,
 )
 from omnibase_infra.runtime.models import (
     ModelDomainPluginConfig,
@@ -1751,23 +1753,6 @@ async def bootstrap() -> int:
         ONEX_INPUT_TOPIC: Removed — declare topic in contract event_bus.subscribe_topics
         ONEX_OUTPUT_TOPIC: Removed — declare topic in contract event_bus.publish_topics
 
-    Example:
-        >>> # Run bootstrap and handle exit code
-        >>> exit_code = await bootstrap()
-        >>> if exit_code == 0:
-        ...     print("Runtime shutdown successfully")
-        ... else:
-        ...     print("Runtime encountered errors")
-
-    Example Startup Log:
-        ============================================================
-        ONEX Runtime Kernel v0.1.0
-        Environment: production
-        Contracts: /app/contracts
-        Event Bus: inmemory (group: onex-runtime)
-        Topics: requests → responses
-        Health endpoint: http://0.0.0.0:8085/health
-        ============================================================
     """
     # Lazy import to break circular dependency chain - see "Circular Import Note"
     # comment near line 98 for detailed explanation of the import cycle.
@@ -2724,6 +2709,8 @@ async def bootstrap() -> int:
         # The monitor only needs event_bus, which is already wired. Wiring through
         # the container would require deferring startup or restructuring the
         # boot order — not worth the complexity for a best-effort health service.
+        # OMN-28648: one pure grading node, handed to the monitor and the gate.
+        attach_verdict = HandlerConsumerAttachVerdictCompute()
         if use_kafka:
             try:
                 from omnibase_infra.services.service_runtime_health_monitor import (
@@ -2736,18 +2723,14 @@ async def bootstrap() -> int:
                 _health_boot_grace = float(
                     os.environ.get("RUNTIME_HEALTH_BOOT_GRACE_SECONDS", "120")
                 )
-                runtime_health_monitor = ServiceRuntimeHealthMonitor(
+                runtime_health_monitor = await ServiceRuntimeHealthMonitor.start_for_runtime(
                     # Why: Runtime wiring validates and narrows this payload shape before use.
                     event_bus=event_bus,  # type: ignore[arg-type]
                     check_interval_seconds=_health_interval,
                     boot_grace_seconds=_health_boot_grace,
-                )
-                await runtime_health_monitor.start()
-                logger.info(
-                    "ServiceRuntimeHealthMonitor started "
-                    "(interval=%ds, correlation_id=%s)",
-                    int(_health_interval),
-                    correlation_id,
+                    attach_verdict=attach_verdict,
+                    environment=environment,
+                    correlation_id=correlation_id,
                 )
             except Exception:  # noqa: BLE001 — best-effort, never blocks startup
                 logger.warning(
@@ -4356,7 +4339,8 @@ async def bootstrap() -> int:
             # registered BEFORE the interleave runs so the whole wiring window
             # is honestly 503 rather than falsely 200.
             _contract_attach_gate = ContractAttachReadinessGate(
-                derive_required_contract_names(auto_wiring_manifest_for_subscriptions)
+                attach_contract_facts(auto_wiring_manifest_for_subscriptions),
+                attach_verdict=attach_verdict,
             )
             runtime.register_readiness_probe(
                 CONTRACT_ATTACH_PROBE_NAME,
