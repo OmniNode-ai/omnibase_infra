@@ -361,8 +361,11 @@ def test_short_gates_can_disable_uv_cache_cleanup() -> None:
         shared_env_step["if"]
         == "steps.shared_env_mode.outputs.enabled == 'true' && inputs.skip-install != 'true'"
     )
+    # OMN-21765: the step signs git in itself and hides the token from the
+    # script, so the script call is its last line.
+    assert "unset GIT_FETCH_TOKEN" in shared_env_step["run"]
     assert (
-        shared_env_step["run"].strip()
+        shared_env_step["run"].strip().splitlines()[-1]
         == '"${GITHUB_ACTION_PATH}/../../../scripts/ci/ensure_ci_env.sh"'
     )
     assert shared_env_step["env"]["OMNI_CI_ENV_ROOT"] == "${{ inputs.shared-env-root }}"
@@ -780,8 +783,8 @@ def test_setup_python_uv_authenticates_git_fetches() -> None:
     Anonymous github.com fetches from the self-hosted runners hit the 60/hr
     anonymous rate limit and fail with "Empty reply from server" when many
     parallel --no-cache uv syncs run from one egress IP. The action configures
-    a process-scoped insteadOf rewrite (via GIT_CONFIG_* env vars, never a
-    persisted gitconfig) using a github token so uv's internal `git fetch`
+    a process-scoped http extraheader (via GIT_CONFIG_* env vars, never a
+    persisted gitconfig) built from a github token so uv's internal `git fetch`
     authenticates and gets the 5000/hr limit.
     """
     action = _load_yaml(SETUP_PYTHON_UV_ACTION)
@@ -798,14 +801,11 @@ def test_setup_python_uv_authenticates_git_fetches() -> None:
 
     run_script = install_step["run"]
     assert 'if [ -n "${GIT_FETCH_TOKEN}" ]; then' in run_script
-    assert "export GIT_CONFIG_COUNT=1" in run_script
-    assert (
-        'export GIT_CONFIG_KEY_0="url.https://x-access-token:${GIT_FETCH_TOKEN}@github.com/.insteadOf"'
-        in run_script
-    )
-    assert 'export GIT_CONFIG_VALUE_0="https://github.com/"' in run_script
+    assert "http.https://github.com/.extraheader" in run_script
+    # OMN-21765: the fetch address holds no credential.
+    assert "@github.com" not in run_script
     # Token must never be written to a persistent global gitconfig on the runner.
-    assert "git config --global url." not in run_script
+    assert "git config --global http.https" not in run_script
 
 
 def test_omni_standards_uv_jobs_use_authenticated_composite_action() -> None:
