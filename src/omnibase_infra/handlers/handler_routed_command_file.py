@@ -49,7 +49,7 @@ class HandlerRoutedCommandFile:
     def handle(
         self, request: ModelRoutedCommandFileRequest
     ) -> ModelRoutedCommandFileResult:
-        path = request.state_dir / request.file_name
+        path = request.state_dir / request.commands_file
         if request.operation == "record":
             self._record(path, request)
             return ModelRoutedCommandFileResult()

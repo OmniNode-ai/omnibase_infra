@@ -18,7 +18,7 @@ class ModelRoutedCommandFileRequest(BaseModel):
 
     operation: Literal["record", "read", "prune"]
     state_dir: Path
-    file_name: str
+    commands_file: Path
     instance: str
     payload: dict[str, JsonValue] = Field(default_factory=dict)
     now: AwareDatetime | None = None

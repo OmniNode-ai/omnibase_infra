@@ -92,5 +92,5 @@ dod_evidence:
     source: manual
     checks:
       - check_type: command
-        check_value: "gh api repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/handler_routed_command_file.py?ref=$(git rev-parse HEAD) --jq .content | base64 -d | grep -q 'class HandlerRoutedCommandFile'"
+        check_value: "gh api repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/handler_routed_command_file.py?ref=$(git rev-parse HEAD) --jq .content | base64 -d | grep -c 'class HandlerRoutedCommandFile'"
         cwd: .

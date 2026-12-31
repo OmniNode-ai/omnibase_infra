@@ -35,7 +35,7 @@ from datetime import UTC, datetime, timedelta
 from operator import attrgetter
 from pathlib import Path
 from types import ModuleType
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 from uuid import UUID
 
 import yaml
@@ -45,6 +45,12 @@ from omnibase_core.container import ModelONEXContainer
 from omnibase_core.utils.util_run_coro_sync import run_coro_sync
 
 if TYPE_CHECKING:
+    from omnibase_infra.models.model_routed_command_alarm_result import (
+        ModelRoutedCommandAlarmResult,
+    )
+    from omnibase_infra.models.model_routed_command_file_result import (
+        ModelRoutedCommandFileResult,
+    )
     from omnibase_infra.nodes.node_deploy_job_reading_effect.runtime_failed_head_gate import (
         FailedHeadGate,
     )
@@ -57,6 +63,9 @@ if TYPE_CHECKING:
     )
     from omnibase_infra.protocols.protocol_command import ProtocolCommand
     from omnibase_infra.protocols.protocol_dev_tag import ProtocolDevTag
+    from omnibase_infra.protocols.protocol_dropping_consumer import (
+        ProtocolDroppingConsumer,
+    )
     from omnibase_infra.protocols.protocol_job_loader import ProtocolJobLoader
     from omnibase_infra.protocols.protocol_post_failure_host import (
         ProtocolPostFailureHost,
@@ -524,22 +533,25 @@ def check_routing(*, force: bool = False) -> BaseModel | None:
 
 def _routed_file(
     operation: str, instance: str, state_dir: Path, **fields: object
-) -> Any:
+) -> ModelRoutedCommandFileResult:
     """Run ``HandlerRoutedCommandFile`` on the contract's ``routed_commands_file``."""
     *_, request_mod, _result_mod, handler_mod = (_load(r) for r in _ALARM_MODULES)
     handler = handler_mod.HandlerRoutedCommandFile()
-    return handler.handle(
+    done: ModelRoutedCommandFileResult = handler.handle(
         request_mod.ModelRoutedCommandFileRequest(
             operation=operation,
             instance=instance,
             state_dir=state_dir,
-            file_name=_idle_settings()["routed_commands_file"],
+            commands_file=_idle_settings()["routed_commands_file"],
             **fields,
         )
     )
+    return done
 
 
-def record_dropped_command(consumer: Any, payload: dict[str, JsonValue]) -> None:
+def record_dropped_command(
+    consumer: ProtocolDroppingConsumer, payload: dict[str, JsonValue]
+) -> None:
     """Keep the line the alarm reads for a command this instance drops; never raises.
 
     Only a command the agent's loaded table routes to this instance is kept. The table at
@@ -674,7 +686,7 @@ def check_routed_commands(*, force: bool = False) -> BaseModel | None:
                 handler_module.append_ledger_row, settings, os.environ
             ),
         )
-        result: Any = handler.handle(
+        result: ModelRoutedCommandAlarmResult = handler.handle(
             request_mod.ModelRoutedCommandAlarmRequest(
                 commands=found.commands,
                 job_records={own: found.job_records},
