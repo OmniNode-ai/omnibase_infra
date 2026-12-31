@@ -1,0 +1,32 @@
+# OMN-26688 contract file for omnibase_infra: the last line of onex delegate when the cost was not measured.
+schema_version: "1.0.0"
+ticket_id: "OMN-26688"
+title: "onex delegate says cost not known when the receipt says that the cost was not measured"
+summary: "The receipt of a run can say cost_measured false. The last line of onex delegate did not read that field and showed the recorded amount as the cost. It now says cost not known and names no saving. Every other receipt keeps its line, and the stored receipt keeps its cost fields."
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn26688-cost-line
+    statement: "The last line of onex delegate shows an amount as the cost only when the receipt does not say that the cost was not measured."
+    acceptance:
+      - id: AC3
+        statement: "AC3, the part of omnibase_infra: a run whose receipt says cost_measured false shows cost not known and no saving on the last line of onex delegate, also with --verbose -- falsifier: uv run pytest tests/unit/cli/test_delegate_cost_not_known_omn26688.py -q fails when the line shows an amount for such a receipt."
+evidence_requirements:
+  - kind: tests
+    description: "The line for a cost that was not measured, the same through the real command on a recorded receipt, and guards for every other receipt."
+    command: "uv run pytest tests/unit/cli/test_delegate_cost_not_known_omn26688.py -q -p no:cacheprovider"
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+delivers: [AC3]
+dod_evidence:
+  - id: dod-omn26688-cost-line
+    description: "A receipt that says cost_measured false gives cost not known and no saving, and every other receipt keeps its line. Fails on the merge base."
+    source: manual
+    binds_ac: [AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/cli/test_delegate_cost_not_known_omn26688.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .
