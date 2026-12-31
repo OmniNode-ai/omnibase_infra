@@ -26,14 +26,14 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from omnibase_infra.enums.enum_bifrost_lane_media_capability import (
     EnumBifrostLaneMediaCapability,
 )
-from omnibase_infra.models.delegation.model_bifrost_lane_endpoint_capacity import (
-    ModelBifrostLaneEndpointCapacity,
-)
 from omnibase_infra.models.delegation.model_bifrost_lane_media_capability_resolver import (
     resolve_media_capability,
 )
 from omnibase_infra.models.delegation.model_bifrost_lane_overlay_checks import (
     validate_overlay_bindings,
+)
+from omnibase_infra.models.delegation.model_bifrost_lane_pool_bindings import (
+    ModelBifrostLanePoolBindings,
 )
 from omnibase_infra.runtime.models.enum_bifrost_lane_locale import (
     EnumBifrostLaneLocale,
@@ -49,7 +49,7 @@ from omnibase_infra.runtime.models.model_bifrost_lane_backend_binding import (
 _SCHEMA_VERSION = "bifrost_lane_overlay.v3"
 
 
-class ModelBifrostLaneOverlay(BaseModel):
+class ModelBifrostLaneOverlay(ModelBifrostLanePoolBindings):
     """The typed authority for a lane's Bifrost endpoint and model bindings.
 
     Lab lanes bind every routed local backend (enforced by the renderer).
@@ -59,18 +59,11 @@ class ModelBifrostLaneOverlay(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", from_attributes=True)
 
     schema_version: str = Field(min_length=1)
-    lane: str = Field(min_length=1)
     #: Required, no default. A defaulted locale would make ``lab`` the silent
     #: answer for any overlay that forgot to declare one — the same fallthrough
     #: class OMN-17150 removed from the overlay PATH, one level down in the
     #: overlay CONTENT.
     locale: EnumBifrostLaneLocale
-    backends: tuple[ModelBifrostLaneBackendBinding, ...]
-    #: OMN-20490. The token capacity of each unified-pool endpoint this lane
-    #: binds a backend to. Declarative only: the renderer does not write it into
-    #: the rendered contract, and ``tests/ci/test_bifrost_endpoint_capacity.py``
-    #: holds every binding on these endpoints to the share they declare.
-    endpoint_capacity: tuple[ModelBifrostLaneEndpointCapacity, ...] = ()
 
     @field_validator("schema_version")
     @classmethod
