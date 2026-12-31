@@ -17,32 +17,32 @@ context:
       - label: AC1
         criterion_hash: 63ba01ed25a833cba4cf556a295c80afcaa4240680cea03efae42883c39e6e8e
         proposed_by: lane=q-rsd-attachchecks-0005
-        accepted_by: lane=q-rsd-attachreader2-0340
-        accepted_at: "2026-12-28T04:13:41Z"
+        accepted_by: lane=q-rd7074-1550
+        accepted_at: "2026-12-31T18:31:20Z"
     dod-omn28647-old-code-record:
       - label: AC1
         criterion_hash: 63ba01ed25a833cba4cf556a295c80afcaa4240680cea03efae42883c39e6e8e
         proposed_by: lane=q-rsd-attachchecks-0005
-        accepted_by: lane=q-rsd-attachreader2-0340
-        accepted_at: "2026-12-28T04:13:41Z"
+        accepted_by: lane=q-rd7074-1550
+        accepted_at: "2026-12-31T18:31:20Z"
     dod-omn28647-old-code-edge:
       - label: AC1
         criterion_hash: 63ba01ed25a833cba4cf556a295c80afcaa4240680cea03efae42883c39e6e8e
         proposed_by: lane=q-rsd-attachfix-0145
-        accepted_by: lane=q-rsd-attachreader2-0340
-        accepted_at: "2026-12-28T04:13:41Z"
+        accepted_by: lane=q-rd7074-1550
+        accepted_at: "2026-12-31T18:31:20Z"
     dod-omn28647-planted-record:
       - label: AC2
         criterion_hash: ac4d9ba310b0dd1f397ae424577e3ea33dd66cc3366abc4616df4745430d9c7e
         proposed_by: lane=q-rsd-attachchecks-0005
-        accepted_by: lane=q-rsd-attachreader2-0340
-        accepted_at: "2026-12-28T04:13:41Z"
+        accepted_by: lane=q-rd7074-1550
+        accepted_at: "2026-12-31T18:31:20Z"
     dod-omn28647-named-difference:
       - label: AC4
         criterion_hash: 75fecaa31349db961f017aec76ba5451b532ab4f64e1562a6aec8f79feeecbdf
         proposed_by: lane=q-rsd-attachchecks-0005
-        accepted_by: lane=q-rsd-attachreader2-0340
-        accepted_at: "2026-12-28T04:13:41Z"
+        accepted_by: lane=q-rd7074-1550
+        accepted_at: "2026-12-31T18:31:20Z"
 requirements:
   - id: req-omn28647-shared-checks
     statement: One shared check class states how consumer attachment is graded and passes on the current code.
