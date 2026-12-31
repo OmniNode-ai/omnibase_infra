@@ -16,10 +16,16 @@ requirements:
         statement: "AC2: a regression test with a stub ssh that records its argv and stdin and then runs the remote script fails on the old command-string pattern and passes on the fix -- falsifier: uv run pytest tests/unit/scripts/test_deploy_runners_token_not_in_argv.py -q -k 'no_remote_script or scanner_flags or ps_check_catches'"
       - id: AC3
         statement: "AC3: a ps listing taken by the stub docker at the moment compose runs holds neither the token nor its base64, on the default deploy, the rolling recreate and the additive mode, and so is the config.sh call inside the container -- falsifier: uv run pytest tests/unit/scripts/test_deploy_runners_token_not_in_argv.py -q -k 'default_deploy_keeps or rolling_recreate_keeps or hands_config_sh'"
+  - id: req-omn21765-ci-git-fetch-token-not-in-argv
+    statement: "The shared uv setup action hands its GitHub token to git as a header in the environment, never inside an address that reaches a command line."
+    acceptance:
+      - id: AC4
+        statement: "AC4: no command line of a CI job carries the GitHub token when git fetches a package: the shared step .github/actions/setup-python-uv/action.yml hands it to git as an http.https://github.com/.extraheader setting in the environment, not inside the address -- falsifier: a test runs the step's own text with a made-up token and a stand-in git that records its arguments, and finds the token, or its base64 form, in them; it must fail on today's file"
 evidence_requirements:
   - kind: tests
     description: "The ps listing and the recorded ssh argv hold no token on three of the four ssh sites run end to end, the fourth is scanned, and the detector has a positive control."
     command: "uv run pytest tests/unit/scripts/test_deploy_runners_token_not_in_argv.py tests/unit/scripts/test_deploy_runners_restore_retired_runner.py tests/unit/scripts/test_deploy_runners_credential_cache_preflight_omn19274.py tests/ci/test_deploy_runners_registration_preflight.py -q -p no:cacheprovider"
+delivers: [AC1, AC2, AC4]
 dod_evidence:
   - id: dod-001
     description: "No remote script carries a token and the token still reaches compose through stdin and the environment."
@@ -42,3 +48,17 @@ dod_evidence:
     checks:
       - check_type: command
         check_value: 'uv run pytest tests/unit/scripts/test_deploy_runners_token_not_in_argv.py -q -p no:cacheprovider -k "default_deploy_keeps or rolling_recreate_keeps or hands_config_sh"'
+  - id: dod-004
+    description: "Runs the text of both uv sync steps of the action with a made-up token and a stand-in git; no recorded command line holds the token or its base64 form, and git still receives the header. Fails on the merge base."
+    source: generated
+    binds_ac: [AC4]
+    checks:
+      - check_type: command
+        check_value: 'uv run pytest tests/ci/test_setup_python_uv_token_not_in_argv_omn21765.py -q -p no:cacheprovider'
+  - id: dod-005
+    description: "Deploy-scope probe: the action is a runner image input, so the ephemeral pool's compose tag moves with docker/runners/runner-image.lock.json. docker compose renders the compose file and the rendered tag must be the one the lock names, read at check time."
+    source: manual
+    checks:
+      - check_type: command
+        check_value: |-
+          bash -o pipefail -c 'tag="$(python3 -c "import json; d = json.load(open(\"docker/runners/runner-image.lock.json\")); print(str(d[\"image_version\"]) + \"-\" + d[\"identity_digest\"])")" && GITHUB_ORG_URL=x LLM_ENDPOINT_CIDR_ALLOWLIST=x LOCAL_LLM_SHARED_SECRET=x RUNNER_LAB_HOST_TABLE=x RUNNER_MEM_LIMIT_HP051_OMNIBASE_CI_RUNNER=1g RUNNER_STORE_BOOTSTRAP=x RUNNER_STORE_READER=x UV_HTTP_TIMEOUT=1 docker compose -f docker/docker-compose.runners-hp051-omnibase-ci-runner-ephemeral.yml config --images | grep -Fx "omninode-runner-hp051-omnibase-ci-runner:v$tag" >/dev/null'

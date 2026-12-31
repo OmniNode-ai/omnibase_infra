@@ -146,6 +146,7 @@ databases:
               - pr_state
               - prod_promotion_gate_decisions
               - projection_watermarks
+              - provider_price_lists
               - required_contexts
               - runner_fleet_liveness
               - runtime_error_fingerprints
@@ -395,6 +396,7 @@ databases:
               - savings_priced_models
               - skill_execution_snapshots
               - skill_executions
+              - tenant_computer_providers
               - tenant_inference_credentials
               - usage_by_model_day
               - usage_by_model_day_calls
@@ -608,5 +610,5 @@ source:
   profile_catalog_path: src/omnibase_infra/topology/application_database_profiles.yaml
   profile_catalog_sha256: 690ada1927fc31465fd1d80435e82c96394fa05d49bd433e30242ea014fa740f
   repository: OmniNode-ai/omnibase_infra
-  sha256: ef3b9d9bb4fa41ecdbd21335302b3b24162325bce5ff6d511a6b470e41d406e7
+  sha256: 0da3f8d4fba615e023e8db47970729f37ae91a9d5b8409ef88687e6d16c6bb19
 topology_instance: onex-prod

@@ -3891,3 +3891,191 @@ class TestDevBaseExternalContextsOmn17427:
         ).read_text()
         assert "BASE_REF: ${{ github.base_ref }}" in text
         assert '--base-ref "${BASE_REF}"' in text
+
+
+def _omn20522_parse(value: str) -> datetime:
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def _omn20522_snapshot(
+    case: str, at: str
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    base = Path(__file__).resolve().parent / "fixtures" / "omn20522"
+    instant = _omn20522_parse(at)
+    raw_checks = json.loads((base / f"case_{case}_check_runs.json").read_text())
+    raw_runs = json.loads((base / f"case_{case}_workflow_runs.json").read_text())
+    check_runs: list[dict[str, Any]] = []
+    for raw in raw_checks:
+        row = dict(raw)
+        if _omn20522_parse(str(row["started_at"])) > instant:
+            continue
+        completed = row.get("completed_at")
+        if completed is not None and _omn20522_parse(str(completed)) > instant:
+            row["status"] = "in_progress"
+            row["conclusion"] = None
+            row["completed_at"] = None
+        check_runs.append(row)
+    workflow_runs: list[dict[str, Any]] = []
+    for raw in raw_runs:
+        run = dict(raw)
+        if _omn20522_parse(str(run["created_at"])) > instant:
+            continue
+        if _omn20522_parse(str(run["updated_at"])) > instant:
+            if (
+                int(run.get("run_attempt", 1)) > 1
+                and _omn20522_parse(str(run["run_started_at"])) > instant
+            ):
+                run["status"] = "completed"
+                run["run_attempt"] = 1
+                run["run_started_at"] = run["created_at"]
+            else:
+                run["status"] = "in_progress"
+                run["conclusion"] = None
+        workflow_runs.append(run)
+    return check_runs, workflow_runs
+
+
+class TestOmnL4WaitProducerRunOmn20522:
+    N = "DB ownership CI twin (B1)"
+    CASE_A_AT = "2026-10-04T09:28:15Z"
+    CASE_B_AT = "2026-10-04T05:30:40Z"
+
+    def _evaluate(
+        self,
+        rows: list[dict[str, Any]],
+        runs: list[dict[str, Any]] | None,
+        at: str,
+        jobs: list[dict[str, object]] | None = None,
+    ) -> tuple[int, str]:
+        return evaluate(
+            _all_gates() if jobs is None else jobs,
+            check_runs=rows,
+            workflow_runs=runs,
+            external_contexts=(self.N,),
+            now=_omn20522_parse(at),
+        )
+
+    def _in_progress_gates(self) -> list[dict[str, object]]:
+        return [_job(str(j["name"]), None, status="in_progress") for j in _all_gates()]
+
+    def test_omn_l4_wait_case_a_replacement_in_flight_is_pending(self) -> None:
+        rows, runs = _omn20522_snapshot("a", self.CASE_A_AT)
+        n_rows = [r for r in rows if r["name"] == self.N]
+        latest = max(n_rows, key=lambda r: str(r["started_at"]))
+        assert latest["conclusion"] == "cancelled"
+        age = _omn20522_parse(self.CASE_A_AT) - _omn20522_parse(
+            str(latest["completed_at"])
+        )
+        assert age > timedelta(seconds=CANCELLED_SUPERSESSION_GRACE_S)
+        code, report = self._evaluate(rows, runs, self.CASE_A_AT)
+        assert code == EXIT_PENDING, report
+
+    def test_omn_l4_wait_case_a_without_workflow_runs_fails(self) -> None:
+        rows, _runs = _omn20522_snapshot("a", self.CASE_A_AT)
+        code, report = self._evaluate(rows, None, self.CASE_A_AT)
+        assert code == EXIT_FAILURE, report
+
+    def test_omn_l4_wait_case_b_in_progress_gates_are_pending(self) -> None:
+        rows, runs = _omn20522_snapshot("b", self.CASE_B_AT)
+        code, report = self._evaluate(
+            rows, runs, self.CASE_B_AT, jobs=self._in_progress_gates()
+        )
+        assert code == EXIT_PENDING, report
+
+    @pytest.mark.parametrize("variant", ["absent", "queued", "in_progress"])
+    def test_omn_l4_wait_case_b_producer_row_absent_or_nonterminal_is_pending(
+        self, variant: str
+    ) -> None:
+        rows, runs = _omn20522_snapshot("b", self.CASE_B_AT)
+        if variant == "absent":
+            rows = [r for r in rows if r["name"] != self.N]
+        else:
+            rows = [
+                {**r, "status": variant, "conclusion": None, "completed_at": None}
+                if r["name"] == self.N
+                else r
+                for r in rows
+            ]
+        code, report = self._evaluate(
+            rows, runs, self.CASE_B_AT, jobs=self._in_progress_gates()
+        )
+        assert code == EXIT_PENDING, report
+
+    @pytest.mark.parametrize("conclusion", ["failure", "cancelled", "timed_out"])
+    def test_omn_l4_wait_case_a_terminal_stale_no_unfinished_replacement_fails(
+        self, conclusion: str
+    ) -> None:
+        rows, runs = _omn20522_snapshot("a", self.CASE_A_AT)
+        rows = [
+            {**r, "conclusion": conclusion} if r["name"] == self.N else r for r in rows
+        ]
+        runs = [
+            {**r, "status": "completed"} if r["id"] == 37191705833 else r for r in runs
+        ]
+        later = _omn20522_parse(self.CASE_A_AT) + timedelta(days=1)
+        code, report = evaluate(
+            _all_gates(),
+            check_runs=rows,
+            workflow_runs=runs,
+            external_contexts=(self.N,),
+            now=later,
+        )
+        assert code == EXIT_FAILURE, report
+
+    @pytest.mark.parametrize("conclusion", ["failure", "cancelled", "timed_out"])
+    def test_omn_l4_wait_case_a_unfinished_run_of_other_producer_fails(
+        self, conclusion: str
+    ) -> None:
+        rows, runs = _omn20522_snapshot("a", self.CASE_A_AT)
+        rows = [
+            {**r, "conclusion": conclusion} if r["name"] == self.N else r for r in rows
+        ]
+        runs = [{**r, "workflow_id": 1} if r["id"] == 37191705833 else r for r in runs]
+        later = _omn20522_parse(self.CASE_A_AT) + timedelta(days=1)
+        code, report = evaluate(
+            _all_gates(),
+            check_runs=rows,
+            workflow_runs=runs,
+            external_contexts=(self.N,),
+            now=later,
+        )
+        assert code == EXIT_FAILURE, report
+
+    def test_omn_l4_wait_case_a_unfinished_run_other_event_fails(self) -> None:
+        rows, runs = _omn20522_snapshot("a", self.CASE_A_AT)
+        runs = [
+            {**r, "event": "workflow_dispatch"} if r["id"] == 37191705833 else r
+            for r in runs
+        ]
+        later = _omn20522_parse(self.CASE_A_AT) + timedelta(days=1)
+        code, report = evaluate(
+            _all_gates(),
+            check_runs=rows,
+            workflow_runs=runs,
+            external_contexts=(self.N,),
+            now=later,
+        )
+        assert code == EXIT_FAILURE, report
+
+    def test_omn_l4_wait_nonterminal_producer_row_never_decides(self) -> None:
+        rows, runs = _omn20522_snapshot("a", self.CASE_A_AT)
+        rows = [
+            {
+                **r,
+                "status": "in_progress",
+                "conclusion": None,
+                "completed_at": None,
+            }
+            if r["name"] == self.N
+            else r
+            for r in rows
+        ]
+        later = _omn20522_parse(self.CASE_A_AT) + timedelta(days=1)
+        code, report = evaluate(
+            _all_gates(),
+            check_runs=rows,
+            workflow_runs=runs,
+            external_contexts=(self.N,),
+            now=later,
+        )
+        assert code == EXIT_PENDING, report

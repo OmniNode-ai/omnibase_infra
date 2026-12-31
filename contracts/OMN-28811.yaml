@@ -1,0 +1,55 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: "1.0.0"
+ticket_id: OMN-28811
+title: "Install PyNaCl in the runtime image"
+summary: >-
+  The builder installs PyNaCl with the external plugin dependencies. The runtime stage imports nacl.signing as the application user after copying the virtual environment.
+delivers: [AC4]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn28811-runtime-pynacl
+    statement: The runtime image installs PyNaCl and checks the import during the build.
+    acceptance:
+      - id: AC4
+        statement: "AC4: isolated: the runtime image recipe of omnibase_infra docker/Dockerfile.runtime installs pynacl so a built image imports nacl -- falsifier: `uv run pytest tests/unit/docker/test_runtime_image_installs_pynacl.py -q` fails before the change and passes after"
+evidence_requirements:
+  - kind: tests
+    description: Check the builder install and the runtime import after the virtual environment copy.
+    command: uv run pytest tests/unit/docker/test_runtime_image_installs_pynacl.py -q
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn28811-runtime-pynacl
+    description: Require the PyNaCl range in the builder and the import in the runtime stage.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC4]
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/docker/test_runtime_image_installs_pynacl.py -q
+        cwd: .
+  - id: dod-omn28811-isolated-pynacl
+    description: Install the recipe's PyNaCl requirement in an isolated Python 3.12 environment and import its signing module.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC4]
+    checks:
+      - check_type: command
+        check_value: >-
+          uv run --no-project --isolated --python 3.12 --with "$(awk -F'"' '/^[[:space:]]+"pynacl>=/ {print $2}' docker/Dockerfile.runtime)" python -c "import nacl.signing; print(nacl.__version__)"
+        cwd: .
+  # The hosted verifier has no docker, so the container form runs on the closer's host.
+  - id: dod-omn28811-deploy-pynacl
+    description: Install the recipe's PyNaCl requirement in a clean Python 3.12 container and import its signing module.
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: >-
+          docker run --rm --memory 8g --memory-swap 8g --pids-limit 512 ghcr.io/astral-sh/uv:python3.12-bookworm@sha256:85d4cb1afa769a7338e095b927bee941cf5ec92266c7424b3f6c0f2748567248 uv run --no-project --isolated --with "$(awk -F'"' '/^[[:space:]]+"pynacl>=/ {print $2}' docker/Dockerfile.runtime)" python -c "import nacl.signing; print(nacl.__version__)"
+        cwd: .

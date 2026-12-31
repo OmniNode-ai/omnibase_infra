@@ -58,6 +58,7 @@ import re
 import runpy
 import tempfile
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import cache
@@ -91,6 +92,7 @@ from deploy_agent.events import (
 )
 from deploy_agent.executor import load_dev_boot_guard
 from deploy_agent.host_slot import HostSlot
+from deploy_agent.idle_converge import JOB_READING
 from deploy_agent.job_state import JobStore
 from deploy_agent.kafka_config import ModelDeployAgentKafkaConfig
 from deploy_agent.lane_policy import LaneNotAllowedError, assert_lane_allowed
@@ -560,14 +562,10 @@ class DeployConsumer:
         scope: Scope | None = cmd.scope if cmd is not None else None
 
         if cmd is None and isinstance(raw, dict):
-            try:
+            with suppress(KeyError, ValueError, TypeError):
                 correlation_id = UUID(str(raw["correlation_id"]))
-            except (KeyError, ValueError, TypeError):
-                correlation_id = None
-            try:
+            with suppress(KeyError, ValueError, TypeError):
                 scope = Scope(str(raw["scope"]))
-            except (KeyError, ValueError, TypeError):
-                scope = None
 
         if self.on_rejected is not None:
             try:
@@ -605,14 +603,13 @@ class DeployConsumer:
                 EnumRejectionReason.UNDECODABLE_PAYLOAD, raw=payload.raw_preview
             )
 
-        correlation_id_str = payload.get("correlation_id", "unknown")
-
         # Step 2: Verify HMAC signature
         if not verify_command(payload):
             logger.warning(
                 "Rejecting command (correlation_id=%s): invalid_signature",
-                correlation_id_str,
+                payload.get("correlation_id"),
             )
+            load_dev_boot_guard(JOB_READING).record_dropped_command(self, payload)
             self._commit_through(msg, replay_from=replay_from)
             return None, self._reject(
                 EnumRejectionReason.INVALID_SIGNATURE, raw=payload

@@ -45,6 +45,14 @@ from omnibase_core.container import ModelONEXContainer
 from omnibase_core.utils.util_run_coro_sync import run_coro_sync
 
 if TYPE_CHECKING:
+    from deploy_agent.consumer import DeployConsumer
+
+    from omnibase_infra.models.model_routed_command_alarm_result import (
+        ModelRoutedCommandAlarmResult,
+    )
+    from omnibase_infra.models.model_routed_command_file_result import (
+        ModelRoutedCommandFileResult,
+    )
     from omnibase_infra.nodes.node_deploy_job_reading_effect.runtime_failed_head_gate import (
         FailedHeadGate,
     )
@@ -397,6 +405,9 @@ _ALARM_MODULES = (
     "models/model_routed_command_alarm_request.py",
     "models/model_routed_command_alarm_result.py",
     "handlers/handler_routed_command_alarm.py",
+    "models/model_routed_command_file_request.py",
+    "models/model_routed_command_file_result.py",
+    "handlers/handler_routed_command_file.py",
 )
 _ROUTING_TABLE = "config/deploy_lane_routing.yaml"
 _routing_last: list[float] = []
@@ -519,45 +530,50 @@ def check_routing(*, force: bool = False) -> BaseModel | None:
         return None
 
 
-def _routed_commands(
-    settings: dict[str, JsonValue], state_dir: Path, instance: str
-) -> list[object]:
-    """This instance's routed commands from the contract's ``routed_commands_file``; none when absent."""
-    name = settings["routed_commands_file"]
-    if not isinstance(name, str):
-        raise RuntimeError("the deploy job reading contract's routed_commands_file")
-    path = state_dir / name
-    if not path.is_file():
-        return []
-    command_mod = sys.modules["omnibase_infra.models.model_routed_command"]
-    commands = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if not line.strip():
-            continue
-        try:
-            command = command_mod.ModelRoutedCommand.model_validate_json(line)
-        except ValidationError:
-            logger.warning("routed commands: a line of %s is not a command", name)
-            continue
-        if command.instance == instance:
-            commands.append(command)
-    return commands
+def _routed_file(
+    operation: str, instance: str, state_dir: Path, **fields: object
+) -> ModelRoutedCommandFileResult:
+    """Run ``HandlerRoutedCommandFile`` on the contract's ``routed_commands_file``."""
+    *_, request_mod, _result_mod, handler_mod = (_load(r) for r in _ALARM_MODULES)
+    handler = handler_mod.HandlerRoutedCommandFile()
+    done: ModelRoutedCommandFileResult = handler.handle(
+        request_mod.ModelRoutedCommandFileRequest(
+            operation=operation,
+            instance=instance,
+            state_dir=state_dir,
+            commands_file=_idle_settings()["routed_commands_file"],
+            **fields,
+        )
+    )
+    return done
 
 
-def _job_records(state_dir: Path) -> list[object]:
-    """The agent's own job records (``<correlation_id>.json`` in its state directory)."""
-    record_mod = sys.modules["omnibase_infra.models.model_job_record"]
-    records = []
-    for path in sorted(state_dir.glob("*.json")):
-        try:
-            records.append(
-                record_mod.ModelJobRecord.model_validate_json(
-                    path.read_text(encoding="utf-8")
+def record_dropped_command(
+    consumer: DeployConsumer, payload: dict[str, JsonValue]
+) -> None:
+    """Keep the line the alarm reads for a command this instance drops; never raises.
+
+    Only a command the agent's loaded table routes to this instance is kept. The table at
+    the command's ref is not read: the payload is unauthenticated and starts no git read.
+    """
+    try:
+        router = consumer.router
+        for lane in importlib.import_module("deploy_agent.routing").ROUTED_LANES:
+            if (
+                router
+                and lane == payload.get("runtime_lane")
+                and router.table.route(lane, str(payload.get("requested_by")))
+                == router.instance.name
+            ):
+                _routed_file(
+                    "record",
+                    router.instance.name,
+                    consumer.job_store.state_dir,
+                    payload=payload,
+                    now=datetime.now(UTC),
                 )
-            )
-        except (ValidationError, OSError):
-            continue
-    return records
+    except (KeyError, TypeError, ValueError, RuntimeError, OSError, ImportError):
+        logger.exception("routed command record skipped")
 
 
 def check_dev_container(*, force: bool = False) -> None:
@@ -644,6 +660,7 @@ def check_routed_commands(*, force: bool = False) -> BaseModel | None:
     are the agent's own state directory's; a record on another instance's agent is not read
     here, so only commands routed to this instance are polled. A command with no record after
     ``routed_command_no_job_window_seconds`` writes its alarm row through the node's append.
+    A line that is answered or whose row was appended is then dropped from the file.
     Writes one run line per run (``routed command alarm polled=...``). Throttled to
     ``routed_command_alarm_interval_seconds`` (``force`` skips the throttle); never raises;
     returns the handler's result, or ``None`` when throttled or not runnable.
@@ -654,37 +671,44 @@ def check_routed_commands(*, force: bool = False) -> BaseModel | None:
             _alarm_last, settings, "routed_command_alarm_interval_seconds", force
         ):
             return None
-        for relative in _ALARM_MODULES:
-            _load(relative)
+        agent_routing = importlib.import_module("deploy_agent.routing")
+        own = agent_routing.resolve_instance(agent_routing.load_routing_table()).name
+        state_dir = Path(_agent().STATE_DIR)
+        found = _routed_file("read", own, state_dir)
         alarm_mod = sys.modules["omnibase_infra.handlers.handler_routed_command_alarm"]
         request_mod = sys.modules[
             "omnibase_infra.models.model_routed_command_alarm_request"
         ]
-        agent_routing = importlib.import_module("deploy_agent.routing")
-        own = agent_routing.resolve_instance(agent_routing.load_routing_table()).name
-        state_dir = Path(_agent().STATE_DIR)
-        commands = _routed_commands(settings, state_dir, own)
         handler = alarm_mod.HandlerRoutedCommandAlarm(
             settings=settings,
             append=functools.partial(
                 handler_module.append_ledger_row, settings, os.environ
             ),
         )
-        result: BaseModel = handler.handle(
+        result: ModelRoutedCommandAlarmResult = handler.handle(
             request_mod.ModelRoutedCommandAlarmRequest(
-                commands=tuple(commands),
-                job_records={own: tuple(_job_records(state_dir))},
+                commands=found.commands,
+                job_records={own: found.job_records},
                 now=datetime.now(UTC),
             )
         )
-        alarms = getattr(result, "alarms", ())
+        alarms = result.alarms
+        _routed_file(
+            "prune",
+            own,
+            state_dir,
+            keep=(
+                *result.waiting,
+                *(a.correlation_id for a in alarms if a.outcome == "unappended"),
+            ),
+        )
         logger.log(
             logging.WARNING if alarms else logging.INFO,
             "routed command alarm polled=%d instance=%s alarms=%d waiting=%d",
-            len(commands),
+            len(found.commands),
             own,
             len(alarms),
-            len(getattr(result, "waiting", ())),
+            len(result.waiting),
         )
         return result
     except (
