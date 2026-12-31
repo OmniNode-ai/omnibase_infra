@@ -86,3 +86,11 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/handlers/test_routed_command_writer_omn26485.py -q --no-cov -n 0 -p no:randomly
         cwd: .
+  - id: dod-omn26485-deploy-routed-command-file
+    description: >-
+      Deploy-gate evidence, read from the pushed head on GitHub: the head holds the handler the deploy agent loads to record a dropped routed command.
+    source: manual
+    checks:
+      - check_type: command
+        check_value: "gh api repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/handler_routed_command_file.py?ref=$(git rev-parse HEAD) --jq .content | base64 -d | grep -q 'class HandlerRoutedCommandFile'"
+        cwd: .
