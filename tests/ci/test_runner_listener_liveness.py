@@ -688,6 +688,38 @@ class TestHealthcheckBrokerSessionState:
         finally:
             proc.kill()
 
+    def test_fresh_retries_do_not_reset_broken_session_grace(
+        self, synthetic_runner_home: Path
+    ) -> None:
+        """The first error starts the grace period. Later retries keep only the log fresh."""
+        with gzip.open(REAL_2336_IDLE_QUIET, "rt", encoding="utf-8") as capture:
+            error = next(line for line in capture if "Runner connect error" in line)
+            retries = capture.read()
+        assert "before retrying" in retries
+        assert "Runner connect error" not in retries
+
+        listener = synthetic_runner_home / "bin" / "Runner.Listener"
+        proc = subprocess.Popen([str(listener)])
+        try:
+            time.sleep(0.5)
+            log = _write_session_log(synthetic_runner_home, error)
+            first = _run_healthcheck(synthetic_runner_home, max_diag_age=None)
+            assert first.returncode == 0, first.stdout
+            assert (log.parent / SESSION_STAMP_NAME).exists()
+
+            stamp = _age_stamp(synthetic_runner_home, 1800)
+            broken_since = stamp.stat().st_mtime_ns
+            with log.open("a", encoding="utf-8") as stream:
+                stream.write(retries)
+
+            result = _run_healthcheck(synthetic_runner_home, max_diag_age=None)
+            assert result.returncode == 1, result.stdout
+            assert "broker session" in result.stdout.lower()
+            assert stamp.stat().st_mtime_ns == broken_since
+        finally:
+            proc.kill()
+            proc.wait(timeout=10)
+
     def test_transient_drop_inside_the_grace_reads_healthy(
         self, synthetic_runner_home: Path
     ) -> None:
