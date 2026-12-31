@@ -70,3 +70,6 @@ config:
     - schema: public
       table: savings_priced_models
       reason: "the shared metering writer's priced-models fill deletes the rows the pricing manifest no longer names (OMN-26444, node_projection_savings/102)"
+    - schema: public
+      table: savings_priced_byok_pairs
+      reason: "the shared metering writer fills the priced backend and model pairs and may delete them, as 107 grants (node_projection_savings/107)"

@@ -132,6 +132,7 @@ _INTERIM_ENTRIES: dict[str, str] = {
     "lab_alerts": "omnimarket OMN-26663 (node_projection_lab_alerts)",
     "agent_message_board": "omnimarket OMN-26677 (node_projection_agent_message)",
     "savings_priced_models": "omnimarket OMN-26444 (node_projection_metering_summary)",
+    "savings_priced_byok_pairs": "omnimarket OMN-27499 (node_projection_metering_summary)",
     "tenant_computer_providers": "omnimarket OMN-28737 (node_projection_tenant_credentials)",
     **dict.fromkeys(
         (

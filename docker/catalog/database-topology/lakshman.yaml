@@ -343,6 +343,7 @@ databases:
             schema: public
           - object_type: TABLE
             objects:
+              - savings_priced_byok_pairs
               - savings_priced_models
             privileges:
               - DELETE
@@ -392,6 +393,7 @@ databases:
               - router_performance_metrics
               - run_trace
               - savings_estimates
+              - savings_priced_byok_pairs
               - savings_priced_models
               - skill_execution_snapshots
               - skill_executions
@@ -609,5 +611,5 @@ source:
   profile_catalog_path: src/omnibase_infra/topology/application_database_profiles.yaml
   profile_catalog_sha256: 690ada1927fc31465fd1d80435e82c96394fa05d49bd433e30242ea014fa740f
   repository: OmniNode-ai/omnibase_infra
-  sha256: a2458883e5145baa857610f5d75282929badbe88aff1552a2f71439ad21f20c4
+  sha256: 4e8f43959fd3c2a4d29f0f81e50ef70fdcd5a8fc3b3f3f498c5eb34fa3e5c174
 topology_instance: local

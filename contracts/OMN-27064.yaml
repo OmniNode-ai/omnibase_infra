@@ -2,8 +2,8 @@ schema_version: 1.0.0
 ticket_id: OMN-27064
 title: The forward-migration runner carries the delegation predecessor migrations 0009b and 0000z
 summary: >-
-  omnimarket added two lexical predecessor migrations so cloud dev can apply node_projection_delegation 0010 and node_projection_delegation_inference_response 0001 over a database that drifted from the ledger. The runner reads only this repository's vendored tree, so both files are vendored here byte-identical and declared in the application migration manifest and the migration class file. The ticket's own AC1 and AC2 concern the projection writers' database binding and are not delivered here; AC4 below is this change's own and restates no part of them.
-delivers: [AC4]
+  omnimarket added two lexical predecessor migrations so cloud dev can apply node_projection_delegation 0010 and node_projection_delegation_inference_response 0001 over a database that drifted from the ledger. The runner reads only this repository's vendored tree, so both files are vendored here byte-identical and declared in the application migration manifest and the migration class file. The ticket's own AC1 and AC2 concern the projection writers' database binding and are not delivered here; AC4 below is this change's own and restates no part of them. A later change vendors the savings view steps 105, 106 and 107 and the delegation step 0076 byte for byte from omnimarket, and declares the table step 107 creates; AC21 below is that change's own and restates no criterion of the ticket. It applies nothing to any database.
+delivers: [AC21]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -13,6 +13,11 @@ requirements:
     acceptance:
       - id: AC4
         statement: 'AC4: docker/migrations/forward/nodes carries node_projection_delegation/0009b_drop_stale_delegation_dashboard_views.sql and node_projection_delegation_inference_response/0000z_keep_tenant_rekeyed_shape_before_0001.sql, each declared in application-migrations.tsv, and the manifest validator passes -- falsifier: python3 scripts/validation/validate_application_migration_manifest.py'
+  - id: req-omn27064-vendored-view-steps
+    statement: The savings view steps and the delegation step are vendored byte for byte and declared.
+    acceptance:
+      - id: AC21
+        statement: 'AC21: docker/migrations/forward/nodes carries node_projection_delegation/0076 and node_projection_savings/105, 106 and 107 with the sha256 of their omnimarket source, each with one tenant ledger row and a forward-only class, and the table step 107 creates is in the derived topology and the pruned list -- falsifier: uv run pytest tests/unit/migrations/test_omn27064_savings_view_steps_vendored.py -q'
 evidence_requirements: []
 emergency_bypass:
   enabled: false
@@ -52,3 +57,22 @@ dod_evidence:
         cwd: ${OMNI_HOME}/omnibase_infra
     binds_ac:
       - AC4
+  - id: dod-omn27064-vendored-view-steps
+    description: A missing or altered step, a wrong ledger row or class, or an undeclared pruned table fails.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/migrations/test_omn27064_savings_view_steps_vendored.py -q
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac:
+      - AC21
+  - id: dod-omn27064-view-steps-deploy-surface
+    description: Hosted-runner probe that reads the grant handler from GitHub at the checked-out commit and requires the new relation in its pruned list.
+    source: manual
+    checks:
+      - check_type: command
+        check_value: >-
+          bash -o pipefail -c 'gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/handler_table_grant_derivation/handler.py?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | grep -F "savings_priced_byok_pairs" >/dev/null'
+        cwd: ${OMNI_HOME}/omnibase_infra
+    binds_ac:
+      - AC21
