@@ -60,6 +60,9 @@ dod_evidence:
   - id: dod-omn27064-vendored-view-steps
     description: A missing or altered step, a wrong ledger row or class, or an undeclared pruned table fails.
     source: manual
+    delivered_by:
+      - label: AC20
+        change: OmniNode-ai/omnimarket#9539
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/migrations/test_omn27064_savings_view_steps_vendored.py -q
