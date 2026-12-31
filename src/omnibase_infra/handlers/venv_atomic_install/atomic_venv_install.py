@@ -63,6 +63,9 @@ _RESTORE_ERRORS = (
 
 _PLAN_FILE = "plan.json"
 _JOURNAL_FILE = "journal.json"
+_COMMIT_STATE_FILE = "commit-state"
+_COMMIT_BEGUN = "begun"
+_COMMIT_FINISHED = "finished"
 _GIT_REVISIONS_FILE = "git-revisions.txt"
 _GIT_REVISION_REQUIREMENT = re.compile(r"git\+\S+?@([0-9a-fA-F]{7,40})(?=$|[\s#])")
 _MIN_REVISION_FOLDER = 7
@@ -321,16 +324,51 @@ def prune_git_checkouts(stage_dir: Path) -> list[Path]:
     return removed
 
 
+def _commit_finished(stage_dir: Path) -> bool:
+    """Whether the journal in ``stage_dir`` is that of a commit that finished.
+
+    The commit records its own state. A stage without that record was written by an
+    earlier engine: its commit finished when every staged item still there is the
+    previous package of a journalled exchange. Anything unreadable is not finished.
+    """
+    try:
+        state = stage_dir / _COMMIT_STATE_FILE
+        if state.exists():
+            return state.read_text(encoding="utf-8") == _COMMIT_FINISHED
+        journal = json.loads((stage_dir / _JOURNAL_FILE).read_text(encoding="utf-8"))
+        exchanged = {
+            (Path(entry["stage"]).parent.name, Path(entry["stage"]).name)
+            for entry in journal
+            if entry["op"] == "exchanged"
+        }
+        left = {
+            (folder.name, item.name)
+            for folder in (stage_dir / _STAGE_SITE, stage_dir / _STAGE_BIN)
+            if folder.is_dir()
+            for item in folder.iterdir()
+            if item.name not in _SKIP_TOP
+        }
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    return bool(journal) and left <= exchanged
+
+
 def sweep_stale_stages(
-    venv_root: Path, *, lock_held: str | None = None, lock_timeout_s: float = 0.0
+    venv_root: Path,
+    *,
+    lock_held: str | None = None,
+    lock_timeout_s: float = 0.0,
+    remove_finished: bool = False,
 ) -> SweepResult:
     """Remove the earlier installs' `.atomic-stage.*` side folders (OMN-24508).
 
     Runs under the venv reconcile lock on every path: the sweep assumes no other
     install of this venv is using a stage. A symlink or a non-directory is
     skipped, never followed. A stage that holds a journal is KEPT and listed in
-    ``kept``: it may hold the only copy of the previous packages. Every other
-    stage is removed; a removal that fails is listed in ``failed``.
+    ``kept``: it may hold the only copy of the previous packages. With
+    ``remove_finished``, which only the finalize of a verified install passes, a
+    journalled stage whose commit finished is removed too. Every other stage is
+    removed; a removal that fails is listed in ``failed``.
     """
     if not venv_root.is_absolute():
         raise ValueError("refusing a relative venv root")
@@ -345,9 +383,14 @@ def sweep_stale_stages(
                 continue
             if child.is_symlink() or not child.is_dir():
                 continue
-            if (child / _JOURNAL_FILE).is_file():
+            journal = child / _JOURNAL_FILE
+            if journal.is_file() and not (remove_finished and _commit_finished(child)):
                 kept.append(child)
-                _say(f"  kept stage {child} (holds a journal: previous packages)")
+                days = max(0.0, time.time() - journal.stat().st_mtime) / 86400
+                _say(
+                    f"  kept stage {child} (holds a journal: previous packages; "
+                    f"{days:.1f} days old)"
+                )
                 continue
             try:
                 shutil.rmtree(child)
@@ -361,12 +404,19 @@ def sweep_stale_stages(
 
 
 def _sweep_and_report(
-    venv_root: Path, lock_held: str | None, lock_timeout_s: float
+    venv_root: Path,
+    lock_held: str | None,
+    lock_timeout_s: float,
+    *,
+    remove_finished: bool = False,
 ) -> int:
     """Sweep, print what happened, and never let a skipped sweep fail a finished install."""
     try:
         result = sweep_stale_stages(
-            venv_root, lock_held=lock_held, lock_timeout_s=lock_timeout_s
+            venv_root,
+            lock_held=lock_held,
+            lock_timeout_s=lock_timeout_s,
+            remove_finished=remove_finished,
         )
     except (VenvLockBusyError, ValueError, OSError) as exc:
         _say(f"ERROR: stale-stage sweep skipped: {exc}", file=sys.stderr)
@@ -466,6 +516,10 @@ def _journal_write(stage_dir: Path, journal: list[dict[str, str]]) -> None:
     (stage_dir / _JOURNAL_FILE).write_text(json.dumps(journal), encoding="utf-8")
 
 
+def _commit_state_write(stage_dir: Path, state: str) -> None:
+    (stage_dir / _COMMIT_STATE_FILE).write_text(state, encoding="utf-8")
+
+
 def _remove_aside(
     stage_dir: Path, journal: list[dict[str, str]], live: Path, key: str
 ) -> None:
@@ -516,6 +570,7 @@ def commit_stage(python_bin: str, stage_dir: Path) -> int:
     stage_site, stage_bin = stage_dir / _STAGE_SITE, stage_dir / _STAGE_BIN
     journal: list[dict[str, str]] = []
     try:
+        _commit_state_write(stage_dir, _COMMIT_BEGUN)
         old = _live_footprint(python_bin, names)
         new_tops = sorted(
             e.name for e in stage_site.iterdir() if e.name not in _SKIP_TOP
@@ -543,6 +598,7 @@ def commit_stage(python_bin: str, stage_dir: Path) -> int:
             for script in foot["scripts"]:
                 if script not in new_scripts and (bin_dir / script).exists():
                     _remove_aside(stage_dir, journal, bin_dir / script, f"bin/{script}")
+        _commit_state_write(stage_dir, _COMMIT_FINISHED)
     except _RESTORE_ERRORS as exc:
         _say(
             f"ERROR: commit failed ({type(exc).__name__}: {exc}); restoring.",
@@ -567,6 +623,8 @@ def rollback_stage(stage_dir: Path) -> int:
         _say("  no journal; nothing to roll back.")
         return EXIT_OK
     try:
+        # A restore that stops part-way leaves a stage the sweep must keep.
+        _commit_state_write(stage_dir, _COMMIT_BEGUN)
         _undo(json.loads(journal_file.read_text(encoding="utf-8")))
     except _RESTORE_ERRORS as exc:
         _say(f"ERROR: rollback failed: {exc}", file=sys.stderr)
@@ -609,7 +667,11 @@ def run_command(
             pass
         except OSError as exc:
             _say(f"cannot remove {stage_dir}: {exc}", file=sys.stderr)
-        return _sweep_and_report(stage_dir.parent, lock_held, lock_timeout_s)
+        # finalize follows the readback of a verified install, so the previous
+        # packages of an earlier finished commit have nothing left to restore.
+        return _sweep_and_report(
+            stage_dir.parent, lock_held, lock_timeout_s, remove_finished=True
+        )
     if command == "sweep":
         if not stage_dir.is_absolute():
             _say("ERROR: sweep needs an absolute stage dir.", file=sys.stderr)

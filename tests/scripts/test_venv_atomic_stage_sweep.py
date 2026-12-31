@@ -5,19 +5,22 @@
 A stopped or failed run of the installer leaves its stage dir in the venv root.
 The sweep runs under the venv's exclusive reconcile lock on every path (the script's
 exit, the command line and the typed operation), refuses a relative path and a folder
-that is not a venv root, keeps a stage that holds a journal (the previous packages),
-and reports a removal that failed instead of counting it as swept (OMN-24568).
+that is not a venv root, keeps a stage that holds a journal (the previous packages)
+unless a verified install finds that its commit finished, and reports a removal that failed instead of counting it as swept (OMN-24568).
 """
 
 from __future__ import annotations
 
 import fcntl
 import importlib.util
+import json
 import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
@@ -342,3 +345,140 @@ def test_the_typed_sweep_carries_the_lock_fields_through_to_the_engine(
         os.close(holder)
     assert held.status == "ok" and "swept 6 stale stage dir(s), kept 3" in held.output
     assert len(_stages(venv)) == 3
+
+
+def _committed_leftover(venv: Path, suffix: str, *, unput: bool = False) -> Path:
+    """A dead run's stage as an earlier engine left it: a journal and no commit state.
+
+    Each recorded exchange leaves the previous package at its staged path; ``unput``
+    adds a staged package the journal never reached, so the commit did not finish.
+    """
+    stage = _leftover(venv, suffix, journal=False, site=True)
+    (stage / "bin").mkdir()
+    journal = [
+        {
+            "op": "exchanged",
+            "live": str(venv / "lib" / "pkg"),
+            "stage": str(stage / "site" / "pkg"),
+        },
+        {
+            "op": "added",
+            "live": str(venv / "lib" / "new"),
+            "stage": str(stage / "site" / "new"),
+        },
+    ]
+    if unput:
+        (stage / "site" / "later").mkdir()
+    (stage / "journal.json").write_text(json.dumps(journal), encoding="utf-8")
+    return stage
+
+
+def _commit_for_real(
+    venv: Path, suffix: str, monkeypatch: pytest.MonkeyPatch
+) -> tuple[int, Path]:
+    """Run the engine's own commit of one new package into a scratch live site."""
+    stage = venv / f"{plan.STAGE_DIR_PREFIX}{suffix}"
+    (stage / "site" / f"pkg_{suffix}").mkdir(parents=True)
+    (stage / "plan.json").write_text("[]", encoding="utf-8")
+    live = venv / "lib"
+    monkeypatch.setattr(plan, "_venv_paths", lambda _python: (live, venv / "bin"))
+    monkeypatch.setattr(plan, "_live_footprint", lambda _python, _names: {})
+    return plan.commit_stage(sys.executable, stage), stage
+
+
+def test_finished_journal_removed_after_verified_install(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    venv = _venv_root(tmp_path)
+    old = _committed_leftover(venv, "old-finished")
+    half = _committed_leftover(venv, "old-unfinished", unput=True)
+    status, real = _commit_for_real(venv, "real", monkeypatch)
+    assert status == plan.EXIT_OK and (real / "journal.json").is_file()
+    current = _leftover(venv, "current", journal=True, site=True)
+
+    assert plan.run_command("finalize", stage_dir=current) == plan.EXIT_OK
+
+    assert not old.exists() and not real.exists(), "a finished commit's stage stayed"
+    assert half.is_dir(), "the stage of an unfinished commit was removed"
+    assert _stages(venv) == [
+        ".atomic-stage.dead00",
+        ".atomic-stage.dead01",
+        ".atomic-stage.dead02",
+        ".atomic-stage.old-unfinished",
+    ]
+    assert "swept 8 stale stage dir(s), kept 4, failed 0" in capsys.readouterr().out
+
+
+def test_the_exit_trap_sweep_keeps_a_finished_journal(tmp_path: Path) -> None:
+    venv = _venv_root(tmp_path)
+    old = _committed_leftover(venv, "old-finished")
+
+    assert plan.run_command("sweep", stage_dir=venv / ".atomic-stage.none") == 0
+
+    assert old.is_dir(), "a sweep that followed no verified install removed a journal"
+
+
+def test_a_commit_that_died_after_its_last_put_is_not_finished(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every put is journalled, then the run dies while removing old packages."""
+    venv = _venv_root(tmp_path)
+
+    class _Killed(BaseException):
+        pass
+
+    class _Dies(dict[str, object]):
+        def values(self) -> NoReturn:
+            raise _Killed
+
+    status, stage = _commit_for_real(venv, "whole", monkeypatch)
+    assert status == plan.EXIT_OK
+    killed = venv / ".atomic-stage.killed"
+    (killed / "site" / "pkg_killed").mkdir(parents=True)
+    (killed / "plan.json").write_text("[]", encoding="utf-8")
+    monkeypatch.setattr(plan, "_live_footprint", lambda _python, _names: _Dies())
+    with pytest.raises(_Killed):
+        plan.commit_stage(sys.executable, killed)
+
+    result = plan.sweep_stale_stages(venv, remove_finished=True)
+
+    assert killed in result.kept, "an unfinished commit's journal was removed"
+    assert stage in result.removed
+
+
+def test_a_finished_commit_whose_rollback_failed_is_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    venv = _venv_root(tmp_path)
+    status, stage = _commit_for_real(venv, "torn", monkeypatch)
+    assert status == plan.EXIT_OK
+
+    def broken_undo(journal: object) -> None:
+        raise RuntimeError("restore failed")
+
+    monkeypatch.setattr(plan, "_undo", broken_undo)
+    assert plan.rollback_stage(stage) == plan.EXIT_COMMIT_FAILED
+
+    result = plan.sweep_stale_stages(venv, remove_finished=True)
+
+    assert stage in result.kept, "the only copy left by a failed rollback was removed"
+
+
+def test_the_kept_line_says_the_age_of_the_stage(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    venv = _venv_root(tmp_path)
+    journal = venv / ".atomic-stage.dead00" / "journal.json"
+    three_days_ago = time.time() - 3 * 86400 - 60
+    os.utime(journal, (three_days_ago, three_days_ago))
+
+    plan.sweep_stale_stages(venv)
+
+    line = next(
+        line
+        for line in capsys.readouterr().out.splitlines()
+        if "kept stage" in line and "dead00" in line
+    )
+    assert "3.0 days old" in line, line
