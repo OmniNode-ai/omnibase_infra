@@ -114,6 +114,7 @@ _INTERIM_ENTRIES: dict[str, str] = {
     "demo_readiness_latest": "omnimarket OMN-19861 (node_projection_demo_readiness)",
     "exemplar_registry": "omnimarket OMN-21128 (node_projection_exemplar_registry)",
     "ledger_line_citation": "omnimarket OMN-21947 (node_projection_work_ledger)",
+    "provider_price_lists": "omnimarket OMN-26688 (node_provider_price_refresh_effect)",
     "required_contexts": "omnimarket OMN-28369 (node_projection_required_contexts)",
     **dict.fromkeys(
         (

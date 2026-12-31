@@ -10,6 +10,7 @@ Realistic failure modes:
    start, so it does not start and saved keys are not stored.
 3. The grant runs before the table exists, or gives more than the topology says.
 4. The table gets a column for a key or an address.
+5. The dashboard's reader gets no SELECT, or more than SELECT.
 """
 
 from __future__ import annotations
@@ -42,9 +43,13 @@ _TABLE = "tenant_computer_providers"
 _SIBLING = "tenant_inference_credentials"
 _CREATE = "0012_create_tenant_computer_providers.sql"
 _GRANT = "005_grant_tenant_projection_writer_tenant_computer_providers.sql"
-# The git blob of omnimarket's own file, which its Sibling Release Compatibility
-# Gate compares with the one vendored here. A change on one side moves both.
-_CREATE_BLOB = "903f53d9be14e538d1f3d4b9a73a4355047a24d5"
+_READ = "0013_grant_app_dashboard_select_tenant_computer_providers.sql"
+# The git blobs of omnimarket's own files, which its Sibling Release Compatibility
+# Gate compares with the ones vendored here. A change on one side moves both.
+_BLOBS = {
+    _CREATE: "903f53d9be14e538d1f3d4b9a73a4355047a24d5",
+    _READ: "7f1c395b51e0194a12c4605d6162af89fff31a91",
+}
 _INSTANCES = sorted((_ROOT / "src/omnibase_infra/topology/instances").glob("*.yaml"))
 _TOPOLOGY_FILES = [
     *sorted((_ROOT / "docker" / "catalog" / "database-topology").glob("*.yaml")),
@@ -60,18 +65,19 @@ def _statements(filename: str) -> str:
     )
 
 
-def test_the_vendored_file_is_omnimarkets_file() -> None:
-    data = (_VENDOR / _CREATE).read_bytes()
+@pytest.mark.parametrize("filename", sorted(_BLOBS))
+def test_the_vendored_file_is_omnimarkets_file(filename: str) -> None:
+    data = (_VENDOR / filename).read_bytes()
     blob = hashlib.sha1(
         b"blob %d\0" % len(data) + data, usedforsecurity=False
     ).hexdigest()
-    assert blob == _CREATE_BLOB
+    assert blob == _BLOBS[filename]
 
 
 @pytest.mark.parametrize(
     ("filename", "migration_class"),
     # Row level security makes 0012 forward-only, as for run_trace.
-    [(_CREATE, "forward-only"), (_GRANT, "expand-only")],
+    [(_CREATE, "forward-only"), (_GRANT, "expand-only"), (_READ, "expand-only")],
 )
 def test_the_ledger_and_the_class_name_the_file_exactly(
     filename: str, migration_class: str
@@ -101,6 +107,14 @@ def test_the_grant_runs_after_the_table_and_gives_no_delete() -> None:
     grant = _statements(_GRANT)
     assert re.findall(r"GRANT ([A-Z, ]+) ON (\S+) TO (\w+);", grant) == [
         ("SELECT, INSERT, UPDATE", f"public.{_TABLE}", "tenant_projection_writer")
+    ]
+
+
+def test_the_dashboard_reader_gets_select_and_no_write() -> None:
+    order = sorted(path.name for path in _VENDOR.glob("*.sql"))
+    assert order.index(_CREATE) < order.index(_READ)
+    assert re.findall(r"GRANT ([A-Z, ]+) ON (.+?) TO (\w+);", _statements(_READ)) == [
+        ("SELECT", f"public.{_TABLE}", "app_dashboard"),
     ]
 
 

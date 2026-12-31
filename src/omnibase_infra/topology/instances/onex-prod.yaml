@@ -143,6 +143,7 @@ databases:
               - pr_state
               - prod_promotion_gate_decisions
               - projection_watermarks
+              - provider_price_lists
               - required_contexts
               - runner_fleet_liveness
               - runtime_error_fingerprints

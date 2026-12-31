@@ -2,7 +2,7 @@ schema_version: "1.0.0"
 ticket_id: "OMN-28737"
 title: "Vendor the table for the providers of a signed-in computer"
 summary: >-
-  Deployment component of AC10: carry omnimarket's node_projection_tenant_credentials migration 0012 (tenant_computer_providers) byte for byte, grant its writer SELECT, INSERT and UPDATE, and name the table in every database topology. It must be released before omnimarket declares the table; otherwise the writer does not start, and saved keys are not stored. The event, the routes and the page come with changes of their own.
+  Deployment component of AC10: carry omnimarket's node_projection_tenant_credentials migration 0012 (tenant_computer_providers) byte for byte, grant its writer SELECT, INSERT and UPDATE, and name the table in every database topology. Migration 0013, also carried byte for byte, gives the dashboard reader app_dashboard SELECT on the table, under the account policy of 0012. It must be released before omnimarket declares the table; otherwise the writer does not start, and saved keys are not stored. The event, the routes and the page come with changes of their own.
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -14,11 +14,11 @@ requirements:
         statement: "Given a signed-in onex, then the web page shows \"On your computer\" for each local provider with its models and last test, and nothing after sign-out -- falsifier: the vendor test fails on omnibase_infra dev before the change"
 evidence_requirements:
   - kind: "tests"
-    description: "Exact migration bytes, ledger binding, class, grant, and the table in every topology."
+    description: "Exact migration bytes, ledger binding, class, writer and reader grants, and the table in every topology."
     command: "uv run pytest tests/unit/migrations/test_omn28737_computer_providers_vendor.py -q -n 0 --no-cov"
 dod_evidence:
   - id: "dod-omn28737-computer-providers-vendor"
-    description: "AC10 deployment part only: a missing or altered 0012, a wrong ledger binding or class, a wrong grant, or a topology without the table fails."
+    description: "AC10 deployment part only: a missing or altered 0012 or 0013, a wrong ledger binding or class, a wrong grant, or a topology without the table fails."
     source: "manual"
     binds_ac: ["AC10"]
     checks:

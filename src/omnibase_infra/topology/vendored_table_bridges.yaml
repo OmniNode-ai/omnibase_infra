@@ -117,3 +117,29 @@
   prefix: ""
   opts: {schema: public, access: read_write, role: computer_providers}
   tables: [tenant_computer_providers]
+# OMN-26688: infra vendors provider_price_lists (node_provider_price_refresh_effect 0001-0002) ahead of the
+# omnimarket node contract; 0002 grants omninode_runtime SELECT, INSERT, UPDATE and no DELETE: a model that left a
+# provider's list keeps its row. Retired when the omnimarket pin carries the node.
+- ticket: OMN-26688
+  node: node_provider_price_refresh_effect
+  create: 0001_create_provider_price_lists.sql
+  prefix: ""
+  opts: {}
+  tables: [provider_price_lists]
+# OMN-27064: omnimarket dropped these two declarations (#9249, #9317), while this
+# repo's migrations still grant the relations (node_llm_delegation_projection
+# 0002, node_projection_delegation_inference_response 0004). The topology keeps
+# declaring what the database grants, so the derivation is the same at the pin
+# and at a newer omnimarket tree. Retired by a migration that revokes the grant.
+- ticket: OMN-27064 # omnimarket#9249
+  node: node_llm_delegation_projection
+  create: 0001_create_llm_delegation_daily_projection.sql
+  prefix: ""
+  opts: {access: read_write, role: projection}
+  tables: [llm_delegation_daily_projection]
+- ticket: OMN-27064 # omnimarket#9317
+  node: node_projection_cost_summary
+  create: 0002_llm_cost_aggregates_tenant_id_and_rls.sql
+  prefix: ""
+  opts: {schema: public, access: write, role: cost_summary}
+  tables: [llm_cost_aggregates]
