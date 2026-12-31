@@ -45,6 +45,8 @@ from omnibase_core.container import ModelONEXContainer
 from omnibase_core.utils.util_run_coro_sync import run_coro_sync
 
 if TYPE_CHECKING:
+    from deploy_agent.consumer import DeployConsumer
+
     from omnibase_infra.models.model_routed_command_alarm_result import (
         ModelRoutedCommandAlarmResult,
     )
@@ -63,9 +65,6 @@ if TYPE_CHECKING:
     )
     from omnibase_infra.protocols.protocol_command import ProtocolCommand
     from omnibase_infra.protocols.protocol_dev_tag import ProtocolDevTag
-    from omnibase_infra.protocols.protocol_dropping_consumer import (
-        ProtocolDroppingConsumer,
-    )
     from omnibase_infra.protocols.protocol_job_loader import ProtocolJobLoader
     from omnibase_infra.protocols.protocol_post_failure_host import (
         ProtocolPostFailureHost,
@@ -550,7 +549,7 @@ def _routed_file(
 
 
 def record_dropped_command(
-    consumer: ProtocolDroppingConsumer, payload: dict[str, JsonValue]
+    consumer: DeployConsumer, payload: dict[str, JsonValue]
 ) -> None:
     """Keep the line the alarm reads for a command this instance drops; never raises.
 
