@@ -1,0 +1,45 @@
+schema_version: "1.0.0"
+ticket_id: "OMN-20408"
+title: "Runner healthcheck layer 3b stops flagging silently recovered 2.336.0 sessions"
+summary: >-
+  The behaviour merged as omnibase_infra#4533 with no contract, so the Done gate had nothing to read. This contract binds AC1 to AC3 to the tests that change added. It changes no code and reads no live runner host.
+delivers: ["AC1", "AC2", "AC3"]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+evidence_requirements:
+  - kind: tests
+    description: The runner listener liveness tests for silent recovery, retry quiet and a still broken broker session.
+    command: uv run --frozen pytest tests/ci/test_runner_listener_liveness.py -q --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn20408-silent-recovery
+    description: >-
+      AC1. A runner log in the 2.336.0 shape with one connect error, a silent recovery and then job lines, with a stamp aged 1800s, makes healthcheck.sh exit 0 and remove the stamp.
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_runner_listener_liveness.py -k silent_recovery -q --no-cov
+  - id: dod-omn20408-retry-quiet
+    description: >-
+      AC2. An idle runner log whose last marker is a connect error and whose file has been quiet longer than the retry-quiet window makes healthcheck.sh exit 0.
+    source: manual
+    binds_ac:
+      - AC2
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_runner_listener_liveness.py -k retry_quiet -q --no-cov
+  - id: dod-omn20408-broken-session-still-fails
+    description: >-
+      AC3. A broken session that is still writing retry traffic with a stamp aged 1800s still exits 1 and names the broker session.
+    source: manual
+    binds_ac:
+      - AC3
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_runner_listener_liveness.py -k BrokerSessionState -q --no-cov
