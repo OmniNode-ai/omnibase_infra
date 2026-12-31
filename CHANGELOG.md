@@ -1,3 +1,15 @@
+## v0.38.117 (2026-12-31)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.117 by the scheduled release train.
+- 3 release-relevant commit(s) merged since v0.38.116.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.116
+- fix: say cost not known when it was not measured (#7133)
+- feat: the database is ready for the providers of a signed-in computer (#7132)
+- fix: log in on a new store client after an expired token (#7126)
+
 ## v0.38.116 (2026-12-30)
 
 ### Release
