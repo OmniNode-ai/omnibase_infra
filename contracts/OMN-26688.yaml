@@ -30,3 +30,12 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run pytest tests/unit/cli/test_delegate_cost_not_known_omn26688.py -q -n 0 --no-cov -p no:cacheprovider
         cwd: .
+  - id: dod-omn26688-published-cost-line
+    description: "Deploy probe: the newest onex on PyPI, which installs the merged omnibase_infra, gives cost not known, and no saving, for a receipt that says cost_measured false. It exits non-zero until an onex with this code is published. Scoped to the local Done gate with no criterion bound, because it reads the onex that the customer installs, not the checkout."
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: |-
+          curl -fsS https://pypi.org/pypi/omninode-onex/json >/dev/null && uv tool run --refresh-package omninode-onex --from omninode-onex@latest python -I -c 'import pathlib as p,omnibase_infra.handlers.handler_delegate_human_output as h;r={"run_id":"1","status":"success","exit_code":0,"duration_ms":1000,"result_model":"omnimarket.ModelDelegateSkillResponse","result":{"status":"completed","correlation_id":"99999999-2222-3333-4444-555555555555","task_type":"summarization","attempts":[{"tier":"local","backend_id":"b","model_id":"m","acceptance_decision":"accept","quality_gate_passed":True}],"response":"x","model_name":"m","provider":"x","metrics":{"cost_usd":0.0,"cost_savings_usd":0.5,"cost_measured":False}}};s=h.render_delegate_outcome(r,state_root=p.Path("."),plain=True).stderr[-1];print(s);raise SystemExit(not s.endswith("cost not known"))'
+        cwd: .
