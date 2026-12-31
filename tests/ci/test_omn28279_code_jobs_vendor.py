@@ -29,10 +29,12 @@ _NODE = "node_projection_delegation_capability_map"
 _TABLE = "delegation_capability_code_jobs"
 _CREATE = f"0003_create_{_TABLE}.sql"
 _FORCE_RLS = f"0004_force_rls_{_TABLE}.sql"
+_FINAL_TESTS = f"0005_add_{_TABLE}_final_tests.sql"
 # (file, git blob id of omnimarket's source file)
 _FILES = [
     (_CREATE, "0f9c709d98a73b65a2f29c9093144ce2568eed39"),
     (_FORCE_RLS, "ce98e1856edb0b72185b7e7f33ddb51f8ac89ff8"),
+    (_FINAL_TESTS, "c1b887b6d66cb538ab5a97250beaed846250a8f5"),
 ]
 _PROFILES = sorted((_ROOT / "src/omnibase_infra/topology/instances").glob("*.yaml"))
 

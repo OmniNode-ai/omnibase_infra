@@ -83,6 +83,7 @@ Related:
 
 from __future__ import annotations
 
+import asyncio
 import functools
 import inspect
 import json
@@ -445,21 +446,13 @@ class EventBusSubcontractWiring(MixinConsumptionCounter):
             InfraTimeoutError: If subscription times out.
             ValueError: The contract's answer on a second run is malformed.
         """
-        if not subcontract.subscribe_topics:
-            self._logger.debug(
-                "No subscribe_topics in subcontract for node '%s'",
-                node_name,
-            )
-            return
-
         policy = (
             load_failed_delivery_policy(subcontract.contract_path)
             if isinstance(subcontract, ModelLoadedEventBusSubcontract)
             else None
         )
-        for topic_suffix in subcontract.subscribe_topics:
-            full_topic = self.resolve_topic(topic_suffix)
 
+        async def _join(full_topic: str) -> None:
             # Validate topic against deny patterns before subscribing
             validate_topic(full_topic, self._topic_deny_patterns)
 
@@ -478,12 +471,7 @@ class EventBusSubcontractWiring(MixinConsumptionCounter):
                 node_identity, EnumConsumerGroupPurpose.CONSUME
             )
 
-            # Create dispatch callback for this topic, capturing the consumer_group
-            # used for this subscription to ensure DLQ messages have consistent
-            # consumer_group metadata
-            callback = self._create_dispatch_callback(full_topic, consumer_group)
-
-            if policy is not None:
+            if policy:
                 state_failed_delivery(
                     self._event_bus,
                     policy,
@@ -492,13 +480,14 @@ class EventBusSubcontractWiring(MixinConsumptionCounter):
                     group_id=consumer_group,
                 )
 
-            # Subscribe and store unsubscribe callable
-            unsubscribe = await self._event_bus.subscribe(
-                topic=full_topic,
-                node_identity=node_identity,
-                on_message=callback,
+            # Subscribe and store the unsubscribe callable. The callback keeps
+            # this subscription's consumer_group so DLQ metadata stays consistent.
+            callback = self._create_dispatch_callback(full_topic, consumer_group)
+            self._unsubscribe_callables.append(
+                await self._event_bus.subscribe(
+                    topic=full_topic, node_identity=node_identity, on_message=callback
+                )
             )
-            self._unsubscribe_callables.append(unsubscribe)
 
             self._logger.info(
                 "Wired subscription: topic=%s, consumer_group=%s, node=%s",
@@ -506,6 +495,17 @@ class EventBusSubcontractWiring(MixinConsumptionCounter):
                 consumer_group,
                 node_name,
             )
+
+        # The bus starts each (topic, group) consumer outside its lock, so the
+        # group joins wait on the broker together, not one after another
+        # (OMN-26418). Every join is left to finish so that each joined consumer
+        # keeps its unsubscribe handle for cleanup() before a failure is raised.
+        outcomes = await asyncio.gather(
+            *map(_join, map(self.resolve_topic, subcontract.subscribe_topics)),
+            return_exceptions=True,
+        )
+        for failure in filter(None, outcomes):
+            raise failure
 
     def _should_commit_after_handler(self) -> bool:
         """Check if offset should be committed after handler execution.

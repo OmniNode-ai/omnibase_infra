@@ -2,17 +2,31 @@
 # SPDX-License-Identifier: MIT
 schema_version: 1.0.0
 ticket_id: OMN-28109
-title: The attach keeper parses the attach answer the cloud gateway really sends
+title: A refused runtime login is logged in again, and an unreadable login reads not attached
 summary: >-
-  The gateway node and the edge both answer attach with session_event beside the session, and the client model refused it, so no attach on cloud dev parsed. The model now declares session_event with the node's own event model and still refuses every other key. AC2 is claimed here as a draft only, with no accepted ac_bindings record: these checks cover the parse step the running runtime needs, not the live cloud dev reading, which needs an image holding this change on the lab cluster. Do not accept the binding on these checks. AC1 is bound by the manifest change in the deployment repository.
-delivers: [AC2]
+  A store read refused with 401 or 403 logs in again once, on a new store client that carries no earlier token, and retries, and a refusal that stays raises a typed error naming the status. The attach keeper reads not attached while the login cannot be read and attaches again when it can. AC4 is claimed here as a draft only, with no accepted ac_bindings record: these checks cover the login, the status and the attached flag, not the alarm the criterion also names, which is outside this change. Do not accept the binding on these checks. Evidence bound to AC2 below is from the earlier attach answer change.
+delivers: [AC4]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
+requirements:
+  - id: req-omn28109-runtime-attached
+    statement: The customer runtime for the test tenant stays attached.
+    acceptance:
+      - id: AC2
+        statement: "AC2: integrated: applied on the lab cluster, the running runtime is attached to cloud dev as the test tenant and stays attached through a pod restart"
+  - id: req-omn28109-login-refused
+    statement: A login the store refuses as expired is taken again.
+    acceptance:
+      - id: AC4
+        statement: "AC4: isolated: a read of the runtime login that the store refuses as expired logs in to the store again and names the status of the store, and while the login cannot be read the pod reads not Ready and one alarm goes out"
 evidence_requirements:
   - kind: tests
     description: The attach answer shape tests and the keeper attach tests.
     command: uv run --frozen pytest tests/unit/nodes/node_bus_forwarder_effect/test_attach_answer_session_event_omn28109.py tests/unit/nodes/node_bus_forwarder_effect/test_gateway_attach_omn27599.py -q -n 0 --no-cov
+  - kind: tests
+    description: The refused login tests for the store adapter and the attach keeper.
+    command: uv run --frozen pytest tests/unit/adapters tests/unit/nodes/node_bus_forwarder_effect tests/integration/test_attach_keeper_login_refused_omn28109.py -q -n 0 --no-cov -k login_refused
 emergency_bypass:
   enabled: false
   justification: ''
@@ -37,4 +51,42 @@ dod_evidence:
       - check_type: command
         check_value: >-
           docker run --rm --volume "$PWD:/workspace:ro" --workdir /workspace --env UV_PROJECT_ENVIRONMENT=/tmp/onex-venv --env PYTHONDONTWRITEBYTECODE=1 ghcr.io/astral-sh/uv:python3.12-bookworm uv run --frozen pytest tests/unit/nodes/node_bus_forwarder_effect/test_attach_answer_session_event_omn28109.py tests/unit/nodes/node_bus_forwarder_effect/test_gateway_attach_omn27599.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .
+  - id: dod-omn28109-login-refused
+    description: >-
+      A refused read logs in again and names the status, and the keeper reads not attached while the login cannot be read, then attaches again. Fails at the merge base. The alarm is outside this check.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC4]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/adapters tests/unit/nodes/node_bus_forwarder_effect tests/integration/test_attach_keeper_login_refused_omn28109.py -q -n 0 --no-cov -k login_refused
+        cwd: .
+  - id: dod-omn28109-deploy-login-refused-in-container
+    description: The same refused login tests run in a clean container against the source as shipped.
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: >-
+          docker run --rm --volume "$PWD:/workspace:ro" --workdir /workspace --env UV_PROJECT_ENVIRONMENT=/var/onex-venv --env PYTHONDONTWRITEBYTECODE=1 ghcr.io/astral-sh/uv:python3.12-bookworm uv run --frozen pytest tests/unit/adapters tests/unit/nodes/node_bus_forwarder_effect tests/integration/test_attach_keeper_login_refused_omn28109.py -q -n 0 --no-cov -p no:cacheprovider -k login_refused
+        cwd: .
+  - id: dod-omn28109-login-fresh-client
+    description: >-
+      The real store client library against a local store that refuses any request carrying an expired token, the login included. A read after expiry logs in on a new client and returns the value. Fails at the merge base. The alarm and the pod's Ready state are outside this check.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC4]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/test_login_refused_fresh_client_omn28109.py -q -n 0 --no-cov
+        cwd: .
+  - id: dod-omn28109-deploy-fresh-login-in-container
+    description: The same expired token tests run in a clean container against the source as shipped.
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: >-
+          docker run --rm --volume "$PWD:/workspace:ro" --workdir /workspace --env UV_PROJECT_ENVIRONMENT=/var/onex-venv --env PYTHONDONTWRITEBYTECODE=1 ghcr.io/astral-sh/uv:python3.12-bookworm uv run --frozen pytest tests/integration/test_login_refused_fresh_client_omn28109.py -q -n 0 --no-cov -p no:cacheprovider
         cwd: .

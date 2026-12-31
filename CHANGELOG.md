@@ -1,3 +1,57 @@
+## v0.38.117 (2026-12-31)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.117 by the scheduled release train.
+- 3 release-relevant commit(s) merged since v0.38.116.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.116
+- fix: say cost not known when it was not measured (#7133)
+- feat: the database is ready for the providers of a signed-in computer (#7132)
+- fix: log in on a new store client after an expired token (#7126)
+
+## v0.38.116 (2026-12-30)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.116 by the scheduled release train.
+- 5 release-relevant commit(s) merged since v0.38.115.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.115
+- chore: pin omnibase_core at dev tag dev-20261229235805-4deb63acedea (#7111)
+- feat: the coding job table gets a column for the final test result (#7112)
+- fix: emit the projection-withhold stack once per refusal, not per redelivery (#7105)
+- fix: count failed publishes and show repeated failures in bus health (#7096)
+- fix: declare the slow host's merge queue pool at zero runners (#7053)
+
+## v0.38.115 (2026-12-29)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.115 by the scheduled release train.
+- 4 release-relevant commit(s) merged since v0.38.114.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.114
+- chore: delete the unused session, query, selector and cleanup services (#7065)
+- fix: a dormant audit or projection consumer starts with its result applier (#7078)
+- fix: a selection change no longer renames a member's kernel consumer groups (#7060)
+- fix: the receipt replay reads the run number the answer carries (#7061)
+
+## v0.38.114 (2026-12-28)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.114 by the scheduled release train.
+- 6 release-relevant commit(s) merged since v0.38.113.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.113
+- fix: a projection write the database refuses is counted, and health names the projection (#7017)
+- fix: log in again after a refused store read and keep the attach (#7073)
+- fix: bound the whole publish attempt and keep the newer producer (#7042)
+- fix: build the omnimarket layer from the pinned tree and refuse an image that holds another commit (#7052)
+- fix: give the required_contexts sequence its pinned owner and refuse unpinned ones (#7051)
+- fix: vendor the code job count table migrations (#7043)
+
 ## v0.38.113 (2026-12-27)
 
 ### Release
