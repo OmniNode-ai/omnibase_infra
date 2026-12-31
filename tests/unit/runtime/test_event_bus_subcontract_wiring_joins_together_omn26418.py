@@ -37,13 +37,20 @@ _TOPICS = [f"onex.evt.test.joins-together-{n}.v1" for n in range(9)]
 class _GatedBus:
     """A bus whose subscribe returns only once every topic is inside it."""
 
-    def __init__(self, expected: int, failing: frozenset[str] = frozenset()) -> None:
+    def __init__(
+        self,
+        expected: int,
+        failing: frozenset[str] = frozenset(),
+        *,
+        fail_first: bool = False,
+    ) -> None:
         self._expected = expected
         self._failing = failing
         self._inside = 0
         self.peak_inside = 0
         self.stopped: list[str] = []
         self._all_inside = asyncio.Event()
+        self._refusal_done = asyncio.Event() if fail_first else None
 
     async def subscribe(
         self, topic: str, node_identity: object = None, on_message: object = None
@@ -56,8 +63,16 @@ class _GatedBus:
         # into a counted failure instead of a stuck test.
         await asyncio.wait_for(self._all_inside.wait(), timeout=2)
         self._inside -= 1
+        refusal_done = self._refusal_done
         if topic in self._failing:
+            if refusal_done is not None:
+                # Release the other joins only after this one has raised.
+                task = asyncio.current_task()
+                assert task is not None
+                task.add_done_callback(lambda _: refusal_done.set())
             raise RuntimeError(f"broker refused {topic}")
+        if refusal_done is not None:
+            await asyncio.wait_for(refusal_done.wait(), timeout=2)
 
         async def _unsubscribe() -> None:
             self.stopped.append(topic)
@@ -96,8 +111,14 @@ async def test_every_subcontract_topic_is_inside_the_join_at_once() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_failed_join_raises_and_keeps_every_joined_handle() -> None:
-    bus = _GatedBus(expected=len(_TOPICS), failing=frozenset({_TOPICS[4]}))
+@pytest.mark.parametrize("fail_first", [False, True], ids=["together", "failure-first"])
+async def test_a_failed_join_raises_and_keeps_every_joined_handle(
+    fail_first: bool,
+) -> None:
+    """The plugin cleans up as soon as the first refusal reaches it."""
+    bus = _GatedBus(
+        expected=len(_TOPICS), failing=frozenset({_TOPICS[4]}), fail_first=fail_first
+    )
     wiring = _wiring(bus)
 
     with pytest.raises(RuntimeError, match="broker refused"):
