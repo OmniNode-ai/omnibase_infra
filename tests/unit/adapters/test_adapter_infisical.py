@@ -903,7 +903,8 @@ class TestGetSecretLoginRefused:
             adapter.get_secret("MY_SECRET")
         self.login_error = None
         self.fresh_read = [self._result()]
-        assert adapter.get_secret("MY_SECRET").value.get_secret_value() == "value-1"
+        result = adapter.get_secret("MY_SECRET")
+        assert result.value.get_secret_value() == "value-1"
         assert len(self.built) == 2
 
     def test_get_secret_login_refused_rate_limited_no_extra_login(

@@ -140,11 +140,14 @@ def test_login_refused_expired_token_reads_again_with_a_new_login(
     store_adapter: tuple[_Store, AdapterInfisical],
 ) -> None:
     store, adapter = store_adapter
-    assert _value(adapter, "FIRST") == "value-of-FIRST"
+    first = _value(adapter, "FIRST")
+    assert first == "value-of-FIRST"
     store.expire_tokens()
-    assert _value(adapter, "SECOND") == "value-of-SECOND"
+    second = _value(adapter, "SECOND")
+    assert second == "value-of-SECOND"
     store.expire_tokens()
-    assert _value(adapter, "THIRD") == "value-of-THIRD"
+    third = _value(adapter, "THIRD")
+    assert third == "value-of-THIRD"
     assert store.login_headers == [None, None, None]
 
 
@@ -161,6 +164,7 @@ def test_login_refused_while_login_fails_names_the_status_then_recovers(
     with pytest.raises(InfraAuthenticationError, match=r"status=403"):
         adapter.get_secret("THIRD")
     store.login_status = 200
-    assert _value(adapter, "FOURTH") == "value-of-FOURTH"
+    recovered = _value(adapter, "FOURTH")
+    assert recovered == "value-of-FOURTH"
     assert set(store.login_headers) == {None}
     assert adapter.loads_failed == 3
