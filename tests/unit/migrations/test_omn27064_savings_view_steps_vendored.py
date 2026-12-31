@@ -5,7 +5,7 @@
 Failure modes this delivery check catches:
 - one of the four migrations is absent from the infrastructure forward tree;
 - a vendored SQL file differs by even one byte from its approved source,
-  omnimarket commit 7f0610a81aab36e4a08081447d4e983e5cbc4c02;
+  omnimarket commit db66ed1b793f23f6378ed73e44089709e5d60407;
 - its exact tenant ledger row is missing, duplicated, or has a wrong field;
 - its forward-only migration classification is missing or changed;
 - step 107's savings_priced_byok_pairs table is missing from the local
@@ -40,12 +40,12 @@ ROWS: list[tuple[str, str, str]] = [
     (
         "node_projection_savings",
         "105_savings_views_read_one_tenant.sql",
-        "cf7847e678dfd8d9c4fdd7038b2bbad041a0a1c3c570e68f60d1d9f667febfb5",
+        "437358b2d0cfdded30ea372cdcf67ab8df8056425f02c4a307d0e8209542cd11",
     ),
     (
         "node_projection_savings",
         "106_savings_views_exclude_experiment.sql",
-        "5afba6c4c2d371352315ddaeb19dcf4f621654b7f79ab9df283b37ab6ca00ad3",
+        "7472d1042a60b51fd4b4329638f5b19b1c73ef6f0f38dbaf5f8b67935ad68500",
     ),
     (
         "node_projection_savings",
