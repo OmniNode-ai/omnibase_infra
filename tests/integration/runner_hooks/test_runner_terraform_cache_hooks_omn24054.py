@@ -22,6 +22,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from omnibase_core.validators.no_unguarded_git_subprocess import scrub_git_location_env
 from omnibase_infra.handlers.handler_deploy_runners import HandlerDeployRunners
 from omnibase_infra.handlers.handler_runner_image_roll import _archive
 from omnibase_infra.models.model_deploy_runners_request import ModelDeployRunnersRequest
@@ -32,12 +33,9 @@ from omnibase_infra.models.model_runner_terraform_cache_hook import (
 _REPO = Path(__file__).resolve().parents[3]
 _STARTED = _REPO / "docker" / "runners" / "runner-job-started.sh"
 _COMPOSE = _REPO / "docker" / "docker-compose.runners-hp053-ci-runner.yml"
-_KEEP = "RUNNER_TERRAFORM_PLUGIN_CACHE_KEEP_VERSIONS"
-_DISK_POOLS = tuple(
-    path
-    for path in sorted(_COMPOSE.parent.glob("docker-compose.runners*.yml"))
-    if "  onex-terraform-plugin-cache:" not in path.read_text(encoding="utf-8")
-)
+_PINS = "RUNNER_TERRAFORM_PLUGIN_CACHE_KEEP_LOCKED"
+_REPO_SLUG = "example-org/example-infra"
+_POOLS = tuple(sorted(_COMPOSE.parent.glob("docker-compose.runners*.yml")))
 
 pytestmark = [pytest.mark.integration]
 
@@ -86,7 +84,9 @@ class _Runner:
             "RUNNER_DIAG_LOG_MAX_AGE_DAYS": "3",
             "RUNNER_TERRAFORM_PLUGIN_CACHE_MAX_MB": "3",
             "ACTIONS_RUNNER_HOOK_JOB_STARTED": str(self.start_hook),
-            _KEEP: "2",
+            _PINS: "1",
+            "GITHUB_REPOSITORY": _REPO_SLUG,
+            "GITHUB_REF": "refs/heads/dev",
         }
 
     def start_job(self) -> None:
@@ -107,6 +107,56 @@ class _Runner:
         )
         assert result.returncode == 0, result.stdout + result.stderr
         return result.stdout + result.stderr
+
+
+def _git_env() -> dict[str, str]:
+    return scrub_git_location_env(os.environ)
+
+
+def _lock(runner: _Runner, pins: dict[str, str], path: str = "aws/root") -> Path:
+    """A checked-out terraform root whose lock file pins these provider versions."""
+    workspace = Path(runner.env["GITHUB_WORKSPACE"])
+    lock = workspace / path / ".terraform.lock.hcl"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    lock.write_text(
+        "".join(
+            f'provider "{name}" {{\n  version     = "{version}"\n  hashes = []\n}}\n'
+            for name, version in pins.items()
+        )
+    )
+    if not (workspace / ".git").exists():
+        subprocess.run(
+            ["git", "init", "-q", str(workspace)],
+            check=True,
+            timeout=30,
+            env=scrub_git_location_env(os.environ),
+        )
+    subprocess.run(
+        ["git", "-C", str(workspace), "add", "-A"],
+        check=True,
+        timeout=30,
+        env=scrub_git_location_env(os.environ),
+    )
+    return lock
+
+
+def _job(runner: _Runner, pins: dict[str, str] | None = None) -> str:
+    runner.start_job()
+    if pins is not None:
+        _lock(runner, pins)
+    return runner.complete_job()
+
+
+_AWS = "registry.terraform.io/hashicorp/aws"
+
+
+def _versions(shared: Path, provider: str = _AWS) -> list[str]:
+    return sorted(entry.name for entry in (shared / provider).iterdir())
+
+
+def _cache(shared: Path, *versions: str, provider: str = _AWS) -> None:
+    for version in versions:
+        (shared / provider / version / "linux_amd64").mkdir(parents=True)
 
 
 @pytest.fixture
@@ -160,25 +210,22 @@ def test_the_trim_waits_for_a_shared_lock_taken_through_another_runners_link(
 ) -> None:
     """What a `terraform init` step holding `flock -s` on its own `$TF_PLUGIN_CACHE_DIR/.lock` gets."""
     first, second, shared = pool
-    first.complete_job()
-    old = _provider(shared, "5.0.0", age_days=30)
-    new = _provider(shared, "5.1.0", age_days=1)
+    _job(first, {_AWS: "5.1.0"})
+    _cache(shared, "5.0.0", "5.1.0")
 
     with (first.cache_link / ".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_SH)
-        held_log = second.complete_job()
-        assert old.is_dir()
-        assert new.is_dir()
+        held_log = _job(second)
+        assert _versions(shared) == ["5.0.0", "5.1.0"]
         assert "locked by another runner" in held_log
 
-    second.complete_job()
+    _job(second)
 
-    assert not old.exists()
-    assert new.is_dir()
+    assert _versions(shared) == ["5.1.0"]
 
 
-@pytest.mark.parametrize("compose", _DISK_POOLS, ids=lambda path: path.stem)
-def test_disk_pool_keeps_two_versions_per_provider_after_the_first_job(
+@pytest.mark.parametrize("compose", _POOLS, ids=lambda path: path.stem)
+def test_every_pool_keeps_only_the_locked_versions(
     tmp_path: Path, compose: Path
 ) -> None:
     document = yaml.safe_load(compose.read_text(encoding="utf-8"))
@@ -186,7 +233,7 @@ def test_disk_pool_keeps_two_versions_per_provider_after_the_first_job(
     mounts = set()
     for name, service in services.items():
         setting = service["environment"]
-        assert setting.get(_KEEP) == "2", name
+        assert setting.get(_PINS) == "1", name
         assert (
             setting["ACTIONS_RUNNER_HOOK_JOB_STARTED"]
             == "/opt/onex-runner-hooks/runner-job-started.sh"
@@ -197,7 +244,9 @@ def test_disk_pool_keeps_two_versions_per_provider_after_the_first_job(
             for volume in service["volumes"]
             if isinstance(volume, str) and volume.endswith("/.cache/terraform-plugins")
         ]
-        assert "/shared-cache/terraform-plugins:" in mount
+        assert "/shared-cache/terraform-plugins:" in mount or mount.startswith(
+            "onex-terraform-plugin-cache:"
+        )
         mounts.add(mount)
     assert len(mounts) == 1
     hook = tmp_path / "runner-job-completed.sh"
@@ -208,7 +257,7 @@ def test_disk_pool_keeps_two_versions_per_provider_after_the_first_job(
     shared.mkdir()
     first = next(iter(services.values()))["environment"]
     runner = _Runner(tmp_path, "runner-1", shared, hook, compose)
-    runner.env[_KEEP] = first[_KEEP]
+    runner.env[_PINS] = first[_PINS]
     runner.env["RUNNER_TERRAFORM_PLUGIN_CACHE_MAX_MB"] = first[
         "RUNNER_TERRAFORM_PLUGIN_CACHE_MAX_MB"
     ]
@@ -224,18 +273,22 @@ def test_disk_pool_keeps_two_versions_per_provider_after_the_first_job(
         "b.example/vendor/one",
     )
     for provider in providers:
-        for version in ("6.10.0", "6.9.0", "6.11.0", "6.2.0"):
+        for version in ("6.10.0", "6.9.0", "6.11.0"):
             for arch in ("linux_amd64", "linux_arm64"):
                 (runner.cache_link / provider / version / arch).mkdir(parents=True)
+    pins = {providers[0]: "6.9.0", providers[1]: "6.11.0"}
+    # The first pass after an install records and drops nothing.
+    _lock(runner, pins)
     runner.complete_job()
-    for provider in providers:
-        root = shared / provider
-        assert sorted(item.name for item in root.iterdir()) == ["6.10.0", "6.11.0"]
-        for version_dir in root.iterdir():
-            assert sorted(item.name for item in version_dir.iterdir()) == [
-                "linux_amd64",
-                "linux_arm64",
-            ]
+    assert len(_versions(shared, providers[0])) == 3
+    _job(runner, pins)
+    assert _versions(shared, providers[0]) == ["6.9.0"]
+    assert _versions(shared, providers[1]) == ["6.11.0"]
+    assert _versions(shared, providers[2]) == []
+    assert sorted(p.name for p in (shared / providers[0] / "6.9.0").iterdir()) == [
+        "linux_amd64",
+        "linux_arm64",
+    ]
 
 
 def test_first_job_redirects_a_private_cache_and_repeated_start_uses_the_same_target(
@@ -274,7 +327,7 @@ def test_start_requires_a_declared_limit_and_a_runner_name(
     pool: tuple[_Runner, _Runner, Path],
 ) -> None:
     runner, other, shared = pool
-    del runner.env[_KEEP]
+    del runner.env[_PINS]
     runner.start_job()
     assert not runner.cache_link.exists()
     other.env["RUNNER_NAME"] = "bad/name"
@@ -317,44 +370,99 @@ def test_start_uses_the_configured_work_directory(
     assert (custom / "repo/repo").is_dir()
 
 
-def test_last_runner_trims_below_the_size_cap_and_respects_the_lock(
+def test_a_running_job_protects_the_cache(
     pool: tuple[_Runner, _Runner, Path],
 ) -> None:
     first, second, shared = pool
+    _job(first, {_AWS: "5.1.0"})
     first.start_job()
     second.start_job()
-    provider = shared / "registry.example/vendor/package"
-    for version in ("1.0.0", "1.1.0", "1.2.0"):
-        (provider / version / "linux_amd64").mkdir(parents=True)
+    _cache(shared, "5.0.0", "5.1.0")
+    _lock(first, {_AWS: "5.1.0"})
     first.complete_job()
-    assert (provider / "1.0.0").is_dir()
-    with (shared / ".lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_SH)
-        second.complete_job()
-        assert (provider / "1.0.0").is_dir()
+    assert _versions(shared) == ["5.0.0", "5.1.0"]
     second.complete_job()
-    assert not (provider / "1.0.0").exists()
-    assert (provider / "1.1.0").is_dir()
+    assert _versions(shared) == ["5.1.0"]
 
 
-def test_active_job_protects_the_cache_even_above_the_size_cap(
+def test_nothing_is_dropped_before_any_lock_file_is_recorded(
     pool: tuple[_Runner, _Runner, Path],
 ) -> None:
-    first, second, shared = pool
-    first.start_job()
-    second.start_job()
+    runner, _, shared = pool
+    _cache(shared, "5.0.0", "5.1.0")
+    _job(runner)
+    log = _job(runner)
+    assert _versions(shared) == ["5.0.0", "5.1.0"]
+    assert "no full checkout" in log
+
+
+def test_a_partial_checkout_alone_drops_nothing(
+    pool: tuple[_Runner, _Runner, Path],
+) -> None:
+    runner, _, shared = pool
+    _cache(shared, "5.0.0", "5.1.0")
+    for _ in range(2):
+        runner.start_job()
+        _lock(runner, {_AWS: "5.0.0"}, "aws/unchecked").unlink()
+        workspace = Path(runner.env["GITHUB_WORKSPACE"])
+        lock = workspace / "aws/kept/.terraform.lock.hcl"
+        lock.parent.mkdir(parents=True)
+        lock.write_text(f'provider "{_AWS}" {{\n  version = "5.1.0"\n}}\n')
+        runner.complete_job()
+    assert _versions(shared) == ["5.0.0", "5.1.0"]
+
+
+def test_every_lock_file_and_ref_adds_its_pins(
+    pool: tuple[_Runner, _Runner, Path],
+) -> None:
+    runner, _, shared = pool
+    _cache(shared, "1.0.0", "2.0.0", "3.0.0", "4.0.0")
+    runner.start_job()
+    _lock(runner, {_AWS: "1.0.0"}, "aws/one")
+    _lock(runner, {_AWS: "2.0.0"}, "aws/two")
+    runner.complete_job()
+    runner.env["GITHUB_REF"] = "refs/pull/7/merge"
+    _job(runner, {_AWS: "3.0.0"})
+    assert _versions(shared) == ["1.0.0", "2.0.0", "3.0.0"]
+
+
+def test_a_full_checkout_replaces_the_pins_of_its_ref(
+    pool: tuple[_Runner, _Runner, Path],
+) -> None:
+    runner, _, shared = pool
+    _job(runner, {_AWS: "1.0.0"})
+    _cache(shared, "1.0.0", "2.0.0")
+    _job(runner, {_AWS: "2.0.0"})
+    assert _versions(shared) == ["2.0.0"]
+
+
+def test_a_pinned_set_over_the_cap_is_kept_and_named(
+    pool: tuple[_Runner, _Runner, Path],
+) -> None:
+    runner, _, shared = pool
     old = _provider(shared, "5.0.0", age_days=30)
     new = _provider(shared, "5.1.0", age_days=1)
-    first.complete_job()
-    first.complete_job()
+    runner.env["RUNNER_TERRAFORM_PLUGIN_CACHE_MAX_MB"] = "1"
+    _job(runner, {_AWS: "5.0.0"})
+    log = _job(runner)
     assert old.is_dir()
-    assert new.is_dir()
-    second.complete_job()
-    assert not old.exists()
-    assert new.is_dir()
+    assert not new.exists()
+    assert "over its 1 MB cap" in log
+    assert f"{_AWS} 5.0.0" in log
 
 
-def test_failed_version_hook_defers_the_size_trim(
+def test_an_unreadable_record_drops_nothing(
+    pool: tuple[_Runner, _Runner, Path],
+) -> None:
+    runner, _, shared = pool
+    _job(runner, {_AWS: "5.1.0"})
+    _cache(shared, "5.0.0", "5.1.0")
+    (shared / ".pins" / "broken.json").write_text("{")
+    _job(runner)
+    assert _versions(shared) == ["5.0.0", "5.1.0"]
+
+
+def test_failed_cache_hook_drops_nothing(
     pool: tuple[_Runner, _Runner, Path], tmp_path: Path
 ) -> None:
     runner, _, shared = pool
@@ -368,45 +476,10 @@ def test_failed_version_hook_defers_the_size_trim(
     assert new.is_dir()
 
 
-@pytest.mark.parametrize("limit", ["", "0", "-1", "abc", "9" * 100])
-def test_invalid_version_limit_preserves_the_cache(
-    pool: tuple[_Runner, _Runner, Path], limit: str
-) -> None:
-    runner, _, shared = pool
-    runner.env[_KEEP] = limit
-    provider = shared / "registry.example/vendor/package"
-    for version in ("1.0.0", "1.1.0", "1.2.0"):
-        (provider / version / "linux_amd64").mkdir(parents=True)
-    runner.complete_job()
-    assert len(list(provider.iterdir())) == 3
-
-
-def test_a_release_sorts_after_its_prereleases_and_before_the_next_minor(
-    pool: tuple[_Runner, _Runner, Path],
-) -> None:
-    runner, _, shared = pool
-    root = shared / "a.example/vendor/one"
-    preview = shared / "a.example/vendor/two"
-    for version in ("1.0.0-rc.9", "1.0.0-rc.10", "1.0.0"):
-        (preview / version / "linux_amd64").mkdir(parents=True)
-    for version in (
-        "2.0.0-rc.9",
-        "2.0.0-rc.10",
-        "2.0.0",
-        "2.1.0-beta.1",
-        "1.9.0+build",
-    ):
-        (root / version / "linux_amd64").mkdir(parents=True)
-    runner.complete_job()
-    assert sorted(entry.name for entry in root.iterdir()) == ["2.0.0", "2.1.0-beta.1"]
-    assert sorted(entry.name for entry in preview.iterdir()) == ["1.0.0", "1.0.0-rc.10"]
-
-
 def test_trim_leaves_unrecognized_entries_and_symlinks_alone(
     pool: tuple[_Runner, _Runner, Path], tmp_path: Path
 ) -> None:
     runner, _, shared = pool
-    runner.env[_KEEP] = "1"
     outside = tmp_path / "outside"
     root = shared / "registry.example/vendor"
     root.mkdir(parents=True)
@@ -415,13 +488,15 @@ def test_trim_leaves_unrecognized_entries_and_symlinks_alone(
         for version in ("1.0.0", "2.0.0", "partial"):
             (location / version / "linux_amd64").mkdir(parents=True)
     (root / "actual" / "3.0.0").symlink_to(outside)
-    runner.complete_job()
+    pins = {"registry.example/vendor/actual": "2.0.0"}
+    _job(runner, pins)
+    _job(runner, pins)
     assert sorted(item.name for item in outside.iterdir()) == [
         "1.0.0",
         "2.0.0",
         "partial",
     ]
-    assert sorted(item.name for item in (root / "actual").iterdir()) == [
+    assert _versions(shared, "registry.example/vendor/actual") == [
         "2.0.0",
         "3.0.0",
         "partial",
@@ -456,7 +531,7 @@ def test_initial_install_and_roll_ship_the_same_cache_library(
     hooks.mkdir(parents=True)
     compose = tmp_path / "pool.yml"
     compose.write_text("services: {}")
-    setting = {_KEEP: "2"} if enabled else {}
+    setting = {_PINS: "1"} if enabled else {}
 
     class Host(HandlerDeployRunners):
         async def _remote(self, host: str, command: str, timeout: int) -> str:
@@ -524,18 +599,18 @@ def recorded_response(request: pytest.FixtureRequest) -> dict[str, list[str]]:
 @pytest.mark.live_contact(
     "tests/ci/fixtures/ci_live_contact/terraform_provider_versions_omn28167.json"
 )
-def test_recorded_provider_versions_converge_on_two_releases(
+def test_recorded_provider_versions_converge_on_the_locked_one(
     pool: tuple[_Runner, _Runner, Path], recorded_response: dict[str, list[str]]
 ) -> None:
     first, second, shared = pool
+    _job(second, {_AWS: "6.71.0"})
     first.start_job()
     second.start_job()
-    relative = Path("registry.terraform.io/hashicorp/aws")
     versions = recorded_response["versions"]
     assert len(versions) == 6
     for release in versions:
-        (first.cache_link / relative / release / "linux_amd64").mkdir(parents=True)
+        (first.cache_link / _AWS / release / "linux_amd64").mkdir(parents=True)
     first.complete_job()
-    assert sorted(p.name for p in (second.cache_link / relative).iterdir()) == versions
+    assert sorted(p.name for p in (second.cache_link / _AWS).iterdir()) == versions
     second.complete_job()
-    assert sorted(p.name for p in (shared / relative).iterdir()) == ["6.71.0", "6.75.0"]
+    assert _versions(shared) == ["6.71.0"]

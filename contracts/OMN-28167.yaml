@@ -1,9 +1,9 @@
 schema_version: 1.0.0
 ticket_id: OMN-28167
-title: The h202 runner pools install Python packages by hardlink from a cache no other runner can write
+title: A lab runner's Terraform plugin cache keeps the provider versions a lock file names
 summary: >-
-  On h202 uv copied every package out of a pool-wide cache on another mount, ext4 flushed each copied file when it closed, one environment took 10 to 26 minutes and installs that long ended exit 141. Each h202 runner now keeps its uv cache on its own work mount, so uv hardlinks, and the job-completed hook checks the cache against each wheel's RECORD before the next job reads it.
-delivers: [AC903]
+  Each runner downloaded its own copy of several Terraform provider versions and nothing dropped old ones. A pool's runners now link to its one shared cache, and when no job holds it the job-completed hook keeps only the versions named by the lock files that pool's jobs checked out.
+delivers: [AC154]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -43,7 +43,15 @@ requirements:
     acceptance:
       - id: "AC903"
         statement: "AC903: all four runners of the merge-queue pool of the two-disk machine mount work and temp from the second disk, their shared caches stay where they were and no folder aliases the general pool -- falsifier: uv run pytest tests/ci/test_h202_ci_mq_pool_omn19998.py in omnibase_infra fails at the merge base and passes on the change"
+  - id: "req-omn28167-provider-cache"
+    statement: "The shared provider cache of a lab runner keeps every provider version a lock file pins."
+    acceptance:
+      - id: "AC154"
+        statement: "AC154: isolated: the shared provider cache of a lab runner is trimmed to its declared cap, a provider version that any lock file pins is never dropped, and when the cap cannot hold the pinned set the run says so and names what it kept -- falsifier: a test with a pinned version over the cap sees it removed, or sees no message"
 evidence_requirements:
+  - kind: "tests"
+    description: "The job hooks of every runner pool over a shared Terraform plugin cache."
+    command: "uv run --frozen pytest tests/integration/runner_hooks/test_runner_terraform_cache_hooks_omn24054.py -q --no-cov -n 0"
   - kind: "tests"
     description: "The merge-queue runner folders on the second disk."
     command: "uv run --frozen pytest tests/ci/test_h202_ci_mq_pool_omn19998.py -q --no-cov -n 0"
@@ -188,6 +196,22 @@ dod_evidence:
       - check_type: command
         check_value: >-
           ssh "$RUNNER_HOST" "docker ps -q --filter name=ci-mq-runner | xargs docker inspect --format '{{range .Mounts}}{{println .Source}}{{end}}'" | grep -c '^/scratch/runners/merge-queue/[1-4]/work$' | grep -qx 4
+  - id: "dod-omn28167-provider-cache"
+    description: "AC154: only lock-file versions stay, a pinned set over the cap is kept and named, and a running job keeps the cache. Fails at the merge base."
+    source: manual
+    binds_ac: [AC154]
+    checks:
+      - check_type: test_passes
+        check_value: "uv run --frozen pytest tests/integration/runner_hooks/test_runner_terraform_cache_hooks_omn24054.py -q --no-cov -n 0"
+        cwd: .
+  - id: "dod-omn28167-hosted-deploy-probe-provider-cache"
+    description: "Deploy scope: the pool Compose at the checked-out revision switches the lock-file rule on, read from GitHub so the hosted runner can run it. The live runners are read by hand after the roll."
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/docker/docker-compose.runners-hp053-ci-runner.yml?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"RUNNER_TERRAFORM_PLUGIN_CACHE_KEEP_LOCKED\" >/dev/null'"
+        cwd: "."
 emergency_bypass:
   enabled: false
   justification: ""

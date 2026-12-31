@@ -42,7 +42,7 @@ services:
       ACTIONS_RUNNER_HOOK_JOB_COMPLETED: /usr/local/bin/runner-job-completed.sh
       RUNNER_DIAG_LOG_MAX_AGE_DAYS: "3"
       RUNNER_TERRAFORM_PLUGIN_CACHE_MAX_MB: "8192"
-      RUNNER_TERRAFORM_PLUGIN_CACHE_KEEP_VERSIONS: "2"
+      RUNNER_TERRAFORM_PLUGIN_CACHE_KEEP_LOCKED: "1"
       # OMN-28212: the host's git mirror, reached through the host gateway alias.
       OMNI_GIT_MIRROR_HOST: host.docker.internal
       UV_CONCURRENT_DOWNLOADS: "1"
@@ -108,8 +108,11 @@ configs:
       # OMN-24054: the cache has its own size cap. CI's cap runs `du -sm` on the tool cache link, which reads 0, so the target
       # is measured here. Oldest provider versions go first; a cache still over the cap is emptied.
       cap="$${RUNNER_TERRAFORM_PLUGIN_CACHE_MAX_MB:-}"
-      if [ -n "$${RUNNER_TERRAFORM_PLUGIN_CACHE_KEEP_VERSIONS:-}" ]; then
-        source "$${ACTIONS_RUNNER_HOOK_JOB_STARTED%/*}/terraform-cache.bash" finish || cap=""
+      # OMN-28167: when switched on, only lock-file versions stay and no size trim drops one.
+      if [ -n "$${RUNNER_TERRAFORM_PLUGIN_CACHE_KEEP_LOCKED:-}" ]; then
+        source "$${ACTIONS_RUNNER_HOOK_JOB_STARTED%/*}/terraform-cache.bash" finish ||
+          echo "[runner-job-completed] terraform plugin cache not trimmed to the locked versions" >&2
+        cap=""
       fi
       case "$${cap}" in
         ''|*[!0-9]*) ;;
