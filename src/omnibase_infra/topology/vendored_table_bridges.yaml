@@ -99,3 +99,12 @@
   prefix: ""
   opts: {schema: public, access: read_write, role: delegation_capability_code_jobs}
   tables: [delegation_capability_code_jobs]
+# OMN-28737: infra vendors tenant_computer_providers (node_projection_tenant_credentials 0012, 005) ahead of the
+# omnimarket node contract; 005 grants tenant_projection_writer SELECT, INSERT, UPDATE and no DELETE. Retired when the
+# omnimarket pin declares the table.
+- ticket: OMN-28737
+  node: node_projection_tenant_credentials
+  create: 0012_create_tenant_computer_providers.sql
+  prefix: ""
+  opts: {schema: public, access: read_write, role: computer_providers}
+  tables: [tenant_computer_providers]
