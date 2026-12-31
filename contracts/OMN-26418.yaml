@@ -17,12 +17,6 @@ requirements:
   - id: req-omn26418-subcontract-joins-together
     statement: A subcontract's topic consumers join together, not one after another, and every consumer that joined keeps its unsubscribe handle when another join fails. The delegation orchestrator declares nine subscribe topics, which the kernel joined in series on the boot path through this wiring.
     acceptance: []
-  - id: req-omn26418-finding-reaches-m4dev3
-    statement: >-
-      The finding reaches m4dev3-2045 as one ledger MSG. This change does not deliver AC4 and cannot bind it: the criterion is a row on the rolling ledger, not anything in this repository, and that row was written on 2026-11-21, before this change. A check of it reads the same at the merge base as at the head, so the must-fail control cannot be met, and the ledger is read over the lab bus, which the hosted runner does not reach.
-    acceptance:
-      - id: AC4
-        statement: "AC4: m4dev3-2045 receives one ledger MSG carrying the finding (the three largest phases, their durations and their owners) -- falsifier: grep of the rolling ledger for a MSG row to m4dev3-2045 from lane boottime-2245 returns no row"
 evidence_requirements:
   - kind: tests
     description: The kernel-source structure test, the join-concurrency test and the savings node wiring gate.
@@ -75,15 +69,6 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/runtime/test_event_bus_subcontract_wiring_joins_together_omn26418.py -q --no-cov -n 0 -p no:randomly
-        cwd: .
-  - id: dod-omn26418-ac4-finding-msg-in-ledger
-    description: "The ledger read node returns a MSG row from lane boottime-2245 to m4dev3-2045. The row predates this change and is read over the lab bus, so only the local Done gate can run it, no run of it can fail at the merge base, and it binds no acceptance criterion in this change."
-    source: manual
-    execution_scope: local_done_gate
-    binds_ac: []
-    checks:
-      - check_type: command
-        check_value: bash -c 'uv run --frozen onex ledger query --bus-lane dev --query rows --lane boottime-2245 --kind MSG --since 2026-11-21T00:00:00Z | grep -q "| MSG | from=boottime-2245 |.*| to=m4dev3-2045 |"'
         cwd: .
   - id: dod-omn26418-deploy-subcontract-joins-live
     description: >-
