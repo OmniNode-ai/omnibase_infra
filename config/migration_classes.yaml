@@ -573,6 +573,8 @@ migrations:
   forward/nodes/node_projection_work_questions/0001_grant_omninode_runtime_work_questions.sql: expand-only # GRANT SELECT, INSERT, UPDATE to omninode_runtime on the five work-question tables
   forward/nodes/node_projection_worktree_reconcile/0000_create_worktree_reconcile_hosts.sql: expand-only # additive
   forward/nodes/node_projection_worktree_reconcile/0001_grant_runtime_worktree_reconcile.sql: expand-only # additive
+  forward/nodes/node_provider_price_refresh_effect/0001_create_provider_price_lists.sql: expand-only # CREATE TABLE provider_price_lists, ADD COLUMN IF NOT EXISTS per column
+  forward/nodes/node_provider_price_refresh_effect/0002_grant_omninode_runtime_provider_price_lists.sql: expand-only # GRANT SELECT, INSERT, UPDATE to omninode_runtime on provider_price_lists
   forward/nodes/node_renderer_capability_projection/0001_create_renderer_capability_projection.sql: forward-only # EXECUTE; ALTER TABLE ADD CONSTRAINT RENDERER_CAPABILITY_PROJECTION_PKEY; ALTER TABLE ADD CONSTRAINT UQ_RENDERE
   forward/nodes/node_renderer_capability_projection/0002_grant_omninode_runtime_renderer_capability_projection.sql: expand-only
   forward/nodes/node_savings_estimation_compute/0001_create_savings_signal_tables.sql: forward-only # EXECUTE; ALTER TABLE ADD CONSTRAINT SAVINGS_INJECTION_SIGNALS_PKEY; ALTER TABLE ADD CONSTRAINT SAVINGS_INJECTI
