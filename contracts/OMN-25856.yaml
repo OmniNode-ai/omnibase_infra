@@ -6,7 +6,7 @@ summary: >-
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
-delivers: [AC20]
+delivers: [AC24]
 requirements:
   - id: req-omn25856-publisher-malformed-not-replayed
     statement: A dead letter classified publisher_malformed is never published back to its original topic; it is counted as quarantined and kept on the quarantine topic with its reason, and a transient failure is still replayed.
@@ -54,6 +54,11 @@ requirements:
     acceptance:
       - id: AC20
         statement: "AC20: isolated: the runtime image installs jq with its other runtime tools, so the verifier's GitHub checks can apply their filters -- falsifier: uv run pytest tests/unit/docker/test_runtime_session_health_tools.py -q fails at the merge base and passes on the change"
+  - id: req-omn25856-runtime-image-procps
+    statement: The runtime image carries procps, so a check that reads the process table can run there.
+    acceptance:
+      - id: AC24
+        statement: "AC24: isolated: the runtime image installs procps with its other runtime tools, so a check that reads the process table can run there -- falsifier: uv run pytest tests/unit/docker/test_runtime_session_health_tools.py -q fails at the merge base and passes on the change"
 evidence_requirements:
   - kind: tests
     description: The publisher-malformed refusal, the handler's quarantine count and the transient-failure control.
@@ -264,4 +269,21 @@ dod_evidence:
       - check_type: command
         check_value: >-
           bash -o pipefail -c 'git show "HEAD:docker/Dockerfile.runtime" | grep -E "^    jq \\\\$" >/dev/null'
+        cwd: .
+  - id: dod-omn25856-runtime-image-procps
+    description: The runtime stage of Dockerfile.runtime lists procps in its apt install; the case fails at the merge base.
+    source: manual
+    binds_ac: [AC24]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/docker/test_runtime_session_health_tools.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn25856-deploy-runtime-image-procps
+    description: 'Deploy scope: the runtime image definition at the checked-out commit installs procps.'
+    source: manual
+    binds_ac: [AC24]
+    checks:
+      - check_type: command
+        check_value: >-
+          bash -o pipefail -c 'git show "HEAD:docker/Dockerfile.runtime" | grep -E "^    procps \\\\$" >/dev/null'
         cwd: .

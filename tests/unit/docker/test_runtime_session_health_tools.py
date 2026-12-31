@@ -21,4 +21,6 @@ def test_runtime_image_installs_session_health_probe_tools() -> None:
     # OMN-25856: the verifier's GitHub shim applies --jq filters with this binary.
     runtime_stage = dockerfile.split(" AS runtime\n", 1)[1]
     assert "\n    jq \\\n" in runtime_stage
+    # OMN-25856: checks that read the process table (ps) run in the verifier.
+    assert "\n    procps \\\n" in runtime_stage
     assert "COPY --from=uv-bin /uv /uvx /usr/local/bin/" in dockerfile
