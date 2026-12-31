@@ -1,0 +1,40 @@
+schema_version: 1.0.0
+ticket_id: OMN-28876
+title: The event ledger calls an event a duplicate only when the same record is really stored
+summary: The ledger writer treated every insert that returned no row as a duplicate, unless another record held the same broker position; when neither the same record nor another record was stored at that position the event was lost and reported as a duplicate. The writer now reads the position after an empty insert and calls the record a duplicate only when the same bytes are proven stored there; another record at the position keeps its own error, and every other empty answer raises an error that names topic, partition and offset.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn28876-duplicate-needs-proof
+    statement: An insert that returned no row is a duplicate only when the same record is proven stored at its broker position.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: isolated: an insert that returned no row is a duplicate only when topic, partition, offset and bytes are already stored, another record at the position keeps its own error, and every other empty answer raises an error that names topic, partition and offset -- falsifier: uv run pytest tests/unit/nodes/node_ledger_write_effect tests/integration/ledger -q -k duplicate_needs_proof turns red when an unexplained empty answer is reported as a duplicate'
+evidence_requirements:
+  - kind: tests
+    description: The writer's unit tests, the duplicate-needs-proof class first.
+    command: uv run pytest tests/unit/nodes/node_ledger_write_effect/handlers/test_handler_ledger_append.py -q -p no:randomly
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+delivers:
+  - AC1
+dod_evidence:
+  - id: dod-omn28876-ac1-duplicate-needs-proof
+    description: 'AC1: after an insert that wrote nothing, one read counts the rows at the topic, partition and offset and says whether one of them holds the same bytes; same bytes is a duplicate, other bytes keeps the error of today, and no row at the position or a proof read without an answer raises an error that names topic, partition and offset. The check fails on the code of the merge base, which reports an unexplained empty answer as a duplicate.'
+    source: manual
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/nodes/node_ledger_write_effect/handlers/test_handler_ledger_append.py -q -k duplicate_needs_proof -p no:randomly
+        cwd: .
+  - id: dod-omn28876-deploy-probe-proof-query-symbol
+    description: 'Deploy-scope probe: the handler on the pushed branch carries the proof query the change introduces. The check reads repository content at the branch ref and greps for the symbol _SQL_STORED_AT_POSITION, which is absent from this file at the merge base, so the probe goes red when the symbol is absent.'
+    source: manual
+    checks:
+      - check_type: command
+        check_value: gh api repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/nodes/node_ledger_write_effect/handlers/handler_ledger_append.py?ref=omn-28876-duplicate-needs-proof --jq .content | base64 -d | grep -q _SQL_STORED_AT_POSITION
+        cwd: .

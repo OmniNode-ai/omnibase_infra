@@ -17,11 +17,13 @@ Idempotency:
     Uses INSERT ... ON CONFLICT DO NOTHING RETURNING. The conflict target is not
     named, so this writer works with either unique key (migrations 044 and 119).
     A redelivered record has the same position and the same bytes: a duplicate,
-    not an error. A position alone is not an identity: a broker that loses its
-    log issues the same offsets again. While the position key of migration 044
-    is still in force such a record cannot be stored, so append() raises instead
-    of reporting a duplicate; the runtime counts that as a handler error of this
-    consumer, and the consumer-flow alert reads the count (OMN-28425).
+    not an error, but only once a follow-up query proves the same record is
+    stored at that position. A position alone is not an identity: a broker that
+    loses its log issues the same offsets again. While the position key of
+    migration 044 is still in force such a record cannot be stored, so append()
+    raises instead of reporting a duplicate; the runtime counts that as a
+    handler error of this consumer, and the consumer-flow alert reads the count
+    (OMN-28425).
 
 Design Decision - Composition with HandlerDb:
     This handler delegates SQL execution to HandlerDb rather than using asyncpg
@@ -102,13 +104,14 @@ ON CONFLICT DO NOTHING
 RETURNING ledger_entry_id
 """
 
-# Run only after an append wrote nothing. One row when the position is held by
-# other bytes; none when this record is already stored.
-_SQL_POSITION_HELD_BY_ANOTHER = """
-SELECT 1 AS held_by_another
+# Run only after an append wrote nothing. Always exactly one row: how many
+# rows hold this broker position, and whether any of them is this record.
+_SQL_STORED_AT_POSITION = """
+SELECT
+    count(*) AS at_position,
+    COALESCE(bool_or(event_value = $4), FALSE) AS same_record
 FROM event_ledger
 WHERE topic = $1 AND partition = $2 AND kafka_offset = $3
-HAVING NOT bool_or(event_value = $4)
 """
 
 
@@ -120,7 +123,8 @@ class HandlerLedgerAppend:
 
     - Base64 decoding of event payloads to bytes
     - Idempotent INSERT via ON CONFLICT DO NOTHING
-    - Duplicate detection via RETURNING clause
+    - Duplicate detection only after a proof query confirms the same record
+      is stored at the broker position
     - Type-safe input/output with Pydantic models
 
     Attributes:
@@ -345,23 +349,50 @@ class HandlerLedgerAppend:
                 },
             )
         else:
-            # Nothing written: the same record again, or another one at its position
-            held = await self._db_handler.execute(
+            # Nothing written: prove the same record is stored before calling
+            # it a duplicate.
+            proof = await self._db_handler.execute(
                 {
                     "operation": "db.query",
                     "payload": {
-                        "sql": _SQL_POSITION_HELD_BY_ANOTHER,
+                        "sql": _SQL_STORED_AT_POSITION,
                         "parameters": [*parameters[:3], event_value_bytes],
                     },
                     "correlation_id": str(correlation_id),
                 }
             )
-            if held.result is not None and held.result.payload.rows:
+            proof_rows = proof.result.payload.rows if proof.result is not None else None
+            if proof_rows is None or len(proof_rows) != 1:
+                raise RuntimeHostError(
+                    "Event not stored: whether it is a duplicate could not be read "
+                    f"(topic={payload.topic} partition={payload.partition} "
+                    f"offset={payload.kafka_offset})",
+                    context=ModelInfraErrorContext.with_correlation(
+                        correlation_id=correlation_id,
+                        transport_type=EnumInfraTransportType.DATABASE,
+                        operation="ledger.append",
+                    ),
+                )
+            same_record = proof_rows[0].get("same_record") is True
+            at_position = proof_rows[0].get("at_position")
+            if not same_record and isinstance(at_position, int) and at_position >= 1:
                 raise RuntimeHostError(
                     "Event not stored: another record holds its broker position "
                     f"(topic={payload.topic} partition={payload.partition} "
                     f"offset={payload.kafka_offset}); the broker lost its log and "
                     "issues offsets again",
+                    context=ModelInfraErrorContext.with_correlation(
+                        correlation_id=correlation_id,
+                        transport_type=EnumInfraTransportType.DATABASE,
+                        operation="ledger.append",
+                    ),
+                )
+            if not same_record:
+                raise RuntimeHostError(
+                    "Event not stored: the insert wrote nothing and no record "
+                    "holds its broker position "
+                    f"(topic={payload.topic} partition={payload.partition} "
+                    f"offset={payload.kafka_offset})",
                     context=ModelInfraErrorContext.with_correlation(
                         correlation_id=correlation_id,
                         transport_type=EnumInfraTransportType.DATABASE,
