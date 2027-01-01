@@ -39,9 +39,6 @@ known_entrypointless:
   - contract: node_checkpoint_effect
     handler: HandlerCheckpointWrite
     module: omnibase_infra.nodes.node_checkpoint_effect.handlers.handler_checkpoint_write
-  - contract: node_llm_embedding_effect
-    handler: HandlerEmbeddingOpenaiCompatible
-    module: omnibase_infra.nodes.node_llm_embedding_effect.handlers.handler_embedding_openai_compatible
   - contract: node_model_health_effect
     handler: HandlerProbeHealth
     module: omnibase_infra.nodes.node_model_health_effect.handlers.handler_probe_health
