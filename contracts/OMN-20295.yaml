@@ -21,7 +21,7 @@ emergency_bypass:
   follow_up_ticket_id: ''
 dod_evidence:
   - id: dod-omn20295-infra-planted
-    description: This repository's share of AC1 only. A call planted in a handler that used to hold a baseline entry is refused by the pre-commit hook's command and by the CI job's scan command, and the planted file is the only one either names. The other owning repositories are not covered.
+    description: This repository's share of AC1 only. The baseline lists no file of this change. On a tree holding those files, a call planted in a handler that used to hold a baseline entry is refused by the pre-commit hook's command and by the CI job's scan command, and it is the only new site either reports. The whole-repository scan is the required CI job, not this check. The other owning repositories are not covered.
     source: manual
     execution_scope: hosted_and_local
     binds_ac: [AC1]

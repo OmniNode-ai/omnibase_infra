@@ -1,13 +1,16 @@
 # SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
 # SPDX-License-Identifier: MIT
-"""A planted call is the one thing this repository's gate refuses (OMN-20295).
+"""A planted call is the one thing the gate refuses in these files (OMN-20295).
 
-A refusal of a planted call says nothing while the gate already refuses the
-unplanted tree. Each case copies the tracked tree, plants one chat-completions
-call in a handler that used to hold a baseline entry, and runs both gate commands
-the repository declares: the pre-commit hook's entry and the CI job's scan step.
-Each must refuse, and the planted file must be the only one it names. One copy
-and two concurrent runs keep the case inside the hosted per-check time limit.
+The files are the ones this change moved behind the embedding effect, plus the
+modules it removed (scanned if they are present again). Each case holds only
+those files, plants one chat-completions call in a handler that used to hold a
+baseline entry, and runs both gate commands the repository declares: the
+pre-commit hook's entry and the CI job's scan step. Each must refuse, the
+planted call must be the only new site, and the planted file the only one named.
+
+The whole-repository verdict is not judged here: the required CI job
+"Direct Model Call Gate" scans every tracked file on each pull request.
 """
 
 from __future__ import annotations
@@ -27,36 +30,54 @@ from omnibase_core.validators.no_unguarded_git_subprocess import (
     scrub_git_location_env,
 )
 
-pytestmark = [pytest.mark.unit, pytest.mark.slow, pytest.mark.timeout(600)]
+pytestmark = [pytest.mark.unit]
 
 ROOT = Path(__file__).resolve().parents[2]
-PLANTED = (
-    "src/omnibase_infra/nodes/node_vector_store_effect/handlers/"
-    "handler_vector_search.py"
+_SRC = "src/omnibase_infra"
+PLANTED = f"{_SRC}/nodes/node_vector_store_effect/handlers/handler_vector_search.py"
+CHANGED = (
+    PLANTED,
+    f"{_SRC}/nodes/node_vector_store_effect/handlers/handler_vector_upsert.py",
+    f"{_SRC}/nodes/node_llm_embedding_effect/handlers/"
+    "handler_embedding_openai_compatible.py",
+    f"{_SRC}/nodes/node_llm_embedding_effect/registry/"
+    "registry_infra_llm_embedding_effect.py",
+    f"{_SRC}/protocols/protocol_text_embedder.py",
+    f"{_SRC}/runtime/util_container_wiring.py",
+    f"{_SRC}/services/session_registry/decision_search.py",
+)
+REMOVED = (
+    f"{_SRC}/services/service_auto_eval_runner.py",
+    f"{_SRC}/services/session_registry/decision_embedder.py",
+    f"{_SRC}/services/session_registry/decision_projector.py",
+)
+BASELINE = ".onex_ratchets/direct_model_call_baseline.yaml"
+GATE_INPUTS = (
+    BASELINE,
+    ".pre-commit-config.yaml",
+    ".github/workflows/direct-model-call.yml",
 )
 SAMPLE = ROOT / "tests" / "fixtures" / "direct_model_call" / "s5a.py.txt"
 CI_PYTHON = 'uv run --no-project --with "$CORE_PIN" python'
 
 
-def _git(tree: Path, *args: str) -> str:
-    return subprocess.run(
+def _git(tree: Path, *args: str) -> None:
+    subprocess.run(
         ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
         cwd=tree,
         check=True,
         capture_output=True,
-        text=True,
         env=scrub_git_location_env(),
-    ).stdout
+    )
 
 
-def _planted_copy(destination: Path) -> Path:
-    for name in _git(ROOT, "ls-files", "-z").split("\0"):
-        source = ROOT / name
-        if not name or not (source.is_file() or source.is_symlink()):
+def _planted_tree(destination: Path) -> Path:
+    for name in (*CHANGED, *REMOVED, *GATE_INPUTS):
+        if not (ROOT / name).is_file():
             continue
         target = destination / name
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source, target, follow_symlinks=False)
+        shutil.copy2(ROOT / name, target)
     _git(destination, "init", "-q")
     _git(destination, "add", "-A", "-f")
     _git(destination, "commit", "-q", "--no-gpg-sign", "-m", "tree")
@@ -93,26 +114,34 @@ def _ci_command() -> list[str]:
     return ["bash", "-c", f"export GATE={shlex.quote(gate)} BASE_REF=HEAD\n{script}"]
 
 
+def test_the_baseline_lists_no_file_of_this_change() -> None:
+    entries = yaml.safe_load((ROOT / BASELINE).read_text("utf-8"))["entries"]
+
+    listed = {entry["path"] for entry in entries} & {*CHANGED, *REMOVED}
+
+    assert not listed, sorted(listed)
+
+
 def test_only_the_planted_call_is_refused(tmp_path: Path) -> None:
-    tree = _planted_copy(tmp_path / "tree")
+    tree = _planted_tree(tmp_path / "tree")
     env = scrub_git_location_env()
     env["VIRTUAL_ENV"] = sys.prefix
     env["PATH"] = f"{Path(sys.executable).parent}{os.pathsep}{env['PATH']}"
 
-    running = {
-        name: subprocess.Popen(
+    for name, command in (("hook", _hook_command()), ("ci", _ci_command())):
+        result = subprocess.run(
             command,
             cwd=tree,
             env=env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
+            capture_output=True,
             text=True,
+            check=False,
         )
-        for name, command in (("hook", _hook_command()), ("ci", _ci_command()))
-    }
+        output = result.stdout + result.stderr
 
-    for name, process in running.items():
-        output, _ = process.communicate()
-        assert process.returncode == 1, f"{name}: {output[-4000:]}"
+        assert result.returncode == 1, f"{name}: {output[-4000:]}"
+        assert "1 new direct model call site(s), 0 stale" in output, (
+            f"{name}: {output[-4000:]}"
+        )
         named = set(re.findall(r"[\w./-]+\.(?:py|sh|ya?ml)(?=:\d)", output))
         assert named == {PLANTED}, f"{name}: {output[-4000:]}"

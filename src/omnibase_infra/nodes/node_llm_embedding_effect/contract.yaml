@@ -10,13 +10,13 @@
 contract_version:
   major: 1
   minor: 0
-  patch: 1
-node_version: "1.0.1"
+  patch: 2
+node_version: "1.0.2"
 name: "node_llm_embedding_effect"
 node_type: "EFFECT_GENERIC"
 runtime_profiles: [main]
 description: >
-  Effect node for LLM embedding generation. Provides batch embedding generation via OpenAI-compatible endpoints with retry logic, circuit breaker protection, and dimension uniformity validation.
+  Effect node for LLM embedding generation. Provides batch embedding generation via OpenAI-compatible endpoints with retry logic, circuit breaker protection, and dimension uniformity validation. The handler takes a command through handle() and also serves in-process callers through ProtocolTextEmbedder.embed_texts(), which splits the texts into requests no larger than the request model admits and fails when the provider returns a different number of vectors than the texts sent.
 
 # Strongly typed I/O models
 input_model:
@@ -31,7 +31,7 @@ output_model:
 capabilities:
   - name: "llm.embedding"
     description: >
-      Generate vector embeddings from text inputs. Supports batch embedding of 1 to 2048 texts with dimension uniformity validation.
+      Generate vector embeddings from text inputs. Supports batch embedding of 1 to 2048 texts per request with dimension uniformity validation. Other components of the runtime reach it through ProtocolTextEmbedder, registered by register_openai_compatible().
 
 # IO operations (EFFECT node specific)
 io_operations:
