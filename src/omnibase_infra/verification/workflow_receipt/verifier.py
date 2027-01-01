@@ -144,6 +144,7 @@ async def replay_and_diff(
         the caller for a hash mismatch.
     """
     topic = _STATUS_TOPIC[receipt.status]
+    run_number = receipt.run_correlation_id or receipt.correlation_id
     capture = ReplayCapture(correlation_id=None)
     handler = HandlerKafkaReplay(
         consumer_factory=consumer_factory,
@@ -159,12 +160,12 @@ async def replay_and_diff(
 
     diagnostics: list[ModelWorkflowReceiptReplayDiagnostic] = []
 
-    matching = [d for d in capture.decoded if d[0] == receipt.correlation_id]
+    matching = [d for d in capture.decoded if d[0] == run_number]
     if not matching:
         diagnostics.append(
             ModelWorkflowReceiptReplayDiagnostic(
                 field="correlation_id",
-                receipt_value=str(receipt.correlation_id),
+                receipt_value=str(run_number),
                 replayed_value=(
                     str([str(d[0]) for d in capture.decoded])
                     if capture.decoded
@@ -185,7 +186,7 @@ async def replay_and_diff(
     _, replayed_status, model_used, total_tokens, latency_ms = matching[0]
     replayed_hash = sha256_of(
         terminal_event_payload(
-            correlation_id=str(receipt.correlation_id),
+            correlation_id=str(run_number),
             status=replayed_status,
             terminal_model_used=model_used,
             terminal_total_tokens=total_tokens,
@@ -203,38 +204,20 @@ async def replay_and_diff(
             terminal_event_hash_match=True,
         )
 
-    if replayed_status != receipt.status.value:
-        diagnostics.append(
-            ModelWorkflowReceiptReplayDiagnostic(
-                field="status",
-                receipt_value=receipt.status.value,
-                replayed_value=replayed_status,
+    for name, recorded, replayed in (
+        ("status", receipt.status.value, replayed_status),
+        ("terminal_model_used", receipt.terminal_model_used, model_used),
+        ("terminal_total_tokens", receipt.terminal_total_tokens, total_tokens),
+        ("terminal_latency_ms", receipt.terminal_latency_ms, latency_ms),
+    ):
+        if recorded != replayed:
+            diagnostics.append(
+                ModelWorkflowReceiptReplayDiagnostic(
+                    field=name,
+                    receipt_value=str(recorded),
+                    replayed_value=str(replayed),
+                )
             )
-        )
-    if model_used != receipt.terminal_model_used:
-        diagnostics.append(
-            ModelWorkflowReceiptReplayDiagnostic(
-                field="terminal_model_used",
-                receipt_value=receipt.terminal_model_used,
-                replayed_value=model_used,
-            )
-        )
-    if total_tokens != receipt.terminal_total_tokens:
-        diagnostics.append(
-            ModelWorkflowReceiptReplayDiagnostic(
-                field="terminal_total_tokens",
-                receipt_value=str(receipt.terminal_total_tokens),
-                replayed_value=str(total_tokens),
-            )
-        )
-    if latency_ms != receipt.terminal_latency_ms:
-        diagnostics.append(
-            ModelWorkflowReceiptReplayDiagnostic(
-                field="terminal_latency_ms",
-                receipt_value=str(receipt.terminal_latency_ms),
-                replayed_value=str(latency_ms),
-            )
-        )
     if not diagnostics:
         # Hashes differ despite every known field matching -- report the
         # hash itself rather than claiming a match that didn't happen.

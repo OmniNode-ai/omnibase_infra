@@ -157,7 +157,7 @@ from omnibase_infra.handlers.contract_result_appliers import (
     StartupWiringInputs,
 )
 from omnibase_infra.handlers.deregistered_topic import provision_deregistered_topic
-from omnibase_infra.handlers.event_bus_recovering import EventBusRecovering
+from omnibase_infra.handlers.handler_bus_watch import WatchedEventBus
 from omnibase_infra.handlers.handler_package_announcer import (
     build_registered_events,
     run_boot_step0,
@@ -1023,10 +1023,7 @@ def _build_runtime_handler_dependencies(
         if webhook_dependencies is not None:
             dependencies["HandlerGitHubWebhookIngress"] = webhook_dependencies
 
-    if not dependencies:
-        return None
-    # OMN-26594: a dormant contract wires its handler with this same map.
-    return lazy.boot_handler_dependencies(dependencies)
+    return dependencies or None
 
 
 # The logical secret name the lane's rendered resolver config maps to the GitHub
@@ -2067,7 +2064,7 @@ async def bootstrap() -> int:
                 max_history=config.event_bus.max_history,
                 circuit_breaker_threshold=config.event_bus.circuit_breaker_threshold,
             )
-            event_bus = EventBusRecovering(
+            event_bus = WatchedEventBus(
                 config=event_bus.config,
                 recovery=config.event_bus.recovery,
                 local_bus=local_bus,
@@ -3889,14 +3886,17 @@ async def bootstrap() -> int:
                     demand_source_factory=dsrc.HandlerKafkaTopicDemandSource,
                 )
 
-                sent_wiring_inputs = StartupWiringInputs(
-                    result_appliers=auto_wiring_result_appliers,
-                    explicit_dependencies=runtime_handler_dependencies,
-                    derivation=applier_derivation,
-                    placeholders=frozenset(premanifest_placeholder_appliers),
-                    effect_contracts=(
-                        auto_wiring_manifest_discovered or filtered_manifest
-                    ).contracts,
+                # A dormant contract wires with these same objects (OMN-21592).
+                sent_wiring_inputs = lazy.boot_wiring_inputs(
+                    StartupWiringInputs(
+                        result_appliers=auto_wiring_result_appliers,
+                        explicit_dependencies=runtime_handler_dependencies,
+                        derivation=applier_derivation,
+                        placeholders=frozenset(premanifest_placeholder_appliers),
+                        effect_contracts=(
+                            auto_wiring_manifest_discovered or filtered_manifest
+                        ).contracts,
+                    )
                 )
 
                 # 5. Wire handlers into dispatch engine

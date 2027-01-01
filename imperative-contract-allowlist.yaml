@@ -294,14 +294,6 @@ allowlisted_handlers:
     violations:
       - freestanding_raw_http
     ticket: OMN-12751
-  - path: src/omnibase_infra/services/session/consumer.py
-    violations:
-      - freestanding_kafka_client
-    ticket: OMN-12751
-  - path: src/omnibase_infra/services/session/store.py
-    violations:
-      - freestanding_db_connection
-    ticket: OMN-12751
   - path: src/omnibase_infra/topics/platform_topic_suffixes.py
     violations:
       - freestanding_hardcoded_topic

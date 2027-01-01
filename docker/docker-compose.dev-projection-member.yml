@@ -72,7 +72,7 @@ services:
       OTEL_TRACES_EXPORTER: otlp
       OTEL_RESOURCE_ATTRIBUTES: "openinference.project.name=onex-runtime"
       KAFKA_INSTANCE_ID: runtime-main
-      ONEX_GROUP_ID: onex-runtime-dev-projection-member
+      ONEX_GROUP_ID: onex-runtime-dev-projection-member-${DEV_PROJECTION_MEMBER_HOSTNAME:?set DEV_PROJECTION_MEMBER_HOSTNAME from config/dev_member_hosts.yaml} # one per host row (OMN-18087)
       BUS_ID: local
       KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:?set KAFKA_BOOTSTRAP_SERVERS to the dev broker external listener}
       KAFKA_BROKER_ALLOWLIST: ${KAFKA_BROKER_ALLOWLIST:?set KAFKA_BROKER_ALLOWLIST to the listener host prefix}

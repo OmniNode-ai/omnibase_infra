@@ -527,6 +527,21 @@ jobs:
             --name "${IMAGE_REF%@*}" \
             --digest "${IMAGE_DIGEST}"
 
+          # OMN-27589. The overlay's pods carry a placeholder in hostAliases, and
+          # an API server refuses a Deployment whose address is not an IP. Fill
+          # it in the copy, from the overlay's own server config, as its apply
+          # script does.
+          PLACEHOLDER=__DEV_LANE_BROKER_IP__
+          HOLDERS="$(grep -rl --include='*.yaml' "${PLACEHOLDER}" "${LAB_OVERLAY}" || true)"
+          if [ -n "${HOLDERS}" ]; then
+            BROKER_IP="$(sed -n 's/^node-ip: *//p' "${LAB_OVERLAY}/k3s-server-config.yaml")"
+            if ! [[ "${BROKER_IP}" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
+              echo "::error::k3s-server-config.yaml names no node-ip; the broker address is unknown" >&2
+              exit 1
+            fi
+            xargs -d '\n' sed -i "s/${PLACEHOLDER}/${BROKER_IP}/g" <<< "${HOLDERS}"
+          fi
+
           kubectl kustomize "${LAB_OVERLAY}" > /tmp/onex-lab-render.yaml
           wc -l /tmp/onex-lab-render.yaml
 

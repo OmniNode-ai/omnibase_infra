@@ -4,7 +4,7 @@
 
 A merge_group job of a private repository asks for ``[self-hosted, omnibase-ci-mq]``. The runners that carried the label
 lived on a host now in repair and the fleet declared none, so each job waited 14 to 60 minutes. This file holds what the
-declaration must keep true: four runners per host, the reserved label alone (so no pull-request job can take them), a
+declaration must keep true: four runners per compose file (OMN-28604 declares the h053 pool at zero), the reserved label alone (so no pull-request job can take them), a
 runner and scratch name of their own, and no change to the ``action`` count the router's floor reads.
 """
 
@@ -29,6 +29,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 DOCKER = REPO_ROOT / "docker"
 FLEET = REPO_ROOT / "config" / "runner_fleet.yaml"
 COUNT = 4
+# OMN-28604: the runners the fleet declares for each pool. h053 is the slow host and is declared none.
+DECLARED = {"h051": COUNT, "h053": 0}
 # OMN-19998: the h202 pool is declared and held to its own rules in test_h202_ci_mq_pool_omn19998.py.
 H202_MQ = "h202-ci-mq-runner"
 RESERVED = {"self-hosted", "omnibase-ci-mq", "linux", "x64", "arch-amd64"}
@@ -83,6 +85,8 @@ def test_every_named_volume_a_runner_mounts_is_declared_at_the_top_level(
     expected = {f"{prefix}-{n}-creds" for n in range(1, COUNT + 1)}
     if host in MEMORY_HOSTS:  # OMN-26893: the disk-backed uv cache volume
         expected |= {f"{prefix}-{n}-uv-cache" for n in range(1, COUNT + 1)}
+    if host in VOLUME_WORK_HOSTS:  # OMN-28167: the job folder volume
+        expected |= {f"{prefix}-{n}-work" for n in range(1, COUNT + 1)}
     assert mounted == expected
     assert mounted <= declared
 
@@ -102,8 +106,9 @@ def test_every_runner_reads_the_host_timezone_database_read_only(host: str) -> N
         assert mounts[0]["read_only"] is True, name
 
 
-# Hosts whose merge-queue runners keep their job directories on disk under /data/scratch. h051 is not one: see below.
-DISK_SCRATCH_HOSTS = ("h053",)
+# OMN-28167: hosts whose merge-queue runners keep the job folder in a named volume and the rest under a root of their
+# own on a fast drive. h051 is not one: see below.
+VOLUME_WORK_HOSTS = ("h053",)
 MEMORY_HOSTS = ("h051",)
 RUNNER_HOME = "/home/runner"
 RUNNER_TMPDIR_NAME = "tmp"  # the runner's TMPDIR, a directory of its home
@@ -140,9 +145,9 @@ ALLOWED_BIND_TARGETS = {
 
 
 def test_every_pool_has_exactly_one_storage_policy() -> None:
-    """A new pool must opt into the disk or memory assertions above and below."""
-    assert set(DISK_SCRATCH_HOSTS).isdisjoint(MEMORY_HOSTS)
-    assert set(DISK_SCRATCH_HOSTS) | set(MEMORY_HOSTS) == set(POOLS)
+    """A new pool must opt into the volume or memory assertions above and below."""
+    assert set(VOLUME_WORK_HOSTS).isdisjoint(MEMORY_HOSTS)
+    assert set(VOLUME_WORK_HOSTS) | set(MEMORY_HOSTS) == set(POOLS)
 
 
 def _bytes(limit: str | int) -> int:
@@ -188,25 +193,30 @@ def test_compose_volume_targets_accept_anonymous_and_read_only_mounts(
     assert _target(volume) == expected
 
 
-@pytest.mark.parametrize("host", DISK_SCRATCH_HOSTS)
-def test_scratch_paths_never_alias_the_general_pool_on_the_same_host(
+@pytest.mark.parametrize("host", VOLUME_WORK_HOSTS)
+def test_job_and_cache_paths_never_alias_the_general_pool_on_the_same_host(
     host: str,
 ) -> None:
     general, prefix, _ = POOLS[host]
-    mq_paths = {
-        str(v).split(":", 1)[0]
-        for s in _compose(prefix)["services"].values()
-        for v in s["volumes"]
-        if str(v).startswith("/data/scratch/")
-    }
-    general_paths = {
-        str(v).split(":", 1)[0]
-        for s in _compose(general)["services"].values()
-        for v in s["volumes"]
-        if str(v).startswith("/data/scratch/")
-    }
+
+    def own_sources(pool: str) -> set[str]:
+        """The folders and volumes a pool's runners write their job folder, TMPDIR and caches to."""
+        return {
+            str(v).split(":", 1)[0]
+            for s in _compose(pool)["services"].values()
+            for v in s["volumes"]
+            if isinstance(v, str)
+            and (
+                "/.cache/" in v
+                or v.endswith(("/_work", f"/{RUNNER_TMPDIR_NAME}", "/.npm"))
+            )
+            and "terraform-plugins" not in v
+        }
+
+    mq_paths, general_paths = own_sources(prefix), own_sources(general)
     assert mq_paths and not (mq_paths & general_paths)
-    assert all("/mq-" in p for p in mq_paths)
+    assert all(prefix in p for p in mq_paths)
+    assert not [p for p in mq_paths if p.startswith("/data/")]
 
 
 def _ram_dirs(service: dict[str, Any]) -> dict[str, dict[str, str]]:
@@ -327,12 +337,12 @@ def test_the_memory_limit_covers_the_tmpfs_working_set_it_is_charged_for(
         assert _bytes(service["memswap_limit"]) == limit, name
 
 
-def test_the_fleet_declares_four_merge_queue_runners_on_each_host() -> None:
+def test_the_fleet_declares_the_merge_queue_runners_of_each_host() -> None:
     config = load_runner_fleet_config(FLEET)
     for host_name, (_, prefix, _) in POOLS.items():
         host = config.host_of_runner(f"{prefix}-{COUNT}")
         assert host is not None and host.host == host_name
-        assert host.declared_count("merge-queue") == COUNT
+        assert host.declared_count("merge-queue") == DECLARED[host_name]
     document = yaml.safe_load(FLEET.read_text(encoding="utf-8"))
     declared = [
         pool
@@ -351,18 +361,18 @@ def test_the_merge_queue_pools_move_no_other_class_count() -> None:
     config = load_runner_fleet_config(FLEET)
     for host_name, (_, _, action) in POOLS.items():
         host = next(h for h in config.hosts if h.host == host_name)
-        assert host.declared_count("merge-queue") == COUNT
+        assert host.declared_count("merge-queue") == DECLARED[host_name]
         assert host.declared_count("action") == action
         assert host.declared_count("verify") == 0
 
 
 def _merge_queue_hosts(document: dict[str, Any]) -> set[str]:
-    """The hosts of the OMN-22123 declaration that carry a pool of the ``merge-queue`` class (not the OMN-19998 h202 pool)."""
+    """The hosts that are declared at least one runner of the ``merge-queue`` class; a pool at zero counts no host."""
     return {
         str(row["host"])
         for row in document["hosts"]
         for pool in row.get("pools", [])
-        if "merge-queue" in pool["classes"] and pool["runner_name_prefix"] != H202_MQ
+        if "merge-queue" in pool["classes"] and pool["expected_count"] > 0
     }
 
 
@@ -371,11 +381,20 @@ def _assert_spans_two_hosts(document: dict[str, Any]) -> None:
     assert len(hosts) >= 2, f"merge-queue runners resolve to {sorted(hosts)}"
 
 
+def _h202_host(document: dict[str, Any]) -> str:
+    return next(
+        str(row["host"])
+        for row in document["hosts"]
+        for pool in row.get("pools", [])
+        if pool["runner_name_prefix"] == H202_MQ
+    )
+
+
 def test_the_merge_queue_runners_are_declared_on_at_least_two_hosts() -> None:
     """OMN-23387 AC1: every merge-queue runner of a private repository sat on h053 on 2026-11-09; the declaration spans two hosts."""
     document = yaml.safe_load(FLEET.read_text(encoding="utf-8"))
     _assert_spans_two_hosts(document)
-    assert _merge_queue_hosts(document) == set(POOLS)
+    assert _merge_queue_hosts(document) == {"h051", _h202_host(document)}
 
 
 def test_a_merge_queue_declaration_on_one_host_is_refused() -> None:
@@ -386,7 +405,8 @@ def test_a_merge_queue_declaration_on_one_host_is_refused() -> None:
             row["pools"] = [
                 p for p in row["pools"] if "merge-queue" not in p["classes"]
             ]
-    with pytest.raises(AssertionError, match=r"resolve to \['h053'\]"):
+    one_host = re.escape(f"resolve to ['{_h202_host(document)}']")
+    with pytest.raises(AssertionError, match=one_host):
         _assert_spans_two_hosts(document)
 
 

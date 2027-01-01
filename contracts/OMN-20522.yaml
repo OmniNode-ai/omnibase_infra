@@ -1,0 +1,40 @@
+# SPDX-FileCopyrightText: 2026 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: 1.0.0
+ticket_id: OMN-20522
+title: CI Summary holds an L4 red while a newer producer run is unfinished
+summary: 'The omnibase_infra gate already holds a red external row while its producer runs again on the same head (replacement_run_in_flight, merged in 0928a31b7). This change adds the replayed case A and case B fixtures and tests that pin that behaviour; it changes no product code. The omnimarket copy is listed with the reason and gets no change: it has its own replacement_run_in_flight, its CI passes the head workflow runs to it, and a replay of case A and case B against it at origin/dev read PENDING. The omnibase_core copy was fixed in commit 7f5123d5e.'
+delivers: &id001
+  - AC1
+  - AC2
+  - AC3
+  - AC4
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn20522-l4-wait
+    statement: A red external row is held pending while a newer run of its producer is unfinished, and fails otherwise.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: replaying case A (cancelled DB ownership row 604 s old, replacement run in a different suite still in_progress) yields PENDING, not FAILURE'
+      - id: AC2
+        statement: 'AC2: replaying case B (every other job in progress, producer rows absent or non-terminal) yields PENDING'
+      - id: AC3
+        statement: 'AC3: a completed failure, cancelled or timed_out row with no newer unfinished run of its producer still fails, and a row still non-terminal at the deadline still fails closed'
+      - id: AC4
+        statement: 'AC4: omnibase_infra and omnimarket copies are fixed in their own PRs or listed with the reason'
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn20522-l4-wait-replay
+    description: Replayed case A and case B hold PENDING; a red with no newer unfinished run of its producer fails; a non-terminal row stays PENDING for the poller deadline.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: *id001
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_ci_summary_gate.py -k omn_l4_wait -q --no-cov -n 0
+        cwd: .

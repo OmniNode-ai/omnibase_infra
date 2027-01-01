@@ -136,6 +136,21 @@ def _service(runner: str, prefix: str, service_prefix: str) -> str:
     return service_prefix + runner.removeprefix(prefix)
 
 
+def _backing_folders(compose: Path, service: str) -> list[str]:
+    """OMN-28167: the host folders behind the named volumes ``service`` mounts; the engine creates none."""
+    document = yaml.safe_load(compose.read_text())
+    mounted = {
+        volume.partition(":")[0]
+        for volume in document["services"][service].get("volumes", ())
+        if isinstance(volume, str)
+    }
+    return sorted(
+        spec["driver_opts"]["device"]
+        for name, spec in (document.get("volumes") or {}).items()
+        if name in mounted and "device" in (spec or {}).get("driver_opts", {})
+    )
+
+
 def _archive(root: Path, members: tuple[str, ...]) -> bytes:
     """The members as one tar stream, built here so neither end needs a particular rsync."""
     buffer = io.BytesIO()
@@ -889,6 +904,11 @@ class HandlerRunnerImageRoll:
             stop = ModelRunnerDrainPolicy(
                 wait_seconds=request.drain_wait_seconds
             ).drain_then_stop('"$current"', _BUSY)
+        # OMN-28167: made before the stop, so a folder that cannot be made leaves the runner running.
+        folders = _backing_folders(
+            request.repo_root / "docker" / self._layout(request)[0], service
+        )
+        create = f"sudo -n mkdir -p -- {shlex.join(folders)}\n" if folders else ""
         # OMN-26105: with no token the entrypoint restores the cached registration; the handle stays empty.
         token_guard = 'test -n "$handle"' if token else "true"
         script = f"""
@@ -903,7 +923,7 @@ current=$(docker inspect --type container --format '{{{{.Id}}}}' {name}) || exit
 test "$current" = {shlex.quote(previous_id)} || exit {_BUSY}
 {guard}
 old_service=$(docker inspect --type container --format '{{{{index .Config.Labels "com.docker.compose.service"}}}}' "$current")
-{stop}
+{create}{stop}
 set_aside=no
 if [ "$old_service" != {service} ]; then
     # The renamed service keeps container_name, so the old container must free the name for the new one. It is only

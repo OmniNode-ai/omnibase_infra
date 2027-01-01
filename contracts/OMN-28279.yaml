@@ -2,19 +2,32 @@
 # SPDX-License-Identifier: MIT
 schema_version: 1.0.0
 ticket_id: OMN-28279
-title: "The forward-migration runner carries the code job count table"
+title: "The forward-migration runner carries the code job count table and its final test column"
 summary: >-
-  omnibase_infra vendors migrations 0003 and 0004 of omnimarket's node_projection_delegation_capability_map byte for byte from omnimarket#9331, and lists delegation_capability_code_jobs for tenant_projection_writer in the topology. Two infra-owned migrations (node_savings_estimation_compute 0004 and 0005) grant role_omnidash SELECT and tenant_projection_writer SELECT, INSERT and UPDATE on the table. This change counts no job; of the ticket's criteria it delivers AC6 only. No lane database was changed.
-delivers: [AC6]
+  omnibase_infra vendors migrations 0003 and 0004 of omnimarket's node_projection_delegation_capability_map byte for byte from omnimarket#9331, and lists delegation_capability_code_jobs for tenant_projection_writer in the topology. Two infra-owned migrations (node_savings_estimation_compute 0004 and 0005) grant role_omnidash SELECT and tenant_projection_writer SELECT, INSERT and UPDATE on the table. This change counts no job; of the ticket's criteria it delivers AC6 only. No lane database was changed. A later change vendors migration 0005 of the same node, the final_tests column; it delivers AC10 only.
+delivers: [AC10]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
+context:
+  ac_binding_provenance:
+    dod-omn28279-code-jobs-final-tests-vendored:
+      - label: "AC10"
+        criterion_hash: "e7a7f664205dc13ecff1996780ffb860d61140ed0c573065565e6a62a3093d8d"
+        proposed_by: "lane=q-rsd-codejobcolumn-0105r2"
+        accepted_by: "lane=q-rsd-columnreader-0300"
+        accepted_at: "2026-12-30T04:26:49Z"
 requirements:
   - id: req-omn28279-code-job-counts-table
     statement: The table the code job count is written to is vendored, fenced and granted.
     acceptance:
       - id: AC6
         statement: "AC6: isolated: omnibase_infra carries, byte for byte, the delegation_capability_code_jobs migrations 0003 and 0004 that omnimarket#9331 adds, with their ledger rows, classes and FORCE RLS fence, and lists the table for tenant_projection_writer -- falsifier: uv run pytest tests/ci/test_omn28279_code_jobs_vendor.py -q in omnibase_infra, failing at the merge base"
+  - id: req-omn28279-code-job-final-tests-column
+    statement: The final test result of a code job has a column.
+    acceptance:
+      - id: AC10
+        statement: "AC10: isolated: omnibase_infra carries, byte for byte, the delegation_capability_code_jobs migration 0005 for the final test result that omnimarket#9331 adds, with its ledger row and class -- falsifier: `uv run pytest tests/ci/test_omn28279_code_jobs_vendor.py -q` fails at the merge base with the 0005 case added and passes on the change"
 evidence_requirements:
   - kind: tests
     description: The vendor test passes at the pushed head.
@@ -51,4 +64,23 @@ dod_evidence:
     checks:
       - check_type: command
         check_value: 'env PYTHONDONTWRITEBYTECODE=1 onex lab-work run --bus-lane dev --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-integration-proof-28279 --kind test -- env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/ci/test_omn28279_code_jobs_vendor.py tests/ci/test_node_migration_shape_reconciliation.py -q --no-cov -n 0 -p no:randomly'
+        cwd: .
+  - id: dod-omn28279-code-jobs-final-tests-vendored
+    description: >-
+      Migration 0005 is the omnimarket source by git blob id, has one ledger row and the class forward-only. The 0005 cases fail at the merge base. It proves the column's file, not the writing of the result.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC10]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_omn28279_code_jobs_vendor.py -q -n 0 --no-cov
+        cwd: .
+  - id: dod-omn28279-code-jobs-final-tests-deploy
+    description: >-
+      The migration that a deploy applies, read from GitHub at the head, adds the final_tests column only when it is absent. It binds no criterion.
+    source: manual
+    execution_scope: hosted_and_local
+    checks:
+      - check_type: command
+        check_value: 'gh api "repos/OmniNode-ai/omnibase_infra/contents/docker/migrations/forward/nodes/node_projection_delegation_capability_map/0005_add_delegation_capability_code_jobs_final_tests.sql?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | grep -q "ADD COLUMN IF NOT EXISTS final_tests TEXT"'
         cwd: .

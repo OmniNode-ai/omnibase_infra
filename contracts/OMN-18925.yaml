@@ -1,9 +1,9 @@
 schema_version: "1.0.0"
 ticket_id: OMN-18925
-title: A delegate run that ends early says why, also when the client could record nothing
+title: A runtime that lost Kafka reconnects or ends itself, and /health reads that state
 summary: >-
-  A client ended by SIGKILL left its receipt reading in_flight. The next delegate run on the same state root now closes such a receipt as client ended before recording, names the seconds since dispatch and takes the outcome from workflow_result.json when that file exists (AC21). The earlier bindings for AC15 and AC16 stay. The other criteria of this epic are not bound here.
-delivers: [AC21]
+  The runtime event bus starts its recovery worker before it awaits the alarm send, restarts a worker that is not running, and exits non-zero when Kafka stays lost past lost_broker_exit_after_seconds. /health, the liveness probe, answers 503 on that state. This change delivers AC77; the earlier bindings stay.
+delivers: [AC77]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -34,7 +34,23 @@ requirements:
       - id: AC21
         statement: >-
           AC21: a delegate receipt left in_flight after its client process ended is closed by the next delegate run on the same host as 'client ended before recording', naming the seconds since dispatch and taking the outcome from workflow_result.json when that file exists -- falsifier: a unit test that writes a stale in_flight receipt and runs the closing step fails while the receipt still reads in_flight
+  - id: req-omn18925-core-pin-4deb63acedea
+    statement: The core this repository pins carries the delegation wire change.
+    acceptance:
+      - id: AC59
+        statement: >-
+          AC59: isolated: the delegation inference intent lets a producer name no output limit, carries a call time above 600 seconds and refuses one that is not a finite number of at least one second, and a successful inference response can say that no token arrived in parts from the model it names -- falsifier: uv run pytest tests/unit/models/delegation/wire/test_omn18925_intent_limits_and_silent_model.py -q in omnibase_core fails at the merge base and passes on the change
+  - id: req-omn18925-bus-reconnect-or-exit
+    statement: A runtime that lost Kafka reconnects or ends itself.
+    acceptance:
+      - id: AC77
+        statement: >-
+          AC77: isolated: a runtime event bus that lost Kafka starts a recovery worker when none is running and exits non-zero once Kafka stays lost for lost_broker_exit_after_seconds, and /health answers 200 while the loss is retried and 503 once recovery is stalled on a runtime whose handlers are healthy -- falsifier: uv run pytest tests/unit/runtime/test_runtime_bus_server_away_omn18925.py -q fails at the merge base and passes on the change
 evidence_requirements:
+  - kind: tests
+    description: Keeps a fake Kafka server away and reads the reconnect, the exit and /health.
+    command: >-
+      uv run --frozen pytest tests/unit/runtime/test_runtime_bus_server_away_omn18925.py -q -p no:cacheprovider
   - kind: tests
     description: Writes a stale in_flight receipt and runs the closing step.
     command: >-
@@ -111,4 +127,45 @@ dod_evidence:
       - check_type: command
         check_value: >-
           bash -o pipefail -c 'kubectl -n "${RUNTIME_NAMESPACE:?}" exec deploy/omninode-runtime -- python -c "from omnibase_infra.handlers.store_delegate_stale_receipt import close_stale_receipts"'
+        cwd: .
+  - id: dod-omn18925-core-pin-4deb63acedea
+    description: >-
+      The delegation wire records are sent through the event envelope with the core this repository pins (AC59). The core tag test reads the declared pin, the lock identity and the compatible range at core dev-20261229235805-4deb63acedea, the guard caller and the dependency-pins caller name the same tag, and the runner image identity lock matches the new shared environment digest. The ephemeral runner pool test reads the compose image tag against that lock. Red at the merge base, green on this head.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC59]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/runtime/test_omn18925_pinned_core_inference_limits.py tests/ci/test_core_dev_tag_pin_omn17427.py tests/ci/test_imperative_guard_pin_repaired_omn23544.py tests/ci/test_dependency_pins_hook_exemption_omn23246.py tests/ci/test_runner_image_identity.py tests/ci/test_runner_ephemeral_h051_pool_omn19998.py -n 0 -q -p no:cacheprovider
+        cwd: .
+  - id: dod-omn18925-deploy-runner-image-tag
+    description: >-
+      The ephemeral runner compose file renders, through docker compose config, the runner image tag that docker/runners/runner-image.lock.json names (read at check time, never a literal); a stale tag makes the grep fail.
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: "GITHUB_ORG_URL=x LLM_ENDPOINT_CIDR_ALLOWLIST=x LOCAL_LLM_SHARED_SECRET=x RUNNER_LAB_HOST_TABLE=x RUNNER_MEM_LIMIT_HP051_OMNIBASE_CI_RUNNER=1g RUNNER_STORE_BOOTSTRAP=x RUNNER_STORE_READER=x UV_HTTP_TIMEOUT=1 docker compose -f docker/docker-compose.runners-hp051-omnibase-ci-runner-ephemeral.yml config --images 2>/dev/null | grep -Fxq \"omninode-runner-hp051-omnibase-ci-runner:v$(python3 -c \"import json; d = json.load(open('docker/runners/runner-image.lock.json')); print('%d-%s' % (d['image_version'], d['identity_digest']))\")\""
+        cwd: .
+  - id: dod-omn18925-bus-server-away
+    description: >-
+      A fake server stays away longer than the send limit and the publisher's own deadline; the bus reconnects when it returns, exits when recovery never returns, and /health reads the recovery state. Red at the merge base, green on this head.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC77]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/test_runtime_bus_server_away_omn18925.py -q -n 0 -p no:cacheprovider
+        cwd: .
+  - id: dod-omn18925-bus-liveness-deployed
+    description: >-
+      The lab dev runtime's installed package has the recovery state the liveness probe reads. It fails on every image built without this change.
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: >-
+          bash -o pipefail -c 'kubectl -n "${RUNTIME_NAMESPACE:?}" exec deploy/omninode-runtime -- python -c "from omnibase_infra.handlers.handler_bus_watch import WatchedEventBus as B; assert hasattr(B, \"recovery_verdict\")"'
         cwd: .

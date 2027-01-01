@@ -104,6 +104,10 @@ async def test_login_refused_keeper_reads_not_attached_then_attaches_again(
         return result
 
     mock_client.secrets.get_secret_by_name.side_effect = _read
+    # A refused read logs in on a new SDK client; hand out the same fake store.
+    monkeypatch.setattr(
+        "infisical_sdk.InfisicalSDKClient", lambda **_kwargs: mock_client
+    )
 
     async def resolve() -> str | None:
         return adapter.get_secret("GATEWAY_TOKEN").value.get_secret_value()

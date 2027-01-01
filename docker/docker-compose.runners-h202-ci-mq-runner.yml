@@ -28,8 +28,10 @@
 #     Read 2026-12-19 on the host: the slice sat at 12.5 GiB with eight general runners up (peak 22.3 GiB), the whole host at
 #     26.5 GiB used and 34 GiB available, so 40G of slice ceiling leaves the model server and the dev and sim lanes (about
 #     14 GiB outside the slice) their memory. CPUWeight 25 and four runners at 2 CPUs (8 of 32 cores) make CI yield to them.
-#   - OMN-28173: the work and cache folders are under /data/runners/merge-queue/, a path of their own, so they never
-#     alias a runner of the general pool on the same host. The installer's preparation effect creates them.
+#   - OMN-28167: each runner's work and temp folders are under /scratch/runners/merge-queue/, on the host's second disk, so a
+#     job's checkout, environment and temp files are not written to the system disk that holds Docker's data.
+#   - OMN-28173: the shared caches stay under /data/runners/merge-queue/, and every folder path here is this pool's own, so
+#     none aliases a runner of the general pool on the same host. The installer's preparation effect creates them.
 #
 # DEPLOYING. From a machine with ssh to the host and an org-admin registration token supplied to the installer through
 # its environment or stdin, never on a command line:
@@ -130,6 +132,7 @@ x-runner-base: &runner-base
     UV_LINK_MODE: hardlink
     ACTIONS_RUNNER_HOOK_JOB_COMPLETED: /usr/local/bin/runner-job-completed.sh
     TMPDIR: ${RUNNER_USER_HOME:-/home/runner}/tmp
+    RUNNER_JOB_TMP_DIR: ${RUNNER_USER_HOME:-/home/runner}/tmp
   volumes:
     - /var/run/docker.sock:/var/run/docker.sock
     - ./runners:/opt/onex-runner-hooks:ro
@@ -181,8 +184,8 @@ services:
       - /data/runners/merge-queue/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
       - /data/runners/merge-queue/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /data/runners/merge-queue/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
-      - /data/runners/merge-queue/1/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
-      - /data/runners/merge-queue/1/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - /scratch/runners/merge-queue/1/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /scratch/runners/merge-queue/1/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - h202-ci-mq-runner-1-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   h202-ci-mq-runner-2:
     !!merge <<: *runner-base
@@ -208,8 +211,8 @@ services:
       - /data/runners/merge-queue/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
       - /data/runners/merge-queue/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /data/runners/merge-queue/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
-      - /data/runners/merge-queue/2/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
-      - /data/runners/merge-queue/2/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - /scratch/runners/merge-queue/2/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /scratch/runners/merge-queue/2/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - h202-ci-mq-runner-2-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   h202-ci-mq-runner-3:
     !!merge <<: *runner-base
@@ -235,8 +238,8 @@ services:
       - /data/runners/merge-queue/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
       - /data/runners/merge-queue/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /data/runners/merge-queue/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
-      - /data/runners/merge-queue/3/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
-      - /data/runners/merge-queue/3/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - /scratch/runners/merge-queue/3/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /scratch/runners/merge-queue/3/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - h202-ci-mq-runner-3-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   h202-ci-mq-runner-4:
     !!merge <<: *runner-base
@@ -262,8 +265,8 @@ services:
       - /data/runners/merge-queue/shared-cache/ms-playwright:${RUNNER_USER_HOME:-/home/runner}/.cache/ms-playwright
       - /data/runners/merge-queue/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /data/runners/merge-queue/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
-      - /data/runners/merge-queue/4/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
-      - /data/runners/merge-queue/4/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
+      - /scratch/runners/merge-queue/4/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - /scratch/runners/merge-queue/4/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - h202-ci-mq-runner-4-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
 volumes:
   h202-ci-mq-runner-1-creds:
@@ -326,6 +329,31 @@ configs:
           fi
           ;;
       esac
+      # OMN-28167: the job's temporary folder, declared in RUNNER_JOB_TMP_DIR, is emptied when the job ends.
+      job_tmp="$${RUNNER_JOB_TMP_DIR:-}"
+      if [ -n "$${job_tmp}" ] && [ -d "$${job_tmp}" ]; then
+        user_home="$$(realpath -m -- "$${HOME:-/}")"
+        job_tmp="$$(realpath -m -- "$${job_tmp}")"
+        case "$${job_tmp}" in
+          "$${user_home}"/?*) ;;
+          *) echo "[runner-job-completed] refusing $${job_tmp}: not strictly below the user home" >&2; job_tmp="" ;;
+        esac
+        if [ -n "$${job_tmp}" ]; then
+          case "$${home}" in
+            "$${job_tmp}"|"$${job_tmp}"/?*) echo "[runner-job-completed] refusing $${job_tmp}: holds the runner home" >&2; job_tmp="" ;;
+          esac
+          case "$${job_tmp}" in
+            "$${home}"|"$${home}"/?*) echo "[runner-job-completed] refusing $${job_tmp}: inside the runner home" >&2; job_tmp="" ;;
+          esac
+        fi
+        if [ -n "$${job_tmp}" ]; then
+          if find "$${job_tmp}" -mindepth 1 -maxdepth 1 -exec rm -rf --one-file-system -- {} + 2>/dev/null; then
+            echo "[runner-job-completed] emptied $${job_tmp}"
+          else
+            echo "[runner-job-completed] could not remove everything under $${job_tmp}" >&2
+          fi
+        fi
+      fi
       work="$$(realpath -m -- "$${home}/$${RUNNER_WORK_DIR:-_work}")"
       case "$${work}" in "$${home}"/?*) ;; *) echo "[runner-job-completed] refusing $${work}: not under the runner home" >&2; exit 0 ;; esac
       [ -d "$${work}" ] || exit 0

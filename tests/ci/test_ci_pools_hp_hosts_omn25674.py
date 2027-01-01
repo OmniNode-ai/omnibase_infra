@@ -113,16 +113,19 @@ def test_job_directories_are_nvme_binds_not_tmpfs(
     classes: tuple[str, ...],
 ) -> None:
     del host, labels, forbidden, classes
+    declared = _compose(prefix).get("volumes") or {}
+    # OMN-28167: a job folder may be a named volume backed by the runner's own fast-drive folder.
     for number in range(1, count + 1):
         service = _compose(prefix)["services"][f"{prefix}-{number}"]
         assert "tmpfs" not in service
         own = f"{nvme}/runners/{prefix}/{number}/"
         shared = f"{nvme}/runners/{prefix}/shared-cache/"
-        bound = [
-            volume
-            for volume in service["volumes"]
-            if isinstance(volume, str) and volume.startswith(f"{nvme}/")
+        mounts = [v.split(":", 1) for v in service["volumes"] if isinstance(v, str)]
+        resolved = [
+            f"{(declared.get(source) or {}).get('driver_opts', {}).get('device', source)}:{target}"
+            for source, target in mounts
         ]
+        bound = [volume for volume in resolved if volume.startswith(f"{nvme}/")]
         targets = {volume.split(":", 1)[1] for volume in bound}
         home = "${RUNNER_USER_HOME:-/home/runner}"
         assert f"{home}/actions-runner/_work" in targets

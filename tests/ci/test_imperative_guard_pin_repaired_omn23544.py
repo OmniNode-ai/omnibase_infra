@@ -12,7 +12,7 @@ pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[2]
 CALLER = ROOT / ".github/workflows/imperative-contract-guard.yml"
-REPAIRED_TAG = "dev-20261225082526-7225d4e68f40"
+REPAIRED_TAG = "dev-20270101055520-887e04ec1696"
 OLD_TAG = "dev-20261105190003-87a6f5ddcbcc"
 
 

@@ -100,8 +100,6 @@ RECORDED_PATHS = [
     "src/omnibase_infra/runtime/service_pattern_b_broker.py",
     "src/omnibase_infra/runtime/util_schema_fingerprint.py",
     "src/omnibase_infra/services/service_llm_endpoint_health.py",
-    "src/omnibase_infra/services/session/consumer.py",
-    "src/omnibase_infra/services/session/store.py",
     "src/omnibase_infra/topics/platform_topic_suffixes.py",
     "src/omnibase_infra/tui/consumers/consumer_status.py",
 ]
@@ -203,7 +201,7 @@ def test_own_allowlist_matches_the_recorded_paths() -> None:
     # yamlfmt removes the optional document marker; all other bytes stay historical.
     historical_bytes = b"---\n" + ALLOWLIST.read_bytes().removeprefix(b"---\n")
     assert hashlib.sha256(historical_bytes).hexdigest() == (
-        "31c48377eebce9b29efda0b661e50365d2cd4edc8407194bf57ebca53766057d"
+        "fa437f8704dfe07306ac92b9939f24cd08f02f3f8acb9c60e74866739196a6af"
     )
 
 

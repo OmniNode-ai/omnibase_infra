@@ -14,3 +14,5 @@ empty_assignment_window_seconds: 90
 empty_assignment_check_seconds: 15
 empty_assignment_max_resubscribes: 3
 lost_broker_policy: refuse_ready
+# refuse_ready only: a runtime still cut off after this long exits non-zero.
+lost_broker_exit_after_seconds: 900
