@@ -193,6 +193,11 @@ class HandlerRunnerImageRoll:
         self, request: ModelRunnerImageRollRequest
     ) -> ModelRunnerImageRollResult:
         try:
+            if request.prove:
+                await self._require_proof(request, request.prove, request.prove)
+                return ModelRunnerImageRollResult(
+                    success=True, observed=(f"{request.prove}=proven",)
+                )
             token = (
                 self._read_token(request.token_path)
                 if request.token_path is not None
@@ -1041,7 +1046,8 @@ fi
         if rc:
             raise RunnerRollError(f"HALT: {name} cannot write its temporary folder.")
         # A new runner's first job gets the same limit as its image build.
-        attempts = max(1, _BUILD_LIMIT_SECONDS // max(1, _POLL_INTERVAL_SECONDS))
+        limit = request.job_wait_seconds or _BUILD_LIMIT_SECONDS
+        attempts = max(1, limit // max(1, _POLL_INTERVAL_SECONDS))
         for _ in range(attempts):
             rc, _ = await self._remote(
                 request.host,
@@ -1050,9 +1056,7 @@ fi
             if rc == 0:
                 return
             await asyncio.sleep(_POLL_INTERVAL_SECONDS)
-        raise RunnerRollError(
-            f"HALT: {name} ran no successful job within {_BUILD_LIMIT_SECONDS}s."
-        )
+        raise RunnerRollError(f"HALT: {name} ran no successful job within {limit}s.")
 
     async def _remove_set_aside(
         self, request: ModelRunnerImageRollRequest, name: str, previous_id: str

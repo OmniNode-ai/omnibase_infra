@@ -275,6 +275,7 @@ def _roll_harness(
             # the current key -- credentials for a deleted registration.
             "_runner_cache_ready() { return 0; }",
             "wait_for_runner_online() { return 0; }",
+            "wait_for_runner_proven() { return 0; }",
             "wait_for_no_dead_containers() { return 0; }",
         ]
     )

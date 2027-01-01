@@ -214,6 +214,7 @@ def _rolling_body(script_text: str) -> str:
         "_runner_cache_ready() { return 0; }\n"
         "runner_container_state() { echo running; }\n"
         "wait_for_runner_online() { return 0; }\n"
+        "wait_for_runner_proven() { return 0; }\n"
         'RUNNER_HOST="fake-host.invalid"\n'
         'RUNNER_HOST_DIR="/fake/dir"\n'
         'DRY_RUN=false\nTOKEN_FILE=""\nROLL_ONLY=""\nROLL_LIMIT=0\n'
