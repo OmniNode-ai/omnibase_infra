@@ -180,9 +180,11 @@ class HandlerVectorSearch:
         if not embedding_url:
             raise RuntimeError("LLM_EMBEDDING_URL is not configured")
 
+        # Widened to `type`: mypy refuses a protocol class as `type[T]`, and
+        # calls a cast to its own `type[...]` redundant under --strict.
         embedder: ProtocolTextEmbedder = (
             await self._container.service_registry.resolve_service(
-                cast("type[ProtocolTextEmbedder]", ProtocolTextEmbedder)
+                cast("type", ProtocolTextEmbedder)
             )
         )
         return await embedder.embed_texts(
