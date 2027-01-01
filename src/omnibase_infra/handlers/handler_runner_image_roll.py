@@ -864,7 +864,7 @@ class HandlerRunnerImageRoll:
                 request.host,
                 "# onex-cached-credentials-probe\n"
                 + self._cache_script(request, name, token_vars)
-                + f'if test_in test -d "$root/$key" && ! test_in test -e "$root/$key/{_STAGED_MARK}"; then '
+                + f'if test -n "$hit" && ! test_in test -e "$root/$key/{_STAGED_MARK}"; then '
                 f"echo {_CACHED}\n"
                 f'elif bash_in {lookup} lookup "$root" {shlex.quote(name)} "${{identity#*:}}"; then\n'
                 f'echo "{_CACHED_OTHER} ${{identity%%:*}}"\n'
@@ -911,10 +911,15 @@ class HandlerRunnerImageRoll:
             f"state=$(docker inspect --type container --format '{{{{.State.Status}}}}' {shlex.quote(name)})\n"
             'test -n "$mount"\ntest -n "$key"\n'
             # OMN-28167: a new container waits for the system disk, more than 180 s on a host where it was stalled.
-            f'if [ "$state" = running ]; then root="${{mount#* }}"\n'
+            # ``hit`` is set when the entry of the declared label set exists.
+            f'if [ "$state" = running ]; then docker exec {shlex.quote(name)} test -d "${{mount#* }}/$key" '
+            "&& hit=1 || hit=\n"
+            'root="${mount#* }"\n'
             f'test_in() {{ docker exec {shlex.quote(name)} "$@"; }}\n'
             f'bash_in() {{ docker exec {shlex.quote(name)} bash -c "$@"; }}\n'
-            "else root=/data\n"
+            'else docker run --rm --entrypoint test -v "${mount%% *}":/data:ro "$image" -d "/data/$key" '
+            "&& hit=1 || hit=\n"
+            "root=/data\n"
             'test_in() { docker run --rm --entrypoint "$1" -v "${mount%% *}":/data'
             f'{mode} "$image" "${{@:2}}"; }}\n'
             'bash_in() { docker run --rm --entrypoint bash -v "${mount%% *}":/data'
