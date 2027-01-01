@@ -10,6 +10,7 @@ It runs as on a lab host, whose workspace holds another omnimarket commit than t
 from __future__ import annotations
 
 import json
+import os
 import re
 import shlex
 import subprocess
@@ -23,7 +24,9 @@ from omnibase_core.validators.no_unguarded_git_subprocess import (
     scrub_git_location_env,
 )
 
-pytestmark = pytest.mark.unit
+# The hook runs omnimarket from its tag: on an empty cache its first run fetches and builds it, which
+# can take longer than the 60 s a test split gives a test (OMN-24568). A mark outranks `--timeout`.
+pytestmark = [pytest.mark.unit, pytest.mark.timeout(300)]
 
 ROOT = Path(__file__).resolve().parents[2]
 JOB = "canonical-file-shape"
@@ -143,6 +146,41 @@ def test_a_handler_its_contract_names_is_accepted(tmp_path: Path) -> None:
         },
     )
     assert done.returncode == 0, done.stderr
+
+
+def test_a_slow_first_run_of_the_hook_is_no_failure(tmp_path: Path) -> None:
+    """The hook's first run on an empty cache fetches and builds omnimarket at its tag (OMN-24568).
+
+    A test split gives a test 60 s, and on 2027-01-01 two tests here passed that on dev and turned
+    CI Summary red. Reproduced small: a `uv` that takes 3 s a call under a 2 s per-test limit.
+    """
+    slow = tmp_path / "bin" / "uv"
+    slow.parent.mkdir()
+    slow.write_text("#!/bin/sh\nsleep 3\n", encoding="utf-8")
+    slow.chmod(0o755)
+    env = scrub_git_location_env()
+    env["PATH"] = f"{slow.parent}{os.pathsep}{env['PATH']}"
+    done = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            f"{__file__}::test_a_handler_its_contract_names_is_accepted",
+            "--timeout=2",
+            "--timeout-method=signal",
+            "--no-cov",
+            "-q",
+            "-p",
+            "no:cacheprovider",
+            f"--basetemp={tmp_path / 'inner'}",
+        ],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stdout
 
 
 @pytest.mark.parametrize(
