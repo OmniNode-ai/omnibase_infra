@@ -47,8 +47,8 @@
 #     container is created, TMPDIR mode 1777.
 #   - OMN-27865: of those directories only `<N>/work` and `<N>/tmp` stay per runner. The caches (pip, pre-commit, pnpm, ms-playwright,
 #     ci-envs, npm and uv) are ONE copy per pool under `shared-cache/<name>`, bind mounted into every runner (measured 2026-12-18: 12 runners
-#     held 12 copies, 36 GiB each on the oldest, 12.7 GiB of pre-commit, 20.6 GiB of uv), the per-runner toolcache volumes are gone (the image
-#     is the one copy), and each job's work folder is removed when the job ends (the runner-job-completed config below, run as the runner's job-completed hook).
+#     held 12 copies, 36 GiB each on the oldest, 12.7 GiB of pre-commit, 20.6 GiB of uv). The runner-job-completed hook below cleans the job folder
+#     and trims the runner's work and tool cache volumes at job end.
 #     Because the pages are no longer tmpfs they are no longer charged to the runner's memory limit, so the limit is 6 GiB,
 #     not 9: read on this host 2026-11-19 on the five runners that already ran 6 GiB limits on bind mounts for seven days,
 #     memory.events oom_kill was 0 on all five and anonymous memory was 0.1 to 0.66 GiB (the rest of each runner's use was
@@ -59,6 +59,11 @@
 #     mirrors under /data/scratch/git-mirror. The pre-seed is fail-open: without the mirror a job cold-clones from
 #     github.com and passes. This host has no separate data volume; /data/scratch is a directory on the root volume.
 #     The mirror is optional and not installed by OMN-19998: the pool runs without it.
+#
+# OMN-28167: each runner's named volumes bind to its own folders under job_dir_host_root on the first fast drive.
+# The work volume reuses <N>/work. The tool cache uses <N>/toolcache. TMPDIR and the shared package caches stay put.
+# Recreate one idle runner at a time:
+#   scripts/deploy-runners.sh --host=h053 --rolling --limit=1
 #
 # DEPLOYING. From a machine with ssh to the host (ssh alias h053) and org-admin gh:
 #   scripts/deploy-runners.sh --host=h053 [--limit=N]
@@ -76,6 +81,13 @@
 # ratchet refuses a new file that spells an organisation URL or an operational number.
 # Container paths use ${RUNNER_USER_HOME:-<runner image home>}, as docker-compose.runners.yml does, so no
 # machine path is spelled in this file (the local-path hook and the suppression ratchet both refuse one).
+# OMN-28167: the size limit, in MiB, of each runner's job folder volume and tool cache volume. Each volume carries its limit
+# as a label and the job-completed hook reads the same value from the environment. Read 2026-12-30, folder by folder on the 12
+# runners: a tool cache held 3379 to 4942 MiB without its terraform copies, and a job folder about 1200 MiB of kept state,
+# up to 2400 MiB with the job's temp folder still in it when the hook runs. Allow another 32 MiB for the job folder.
+# At both limits the twelve runners hold 88.5 GiB. Other data on the drive still counts toward the 85% mark.
+x-work-volume-max-mb: &work-volume-max-mb "2432"
+x-tool-cache-volume-max-mb: &tool-cache-volume-max-mb "5120"
 # Refuse container creation when it is absent; never create an empty directory.
 x-runner-host-zoneinfo: &runner-host-zoneinfo
   type: bind
@@ -150,6 +162,8 @@ x-runner-base: &runner-base
     ACTIONS_RUNNER_HOOK_JOB_STARTED: /opt/onex-runner-hooks/runner-job-started.sh
     RUNNER_DIAG_LOG_MAX_AGE_DAYS: "3"
     RUNNER_TERRAFORM_PLUGIN_CACHE_MAX_MB: "8192"
+    RUNNER_WORK_VOLUME_MAX_MB: *work-volume-max-mb
+    RUNNER_TOOL_CACHE_VOLUME_MAX_MB: *tool-cache-volume-max-mb
     UV_CONCURRENT_DOWNLOADS: "1"
     UV_CONCURRENT_BUILDS: "1"
     UV_CONCURRENT_INSTALLS: "1"
@@ -168,10 +182,10 @@ x-runner-base: &runner-base
     # archive from GitHub only when it is absent here. Every service mounts
     # this host's cache directory at that path read-only (OMN-24299).
     ACTIONS_RUNNER_ACTION_ARCHIVE_CACHE: /opt/onex-action-archives
-    # OMN-27865: the image's baked Actions tool cache (CPython preloaded), at the Dockerfile's OMNI_TOOLCACHE_DIR. No named volume per
-    # runner holds a copy any more: the image layers are the one read-only copy per host, and a version a job downloads on top lands in
-    # that container's own layer and leaves with it (the 12 to 16 per-runner volumes held 7 to 8 GiB each, 4.8 GiB of it a terraform
-    # provider cache, measured 2026-12-18).
+    # OMN-27865: the image's baked Actions tool cache (CPython preloaded), at the Dockerfile's OMNI_TOOLCACHE_DIR.
+    # OMN-28167: each runner mounts a named volume of its own there, which the engine fills from the image on the volume's first
+    # start, so a version a job downloads is written to the volume and not to the container's own layer. The terraform plugin
+    # cache is the pool's shared one (the job-completed hook links it).
     AGENT_TOOLSDIRECTORY: /opt/hostedtoolcache
   volumes:
     - /var/run/docker.sock:/var/run/docker.sock
@@ -230,7 +244,8 @@ services:
       - /mnt/h053-nvme/runners/hp053-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h053-nvme/runners/hp053-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h053-nvme/runners/hp053-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h053-nvme/runners/hp053-ci-runner/1/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp053-ci-runner-1-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp053-ci-runner-1-toolcache:/opt/hostedtoolcache
       - /mnt/h053-nvme/runners/hp053-ci-runner/1/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp053-ci-runner-1-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp053-ci-runner-2:
@@ -259,7 +274,8 @@ services:
       - /mnt/h053-nvme/runners/hp053-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h053-nvme/runners/hp053-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h053-nvme/runners/hp053-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h053-nvme/runners/hp053-ci-runner/2/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp053-ci-runner-2-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp053-ci-runner-2-toolcache:/opt/hostedtoolcache
       - /mnt/h053-nvme/runners/hp053-ci-runner/2/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp053-ci-runner-2-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp053-ci-runner-3:
@@ -288,7 +304,8 @@ services:
       - /mnt/h053-nvme/runners/hp053-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h053-nvme/runners/hp053-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h053-nvme/runners/hp053-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h053-nvme/runners/hp053-ci-runner/3/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp053-ci-runner-3-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp053-ci-runner-3-toolcache:/opt/hostedtoolcache
       - /mnt/h053-nvme/runners/hp053-ci-runner/3/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp053-ci-runner-3-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp053-ci-runner-4:
@@ -317,7 +334,8 @@ services:
       - /mnt/h053-nvme/runners/hp053-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h053-nvme/runners/hp053-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h053-nvme/runners/hp053-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h053-nvme/runners/hp053-ci-runner/4/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp053-ci-runner-4-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp053-ci-runner-4-toolcache:/opt/hostedtoolcache
       - /mnt/h053-nvme/runners/hp053-ci-runner/4/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp053-ci-runner-4-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp053-ci-runner-5:
@@ -346,7 +364,8 @@ services:
       - /mnt/h053-nvme/runners/hp053-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h053-nvme/runners/hp053-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h053-nvme/runners/hp053-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h053-nvme/runners/hp053-ci-runner/5/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp053-ci-runner-5-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp053-ci-runner-5-toolcache:/opt/hostedtoolcache
       - /mnt/h053-nvme/runners/hp053-ci-runner/5/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp053-ci-runner-5-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp053-ci-runner-6:
@@ -375,7 +394,8 @@ services:
       - /mnt/h053-nvme/runners/hp053-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h053-nvme/runners/hp053-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h053-nvme/runners/hp053-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h053-nvme/runners/hp053-ci-runner/6/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp053-ci-runner-6-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp053-ci-runner-6-toolcache:/opt/hostedtoolcache
       - /mnt/h053-nvme/runners/hp053-ci-runner/6/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp053-ci-runner-6-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp053-ci-runner-7:
@@ -404,7 +424,8 @@ services:
       - /mnt/h053-nvme/runners/hp053-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h053-nvme/runners/hp053-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h053-nvme/runners/hp053-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h053-nvme/runners/hp053-ci-runner/7/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp053-ci-runner-7-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp053-ci-runner-7-toolcache:/opt/hostedtoolcache
       - /mnt/h053-nvme/runners/hp053-ci-runner/7/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp053-ci-runner-7-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp053-ci-runner-8:
@@ -433,7 +454,8 @@ services:
       - /mnt/h053-nvme/runners/hp053-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h053-nvme/runners/hp053-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h053-nvme/runners/hp053-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h053-nvme/runners/hp053-ci-runner/8/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp053-ci-runner-8-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp053-ci-runner-8-toolcache:/opt/hostedtoolcache
       - /mnt/h053-nvme/runners/hp053-ci-runner/8/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp053-ci-runner-8-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp053-ci-runner-9:
@@ -462,7 +484,8 @@ services:
       - /mnt/h053-nvme/runners/hp053-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h053-nvme/runners/hp053-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h053-nvme/runners/hp053-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h053-nvme/runners/hp053-ci-runner/9/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp053-ci-runner-9-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp053-ci-runner-9-toolcache:/opt/hostedtoolcache
       - /mnt/h053-nvme/runners/hp053-ci-runner/9/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp053-ci-runner-9-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp053-ci-runner-10:
@@ -491,7 +514,8 @@ services:
       - /mnt/h053-nvme/runners/hp053-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h053-nvme/runners/hp053-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h053-nvme/runners/hp053-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h053-nvme/runners/hp053-ci-runner/10/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp053-ci-runner-10-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp053-ci-runner-10-toolcache:/opt/hostedtoolcache
       - /mnt/h053-nvme/runners/hp053-ci-runner/10/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp053-ci-runner-10-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp053-ci-runner-11:
@@ -520,7 +544,8 @@ services:
       - /mnt/h053-nvme/runners/hp053-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h053-nvme/runners/hp053-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h053-nvme/runners/hp053-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h053-nvme/runners/hp053-ci-runner/11/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp053-ci-runner-11-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp053-ci-runner-11-toolcache:/opt/hostedtoolcache
       - /mnt/h053-nvme/runners/hp053-ci-runner/11/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp053-ci-runner-11-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp053-ci-runner-12:
@@ -549,7 +574,8 @@ services:
       - /mnt/h053-nvme/runners/hp053-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h053-nvme/runners/hp053-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h053-nvme/runners/hp053-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h053-nvme/runners/hp053-ci-runner/12/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp053-ci-runner-12-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp053-ci-runner-12-toolcache:/opt/hostedtoolcache
       - /mnt/h053-nvme/runners/hp053-ci-runner/12/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp053-ci-runner-12-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
 volumes:
@@ -577,6 +603,198 @@ volumes:
     name: hp053-ci-runner-11-creds
   hp053-ci-runner-12-creds:
     name: hp053-ci-runner-12-creds
+  hp053-ci-runner-1-work:
+    name: hp053-ci-runner-1-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/1/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp053-ci-runner-1-toolcache:
+    name: hp053-ci-runner-1-toolcache
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/1/toolcache
+    labels:
+      ai.omninode.size-limit-mb: *tool-cache-volume-max-mb
+  hp053-ci-runner-2-work:
+    name: hp053-ci-runner-2-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/2/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp053-ci-runner-2-toolcache:
+    name: hp053-ci-runner-2-toolcache
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/2/toolcache
+    labels:
+      ai.omninode.size-limit-mb: *tool-cache-volume-max-mb
+  hp053-ci-runner-3-work:
+    name: hp053-ci-runner-3-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/3/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp053-ci-runner-3-toolcache:
+    name: hp053-ci-runner-3-toolcache
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/3/toolcache
+    labels:
+      ai.omninode.size-limit-mb: *tool-cache-volume-max-mb
+  hp053-ci-runner-4-work:
+    name: hp053-ci-runner-4-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/4/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp053-ci-runner-4-toolcache:
+    name: hp053-ci-runner-4-toolcache
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/4/toolcache
+    labels:
+      ai.omninode.size-limit-mb: *tool-cache-volume-max-mb
+  hp053-ci-runner-5-work:
+    name: hp053-ci-runner-5-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/5/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp053-ci-runner-5-toolcache:
+    name: hp053-ci-runner-5-toolcache
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/5/toolcache
+    labels:
+      ai.omninode.size-limit-mb: *tool-cache-volume-max-mb
+  hp053-ci-runner-6-work:
+    name: hp053-ci-runner-6-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/6/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp053-ci-runner-6-toolcache:
+    name: hp053-ci-runner-6-toolcache
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/6/toolcache
+    labels:
+      ai.omninode.size-limit-mb: *tool-cache-volume-max-mb
+  hp053-ci-runner-7-work:
+    name: hp053-ci-runner-7-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/7/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp053-ci-runner-7-toolcache:
+    name: hp053-ci-runner-7-toolcache
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/7/toolcache
+    labels:
+      ai.omninode.size-limit-mb: *tool-cache-volume-max-mb
+  hp053-ci-runner-8-work:
+    name: hp053-ci-runner-8-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/8/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp053-ci-runner-8-toolcache:
+    name: hp053-ci-runner-8-toolcache
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/8/toolcache
+    labels:
+      ai.omninode.size-limit-mb: *tool-cache-volume-max-mb
+  hp053-ci-runner-9-work:
+    name: hp053-ci-runner-9-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/9/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp053-ci-runner-9-toolcache:
+    name: hp053-ci-runner-9-toolcache
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/9/toolcache
+    labels:
+      ai.omninode.size-limit-mb: *tool-cache-volume-max-mb
+  hp053-ci-runner-10-work:
+    name: hp053-ci-runner-10-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/10/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp053-ci-runner-10-toolcache:
+    name: hp053-ci-runner-10-toolcache
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/10/toolcache
+    labels:
+      ai.omninode.size-limit-mb: *tool-cache-volume-max-mb
+  hp053-ci-runner-11-work:
+    name: hp053-ci-runner-11-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/11/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp053-ci-runner-11-toolcache:
+    name: hp053-ci-runner-11-toolcache
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/11/toolcache
+    labels:
+      ai.omninode.size-limit-mb: *tool-cache-volume-max-mb
+  hp053-ci-runner-12-work:
+    name: hp053-ci-runner-12-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/12/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp053-ci-runner-12-toolcache:
+    name: hp053-ci-runner-12-toolcache
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h053-nvme/runners/hp053-ci-runner/12/toolcache
+    labels:
+      ai.omninode.size-limit-mb: *tool-cache-volume-max-mb
 configs:
   # OMN-27865: the runner runs this when a job's steps are done (ACTIONS_RUNNER_HOOK_JOB_COMPLETED) and it removes every checkout the job
   # left in the work folder, so a runner's _work holds nothing between jobs. runner-job-started.sh has always reset the job's own
@@ -670,4 +888,22 @@ configs:
       else
         echo "[runner-job-completed] could not remove everything under $${work}" >&2
       fi
+      # OMN-28167: the job folder volume and the tool cache volume have a size limit each, checked when a job ends. Over it, the
+      # oldest entries go until it is under: a tool's version folders in the tool cache, the kept state in the work folder. The
+      # runner's _temp and _PipelineMapping are in use while this hook runs and stay. All of it is downloaded again on demand.
+      # It is not a filesystem quota: a job can pass the limit while it runs.
+      trim() {
+        dir="$$1" max="$$2" depth="$$3"
+        case "$${max}" in ''|*[!0-9]*) return 0 ;; esac
+        [ -d "$${dir}" ] || return 0
+        [ "$$(du -sm -- "$${dir}/" 2>/dev/null | cut -f1)" -gt "$${max}" ] || return 0
+        find "$${dir}/" -mindepth "$${depth}" -maxdepth "$${depth}" ! -name _temp ! -name _PipelineMapping -printf '%T@ %p\n' | sort -n | cut -d' ' -f2- |
+          while IFS= read -r old; do
+            [ "$$(du -sm -- "$${dir}/" 2>/dev/null | cut -f1)" -gt "$${max}" ] || break
+            rm -rf -- "$${old}" 2>/dev/null || sudo -n /bin/rm -rf -- "$${old}" || echo "[runner-job-completed] could not remove $${old}" >&2
+          done
+        echo "[runner-job-completed] $${dir} was over its $${max} MB limit; trimmed"
+      }
+      trim "$${tools}" "$${RUNNER_TOOL_CACHE_VOLUME_MAX_MB:-}" 2
+      trim "$${work}" "$${RUNNER_WORK_VOLUME_MAX_MB:-}" 1
       exit 0

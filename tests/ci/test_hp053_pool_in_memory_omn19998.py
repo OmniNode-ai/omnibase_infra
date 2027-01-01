@@ -8,6 +8,8 @@ containers still bound /data/scratch on h053's rotational, 93 percent full root 
 ``job_dir_host_root`` of the host's row in config/runner_fleet.yaml, on /mnt/h053-nvme (a non-rotational device), one
 ``<N>/`` directory per runner. Nothing of the pool is tmpfs, so nothing of it is charged to the runner's memory limit: the
 limit is 6 GiB, the value the live runners ran seven days with oom_kill 0 and 0.1 to 0.66 GiB of anonymous memory.
+
+OMN-28167: each runner's named work and tool cache volumes bind to its own folders under the same NVMe root.
 """
 
 from __future__ import annotations
@@ -32,11 +34,12 @@ RUNNER_HOME = "${RUNNER_USER_HOME:-/home/runner}"
 PREFIX = "hp053-ci-runner"
 SCRATCH = "tmp"
 NVME_ROOT = "/mnt/h053-nvme/runners/hp053-ci-runner"
-# container target -> source relative to <root>/<N>: the two directories a runner owns
+# container target -> source relative to <root>/<N>: the directory a runner owns under the root
 JOB_DIRECTORIES = {
-    f"{RUNNER_HOME}/actions-runner/_work": "work",
     f"{RUNNER_HOME}/{SCRATCH}": SCRATCH,
 }
+# OMN-28167: the job workspace is a named volume of the runner's own, `<runner>-work`
+WORK = f"{RUNNER_HOME}/actions-runner/_work"
 # container target -> source relative to <root>/shared-cache (OMN-27865): ONE copy per pool, mounted into every runner
 SHARED_CACHES = {
     f"{RUNNER_HOME}/.cache/pip": "pip",
@@ -80,7 +83,7 @@ def test_the_fleet_declares_the_nvme_root_for_the_pool() -> None:
     assert host.job_dir_host_root == NVME_ROOT
 
 
-def test_every_job_directory_is_a_bind_under_the_declared_nvme_root_and_none_is_tmpfs() -> (
+def test_every_job_directory_is_a_named_volume_or_under_the_nvme_root_and_none_is_tmpfs() -> (
     None
 ):
     services = _services()
@@ -89,6 +92,8 @@ def test_every_job_directory_is_a_bind_under_the_declared_nvme_root_and_none_is_
         number = name.rsplit("-", 1)[1]
         assert "tmpfs" not in service, name
         binds = _binds(service)
+        assert f"{name}-work:{WORK}" in service["volumes"], name
+        assert WORK not in binds, name
         for target, relative in JOB_DIRECTORIES.items():
             assert binds[target] == f"{NVME_ROOT}/{number}/{relative}", (name, target)
         for target, relative in SHARED_CACHES.items():
