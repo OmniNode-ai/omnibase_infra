@@ -215,7 +215,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # fails with root-owned debris in the way; it never grants a shell, another
 # binary, or an unbounded path. `visudo -c` validates the file at build time
 # so a syntax error fails the image build, not a live job.
-RUN echo 'runner ALL=(root) NOPASSWD: /bin/rm -rf -- /home/runner/actions-runner/_work/*' \
+# OMN-28167: the post-job trim also removes under the baked tool cache (OMNI_TOOLCACHE_DIR, /opt/hostedtoolcache), so
+# the second entry allows `rm -rf -- <one path under it>`: a second path argument and a path holding `..` are refused.
+RUN printf '%s\n' \
+        'runner ALL=(root) NOPASSWD: /bin/rm -rf -- /home/runner/actions-runner/_work/*' \
+        'runner ALL=(root) NOPASSWD: /bin/rm -rf -- /opt/hostedtoolcache/*, !/bin/rm -rf -- /opt/hostedtoolcache/* *, !/bin/rm -rf -- /opt/hostedtoolcache/*..*' \
         > /etc/sudoers.d/runner-workspace-reset \
     && chmod 0440 /etc/sudoers.d/runner-workspace-reset \
     && visudo -c

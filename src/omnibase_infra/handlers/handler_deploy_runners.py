@@ -425,7 +425,8 @@ class HandlerDeployRunners:
                 f"set -eu; {_COMPOSE_PREAMBLE}{env_prefix}{exports} {compose}",
                 policy.timeout_seconds,
             )
-            services = ModelRunnerTmpCompose.model_validate_json(rendered).services
+            rendered_compose = ModelRunnerTmpCompose.model_validate_json(rendered)
+            services = rendered_compose.services
             job_root = self._job_dir_root(request)
             directories: dict[str, str] = {}
             writers: dict[str, EnumHostVolumeWriter] = {}
@@ -440,6 +441,19 @@ class HandlerDeployRunners:
                             _WORK_TARGET_SUFFIX
                         ):
                             writers[volume.source] = EnumHostVolumeWriter.RUNNER_WORK
+                    # OMN-28167: a named volume backed by a host folder needs that folder created runner-owned.
+                    if volume.type is EnumComposeMountType.VOLUME:
+                        declaration = rendered_compose.volumes.get(volume.source)
+                        device = (
+                            declaration.driver_opts.get("device")
+                            if declaration is not None
+                            else None
+                        )
+                        if device:
+                            if not Path(device).is_absolute() or "\n" in device:
+                                raise ValueError("invalid TMPDIR source")
+                            writers[device] = EnumHostVolumeWriter.RUNNER_WORK
+                            directories[device] = policy.job_dir_mode
                     # OMN-25674: the disk-admission pause directory is a bind source too;
                     # Docker creates it root-owned and the hook writes its marker as runner.
                     # OMN-26093: every other bind whose source is under the pool's declared

@@ -7,6 +7,9 @@ Read 2026-12-18: h053 runs 12 general runners and h051 runs 16, and each held it
 The caches are the same files in every runner. The pool compose files now bind each cache once, from ``shared-cache/<name>``,
 and no runner has a toolcache volume (the image is the one copy). uv copies out of its shared cache (``UV_LINK_MODE=copy``)
 because a hardlink cannot cross a mount.
+
+OMN-28167: each runner of both pools has a named work volume with a size limit, and each h053 runner also a named tool
+cache volume with a size limit. An h051 runner's tool cache stays in its container layer.
 """
 
 from __future__ import annotations
@@ -82,18 +85,27 @@ def test_a_runner_still_owns_its_own_workspace_and_tmpdir(prefix: str) -> None:
         assert len(set(sources.values())) == count, target
         for name, source in sources.items():
             number = name.rsplit("-", 1)[1]
-            assert source == f"{root}/{number}/{folder}", (name, target)
+            if folder == "work":  # OMN-28167: a named volume of the runner
+                assert source == f"{name}-work", (name, target)
+            else:
+                assert source == f"{root}/{number}/{folder}", (name, target)
 
 
 @pytest.mark.parametrize("prefix", POOLS)
-def test_no_runner_has_a_toolcache_volume_and_the_image_holds_the_one_copy(
+def test_the_tool_cache_is_a_declared_volume_or_the_images_one_copy(
     prefix: str,
 ) -> None:
     document = _document(prefix)
-    assert not [v for v in document["volumes"] if v.endswith("-toolcache")]
+    volumes = prefix == "hp053-ci-runner"  # OMN-28167
+    declared = [v for v in document["volumes"] if v.endswith("-toolcache")]
+    assert sorted(declared) == sorted(
+        f"{name}-toolcache" for name in document["services"] if volumes
+    )
     for name, service in document["services"].items():
-        assert "/opt/hostedtoolcache" not in _binds(service), name
-        assert not [v for v in service["volumes"] if "toolcache" in str(v)], name
+        expected = f"{name}-toolcache" if volumes else None
+        assert _binds(service).get("/opt/hostedtoolcache") == expected, name
+        mounted = [v for v in service["volumes"] if "toolcache" in str(v)]
+        assert len(mounted) == int(volumes), name
         assert service["environment"]["AGENT_TOOLSDIRECTORY"] == "/opt/hostedtoolcache"
 
 
