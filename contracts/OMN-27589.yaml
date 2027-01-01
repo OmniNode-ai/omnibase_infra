@@ -1,0 +1,26 @@
+schema_version: 1.0.0
+ticket_id: OMN-27589
+title: The staging boot gate fills the broker address placeholder in its render
+summary: >-
+  The lab overlay's pods carry a hostAliases entry whose address is a placeholder. The boot gate of the staging delivery applied its render without filling it. The render step now fills it from the node-ip the overlay's k3s-server-config.yaml names. This change delivers no acceptance criterion of the ticket, so none is bound.
+delivers: []
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+evidence_requirements:
+  - kind: tests
+    description: Runs the render step's own script against a small repository with stand-ins.
+    command: uv run --frozen pytest tests/ci/test_boot_gate_broker_address_omn27589.py -q -p no:cacheprovider
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn27589-boot-gate-broker-address
+    description: Red on the unchanged workflow (the render keeps the placeholder), green on this head.
+    source: manual
+    execution_scope: hosted_and_local
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_boot_gate_broker_address_omn27589.py -q -p no:cacheprovider
+        cwd: .
