@@ -253,23 +253,26 @@ async def test_the_roll_creates_the_backing_folders_before_it_stops_the_runner(
 ) -> None:
     script = await _recreate_script(host, prefix, f"{prefix}-3", monkeypatch)
 
-    paths = " ".join(f"{root}/3/{folder}" for folder in folders)
-    created = f"sudo -n mkdir -p -- {paths}\n"
     stop = ModelRunnerDrainPolicy(wait_seconds=0).drain_then_stop('"$current"', _BUSY)
-    assert created in script
-    assert script.index(created) < script.index(stop)
+    for folder in folders:
+        created = f"sudo -n install -d -o 1001 -m 755 -- {root}/3/{folder}\n"
+        assert created in script
+        assert script.index(created) < script.index(stop)
+    temp = f"sudo -n install -d -o 1001 -m 1777 -- {root}/3/tmp\n"
+    assert temp in script
+    assert script.index(temp) < script.index(stop)
 
 
 @pytest.mark.asyncio
 async def test_the_roll_creates_no_folder_for_a_volume_under_the_data_root(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # This pool still uses an ordinary named volume with no backing folder.
+    # This pool still uses an ordinary named volume with no backing folder; only its temp folder is prepared.
     script = await _recreate_script(
         "h051", "hp051-ci-runner", "hp051-ci-runner-3", monkeypatch
     )
 
-    assert "mkdir -p --" not in script
+    assert "-m 755 --" not in script
 
 
 def _rendered_h051() -> str:
