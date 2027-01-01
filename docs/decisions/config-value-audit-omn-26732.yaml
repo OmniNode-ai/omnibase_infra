@@ -509,10 +509,10 @@ kinds:
       - {path: src/omnibase_infra/nodes/node_runner_image_roll/contract.yaml, rule: R_SRC_SHAPE, lines: [46, 49, 52]}
       - {path: src/omnibase_infra/observability/runner_health/model_runner_fleet_pool.py, rule: R_SRC_SHAPE, lines: [16]}
   ports:
-    count_lines: 4018
-    count_files: 761
+    count_lines: 4014
+    count_files: 759
     by_home:
-      contract-shape: 3800
+      contract-shape: 3796
       overlay: 218
     files:
       - {path: .env.example, rule: R_PORT_OVERLAY, lines: [51, 66, 68, 74]}
@@ -1265,8 +1265,6 @@ kinds:
       - {path: src/omnibase_infra/services/observability/agent_actions/models/model_execution_log.py, rule: R_PORT_SHAPE, lines: [75]}
       - {path: src/omnibase_infra/services/registry_api/main.py, rule: R_PORT_SHAPE, lines: [23, 149, 242]}
       - {path: src/omnibase_infra/services/registry_api/models/model_registry_instance_view.py, rule: R_PORT_SHAPE, lines: [30, 60, 64]}
-      - {path: src/omnibase_infra/services/session_registry/decision_embedder.py, rule: R_PORT_SHAPE, lines: [14, 123]}
-      - {path: src/omnibase_infra/services/session_registry/decision_search.py, rule: R_PORT_SHAPE, lines: [18, 71]}
       - {path: src/omnibase_infra/services/session_registry/model_config_graph_projector.py, rule: R_PORT_SHAPE, lines: [23, 47]}
       - {path: src/omnibase_infra/services/waitlist_signup_notifier/config.py, rule: R_PORT_SHAPE, lines: [53, 54]}
       - {path: src/omnibase_infra/topology/instances/local.yaml, rule: R_PORT_SHAPE, lines: [532, 537, 542]}
@@ -1277,10 +1275,10 @@ kinds:
       - {path: src/omnibase_infra/verification/cli.py, rule: R_PORT_SHAPE, lines: [107]}
       - {path: src/omnibase_infra/verification/probes/util_rpk_env.py, rule: R_PORT_SHAPE, lines: [11]}
   model_ids:
-    count_lines: 616
-    count_files: 189
+    count_lines: 613
+    count_files: 187
     by_home:
-      contract-shape: 300
+      contract-shape: 297
       overlay: 316
     files:
       - {path: .claude/settings.local.json, rule: R_MODEL_OVERLAY, lines: [20]}
@@ -1446,8 +1444,6 @@ kinds:
       - {path: src/omnibase_infra/services/observability/agent_actions/models/model_envelope.py, rule: R_MODEL_SHAPE, lines: [53]}
       - {path: src/omnibase_infra/services/observability/static_context_attribution/service_token_counter.py, rule: R_MODEL_SHAPE, lines: [38, 100]}
       - {path: src/omnibase_infra/services/service_llm_endpoint_health.py, rule: R_MODEL_SHAPE, lines: [217, 494]}
-      - {path: src/omnibase_infra/services/session_registry/decision_embedder.py, rule: R_MODEL_SHAPE, lines: [8, 39]}
-      - {path: src/omnibase_infra/services/session_registry/decision_search.py, rule: R_MODEL_SHAPE, lines: [18]}
       - {path: src/omnibase_infra/topics/platform_topic_suffixes.py, rule: R_MODEL_SHAPE, lines: [43, 211]}
       - {path: src/omnibase_infra/utils/util_consumer_group.py, rule: R_MODEL_SHAPE, lines: [159, 163]}
       - {path: src/omnibase_infra/validation/validation_exemptions.yaml, rule: R_MODEL_SHAPE, lines: [97, 2697, 2744, 2749, 2757, 2762, 2770, 2799, 2805, 2941, 3020, 3022, 3026, 3042, 3117]}

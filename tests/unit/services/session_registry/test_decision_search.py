@@ -8,6 +8,7 @@ Part of the Multi-Session Coordination Layer (OMN-6850, Task 14).
 from __future__ import annotations
 
 import inspect
+from collections.abc import Sequence
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -248,6 +249,19 @@ class TestDecisionSearchClientSearchRelated:
         assert results[0].score == 0.85
 
 
+class _RecordingEmbedder:
+    """Stand-in for the embedding effect's handler."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[list[str], str, str]] = []
+
+    async def embed_texts(
+        self, texts: Sequence[str], *, base_url: str, model: str
+    ) -> list[list[float]]:
+        self.calls.append((list(texts), base_url, model))
+        return [[0.1, 0.2] for _ in texts]
+
+
 @pytest.mark.unit
 class TestDecisionSearchClientUrlInjection:
     """Verify that embedding_base_url is injected at construction, not read from env."""
@@ -279,68 +293,39 @@ class TestDecisionSearchClientUrlInjection:
 
     @pytest.mark.asyncio
     async def test_embed_uses_injected_url_not_env(self) -> None:
-        """_embed sends requests to the injected URL, ignoring any env var."""
+        """_embed hands the injected URL and model to the embedder."""
         injected_url = "http://injected-embed:1234"
-        requested: dict[str, object] = {}
-
-        class _Response:
-            def raise_for_status(self) -> None:
-                pass
-
-            def json(self) -> dict[str, list[dict[str, list[float]]]]:
-                return {"data": [{"embedding": [0.1, 0.2]}]}
-
-        class _AsyncClient:
-            def __init__(self, *, timeout: float) -> None:
-                requested["timeout"] = timeout
-
-            async def __aenter__(self) -> _AsyncClient:
-                return self
-
-            async def __aexit__(
-                self,
-                exc_type: object,
-                exc: object,
-                traceback: object,
-            ) -> None:
-                pass
-
-            async def post(
-                self,
-                url: str,
-                *,
-                json: dict[str, str],
-            ) -> _Response:
-                requested["url"] = url
-                requested["json"] = json
-                return _Response()
-
+        embedder = _RecordingEmbedder()
         client = DecisionSearchClient(
             qdrant=MagicMock(),
+            embedder=embedder,
             embedding_base_url=injected_url,
-            embedding_model="Qwen3-Embedding-8B",
+            embedding_model=_TEST_EMBEDDING_MODEL,
         )
-        with (
-            patch("os.getenv", side_effect=AssertionError("env read")),
-            patch(
-                "omnibase_infra.services.session_registry.decision_search.httpx.AsyncClient",
-                _AsyncClient,
-            ),
-        ):
+        with patch("os.getenv", side_effect=AssertionError("env read")):
             result = await client._embed("test text")
 
         assert result == [0.1, 0.2]
-        assert requested["url"] == f"{injected_url}/v1/embeddings"
-        assert requested["json"] == {
-            "input": "test text",
-            "model": _TEST_EMBEDDING_MODEL,
-        }
+        assert embedder.calls == [(["test text"], injected_url, _TEST_EMBEDDING_MODEL)]
 
     @pytest.mark.asyncio
-    async def test_embed_raises_on_empty_url_without_embedder(self) -> None:
-        """_embed fails fast when no custom embedder and URL is empty."""
+    async def test_embed_raises_without_embedder(self) -> None:
+        """_embed sends nothing of its own when no embedder is injected."""
         client = DecisionSearchClient(
-            qdrant=MagicMock(), embedder=None, embedding_model=_TEST_EMBEDDING_MODEL
+            qdrant=MagicMock(),
+            embedding_base_url=_TEST_EMBEDDING_URL,
+            embedding_model=_TEST_EMBEDDING_MODEL,
+        )
+        with pytest.raises(ValueError, match="no embedder"):
+            await client._embed("test text")
+
+    @pytest.mark.asyncio
+    async def test_embed_raises_on_empty_url(self) -> None:
+        """_embed fails fast when the injected embedder has no URL to use."""
+        client = DecisionSearchClient(
+            qdrant=MagicMock(),
+            embedder=_RecordingEmbedder(),
+            embedding_model=_TEST_EMBEDDING_MODEL,
         )
         with pytest.raises(ValueError, match="embedding_base_url is empty"):
             await client._embed("test text")

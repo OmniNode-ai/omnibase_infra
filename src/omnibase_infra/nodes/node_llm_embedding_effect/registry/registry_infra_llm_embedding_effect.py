@@ -31,13 +31,12 @@ Related:
 
 from __future__ import annotations
 
-import logging
 from typing import TYPE_CHECKING
+
+from omnibase_infra.protocols.protocol_text_embedder import ProtocolTextEmbedder
 
 if TYPE_CHECKING:
     from omnibase_core.models.container.model_onex_container import ModelONEXContainer
-
-logger = logging.getLogger(__name__)
 
 
 class RegistryInfraLlmEmbeddingEffect:
@@ -47,24 +46,8 @@ class RegistryInfraLlmEmbeddingEffect:
     dependencies with the ONEX container.
 
     Class Methods:
-        register: Register with default/environment-based configuration.
         register_openai_compatible: Register OpenAI-compatible handler.
     """
-
-    @staticmethod
-    def register(container: ModelONEXContainer) -> None:  # stub-ok
-        """Register embedding handler dependencies with default configuration.
-
-        Args:
-            container: ONEX dependency injection container.
-
-        Raises:
-            NotImplementedError: Always. Use ``register_openai_compatible()``
-                instead.
-        """
-        raise NotImplementedError(
-            "register() is not implemented. Use register_openai_compatible() instead."
-        )
 
     @staticmethod
     async def register_openai_compatible(
@@ -90,15 +73,14 @@ class RegistryInfraLlmEmbeddingEffect:
         if container.service_registry is None:
             return
 
-        await container.service_registry.register_instance(
-            interface=HandlerEmbeddingOpenaiCompatible,
-            instance=HandlerEmbeddingOpenaiCompatible(target_name=target_name),
-            scope=EnumInjectionScope.GLOBAL,
-        )
-        logger.info(
-            "Registered OpenAI-compatible embedding handler: %s",
-            target_name,
-        )
+        handler = HandlerEmbeddingOpenaiCompatible(target_name=target_name)
+        # Callers outside this node resolve the shared protocol (OMN-20295).
+        for interface in (HandlerEmbeddingOpenaiCompatible, ProtocolTextEmbedder):
+            await container.service_registry.register_instance(
+                interface,  # type: ignore[type-abstract]  # Protocol used as DI key
+                handler,
+                EnumInjectionScope.GLOBAL,
+            )
 
 
 __all__ = ["RegistryInfraLlmEmbeddingEffect"]

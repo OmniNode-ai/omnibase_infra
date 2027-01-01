@@ -1595,7 +1595,6 @@ src/omnibase_infra/services/retry_worker/models/model_retry_result.py
 src/omnibase_infra/services/retry_worker/service_retry_worker.py
 src/omnibase_infra/services/routing_api/__init__.py
 src/omnibase_infra/services/routing_api/routes.py
-src/omnibase_infra/services/service_auto_eval_runner.py
 src/omnibase_infra/services/service_circuit_breaker_event_publisher.py
 src/omnibase_infra/services/service_llm_endpoint_health.py
 src/omnibase_infra/services/service_node_introspection.py
@@ -1604,8 +1603,6 @@ src/omnibase_infra/services/service_timeout_emitter.py
 src/omnibase_infra/services/service_timeout_scanner.py
 src/omnibase_infra/services/service_topic_catalog.py
 src/omnibase_infra/services/session_registry/__init__.py
-src/omnibase_infra/services/session_registry/decision_embedder.py
-src/omnibase_infra/services/session_registry/decision_projector.py
 src/omnibase_infra/services/session_registry/decision_search.py
 src/omnibase_infra/services/session_registry/enum_node_label.py
 src/omnibase_infra/services/session_registry/enum_relationship_type.py
