@@ -37,8 +37,8 @@ class HandlerBusWatch:
 
     @property
     def handler_category(self) -> EnumHandlerTypeCategory:
-        """A deterministic decision, no I/O."""
-        return EnumHandlerTypeCategory.COMPUTE
+        """Effect: this module also holds the bus that reconnects or exits."""
+        return EnumHandlerTypeCategory.EFFECT
 
     def handle(
         self, request: ModelEventBusRecoveryState
