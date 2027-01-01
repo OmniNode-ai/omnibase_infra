@@ -251,56 +251,23 @@ async def wire_infrastructure_services(
     services_registered: list[str] = []
 
     try:
-        # Create RegistryPolicy instance
-        policy_registry = RegistryPolicy()
-
-        # Register with container using type interface (global scope = singleton)
-        await container.service_registry.register_instance(
-            interface=RegistryPolicy,
-            instance=policy_registry,
-            scope=EnumInjectionScope.GLOBAL,
-            metadata={
-                "description": "ONEX policy plugin registry",
-                "version": str(SEMVER_DEFAULT),
-            },
-        )
-
-        services_registered.append("RegistryPolicy")
-        logger.debug("Registered RegistryPolicy in container (global scope)")
-
-        # Create RegistryProtocolBinding instance
-        handler_registry = RegistryProtocolBinding()
-
-        # Register with container using type interface (global scope = singleton)
-        await container.service_registry.register_instance(
-            interface=RegistryProtocolBinding,
-            instance=handler_registry,
-            scope=EnumInjectionScope.GLOBAL,
-            metadata={
-                "description": "ONEX protocol handler binding registry",
-                "version": str(SEMVER_DEFAULT),
-            },
-        )
-
-        services_registered.append("RegistryProtocolBinding")
-        logger.debug("Registered RegistryProtocolBinding in container (global scope)")
-
-        # Create RegistryCompute instance
-        compute_registry = RegistryCompute()
-
-        # Register with container using type interface (global scope = singleton)
-        await container.service_registry.register_instance(
-            interface=RegistryCompute,
-            instance=compute_registry,
-            scope=EnumInjectionScope.GLOBAL,
-            metadata={
-                "description": "ONEX compute plugin registry",
-                "version": str(SEMVER_DEFAULT),
-            },
-        )
-
-        services_registered.append("RegistryCompute")
-        logger.debug("Registered RegistryCompute in container (global scope)")
+        # Global scope = singleton, each registered under its own class.
+        for interface, description in (
+            (RegistryPolicy, "ONEX policy plugin registry"),
+            (RegistryProtocolBinding, "ONEX protocol handler binding registry"),
+            (RegistryCompute, "ONEX compute plugin registry"),
+        ):
+            await container.service_registry.register_instance(
+                interface=interface,
+                instance=interface(),
+                scope=EnumInjectionScope.GLOBAL,
+                metadata={
+                    "description": description,
+                    "version": str(SEMVER_DEFAULT),
+                },
+            )
+            services_registered.append(interface.__name__)
+            logger.debug("Registered %s in container", interface.__name__)
 
         # Register ProtocolTopicRegistry (OMN-5839)
         from omnibase_infra.topics.registry_topic_registry import (
@@ -309,6 +276,15 @@ async def wire_infrastructure_services(
 
         await RegistryTopicRegistry.register(container)
         services_registered.append("ProtocolTopicRegistry")
+
+        # The embedding effect's handler, resolved by the vector store handlers
+        # through ProtocolTextEmbedder (OMN-20295).
+        from omnibase_infra.nodes.node_llm_embedding_effect.registry import (
+            RegistryInfraLlmEmbeddingEffect,
+        )
+
+        await RegistryInfraLlmEmbeddingEffect.register_openai_compatible(container)
+        services_registered.append("ProtocolTextEmbedder")
 
     except AttributeError as e:
         # Container missing service_registry or registration method

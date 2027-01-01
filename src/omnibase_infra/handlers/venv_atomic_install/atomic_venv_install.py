@@ -598,22 +598,20 @@ def run_command(
     if stage_dir is None:
         _say(f"ERROR: {command} needs a stage dir.", file=sys.stderr)
         return EXIT_USAGE
-    if command == "finalize":
+    if command in ("finalize", "sweep"):
         if not stage_dir.is_absolute():
-            _say("ERROR: finalize needs an absolute stage dir.", file=sys.stderr)
+            _say(f"ERROR: {command} needs an absolute stage dir.", file=sys.stderr)
             return EXIT_USAGE
-        prune_git_checkouts(stage_dir)
-        try:
-            shutil.rmtree(stage_dir)
-        except FileNotFoundError:
-            pass
-        except OSError as exc:
-            _say(f"cannot remove {stage_dir}: {exc}", file=sys.stderr)
-        return _sweep_and_report(stage_dir.parent, lock_held, lock_timeout_s)
-    if command == "sweep":
-        if not stage_dir.is_absolute():
-            _say("ERROR: sweep needs an absolute stage dir.", file=sys.stderr)
-            return EXIT_USAGE
+        if command == "finalize":
+            try:
+                # Its own removal waits for the lock too, not only the sweep.
+                with _hold_venv_lock(stage_dir.parent, lock_held, lock_timeout_s):
+                    prune_git_checkouts(stage_dir)
+                    shutil.rmtree(stage_dir)
+            except FileNotFoundError:
+                pass
+            except (VenvLockBusyError, OSError) as exc:
+                _say(f"cannot remove {stage_dir}: {exc}", file=sys.stderr)
         return _sweep_and_report(stage_dir.parent, lock_held, lock_timeout_s)
     if command == "rollback":
         return rollback_stage(stage_dir)
