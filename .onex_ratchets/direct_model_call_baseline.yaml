@@ -85,24 +85,6 @@ entries:
     target: scripts/edge_delegation_worker/local_model_bridge.py::run_chat_completion
     ticket: OMN-20295
     expires: '2026-12-31'
-  - path: src/omnibase_infra/nodes/node_vector_store_effect/handlers/handler_vector_search.py
-    kind: http
-    symbol: HandlerVectorSearch._generate_embeddings
-    target: http
-    ticket: OMN-20295
-    expires: '2026-12-31'
-  - path: src/omnibase_infra/nodes/node_vector_store_effect/handlers/handler_vector_upsert.py
-    kind: http
-    symbol: HandlerVectorUpsert._generate_embeddings
-    target: http
-    ticket: OMN-20295
-    expires: '2026-12-31'
-  - path: src/omnibase_infra/services/session_registry/decision_search.py
-    kind: http
-    symbol: DecisionSearchClient._embed
-    target: http
-    ticket: OMN-20295
-    expires: '2026-12-31'
   - path: tests/ci/test_c13_customer_local_probe_omn19179.py
     kind: call_via
     symbol: test_a_public_model_host_exits_could_not_run

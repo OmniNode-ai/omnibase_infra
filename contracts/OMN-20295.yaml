@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: MIT
 schema_version: 1.0.0
 ticket_id: OMN-20295
-title: Remove unused modules that call a model server, and plant a call the gate refuses
-summary: 'Removes three modules with no importer, entry point or skill naming them outside their own tests, their tests, and the lines that named them in the ratchet lists. Adds a planted-call test for the direct-model-call gate in this repository.'
+title: Move the embedding calls behind the embedding effect and remove unused model call modules
+summary: 'Removes three unused modules that call a model server. Moves the embedding calls of the two vector store handlers and of the decision search client behind the embedding effect handler, through ProtocolTextEmbedder. Removes the three moved sites from the direct-model-call baseline. The core pin whose policy names the remaining sites is not part of this change yet; it needs a released core dev tag. Adds a planted-call test for the gate in this repository.'
 delivers:
   - AC1
 is_seam_ticket: false
@@ -28,6 +28,14 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_direct_model_call_planted_omn20295.py -q --no-cov
+        cwd: .
+  - id: dod-omn20295-infra-embed-through-effect
+    description: Wires the real vector store contract against a container prepared by wire_infrastructure_services and runs both handlers; the requests leave through the embedding effect handler, with its transport and Qdrant replaced.
+    source: manual
+    execution_scope: hosted_and_local
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/test_vector_store_embedding_wiring_omn20295.py -q --no-cov
         cwd: .
   - id: dod-omn20295-deploy-modules-absent
     description: Deploy check. At the checked commit the repository serves decision_search.py and neither of the removed session registry modules.
