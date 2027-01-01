@@ -1,0 +1,26 @@
+{
+  "branch_coverage_pct": 39.5,
+  "candidate_count": 3,
+  "coverage_target": 80.0,
+  "handler_module": "omnibase_infra.nodes.node_llm_embedding_effect.handlers.handler_embedding_openai_compatible",
+  "handler_module_sha256": "sha256:355e369b8c5c2b7d24aa0b24ecaa6038d072d56d14659312666d020b6c97c0a7",
+  "meets_target": false,
+  "node_id": "omnibase_infra.nodes.node_llm_embedding_effect",
+  "receipt_schema": "adequacy_receipt.v1",
+  "recorded_at": "2027-01-01T07:39:16.536528+00:00",
+  "recorder_schema": "adequacy_receipt.v1",
+  "selected_count": 2,
+  "selected_input_hashes": [
+    "sha256:940e6230cf20ce067abd33cdff5ce983394d86d9b41efc7bf82e61c098639c71",
+    "sha256:7ceebf82f8e2e5b032bf193f2ca0a540fec7db47a6235b860cd94adbdb19886b"
+  ],
+  "uncovered_waiver": {
+    "reason": "OMN-20295 hand-flip: handle(request) is added and returns execute(request); execute, initialize, shutdown and the properties are preserved base_ref to HEAD, re-derived from git by the canonical-shape ratchet, and the parity tests compare handle with execute. The corpus does not reach the other branches of the module.",
+    "uncovered_branch_count": 12
+  },
+  "volatile_mask": [
+    "latency_ms",
+    "timestamp",
+    "backend_result.duration_ms"
+  ]
+}
