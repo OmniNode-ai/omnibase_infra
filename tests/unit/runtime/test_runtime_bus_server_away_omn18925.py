@@ -10,6 +10,9 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import subprocess
+import sys
+from pathlib import Path
 from typing import cast
 from unittest.mock import AsyncMock, MagicMock
 
@@ -241,6 +244,56 @@ async def test_liveness_reads_the_recovery_state(
         assert await live_status(bus) == 503  # lost, and nothing retrying
     finally:
         await bus.close()
+
+
+async def outage_until_the_process_ends() -> None:
+    """Child process: only the supervisor loop acts, and the exit is the real one."""
+    bus, *_ = make_watched_bus()
+    bus._recovery_policy = bus._recovery_policy.model_copy(
+        update={
+            "empty_assignment_check_seconds": 0.01,
+            "lost_broker_exit_after_seconds": 900.0,
+        }
+    )
+    now = [0.0]
+    bus._clock = lambda: now[0]
+    with pytest.MonkeyPatch.context() as patch:
+        server = fake_kafka(patch, bus)
+        await bus.start()
+        server.up = False
+        with pytest.raises(InfraConnectionError):
+            await bus.publish("events", None, b"x")
+        dead = bus._recovery_task
+        assert dead is not None
+        dead.cancel()
+        async with asyncio.timeout(5):
+            while bus._recovery_task is dead or bus._recovery_task is None:
+                await asyncio.sleep(0.01)
+        assert not bus._recovery_task.done()
+        print("worker-restarted", flush=True)
+        now[0] = 900.0
+        await asyncio.sleep(5)
+    print("process-still-alive", flush=True)
+
+
+def test_the_supervisor_loop_restarts_the_worker_and_ends_the_process() -> None:
+    child = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import asyncio; "
+            f"from {__name__} import outage_until_the_process_ends as run; "
+            "asyncio.run(run())",
+        ],
+        cwd=Path(__file__).resolve().parents[3],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert child.stdout.split() == ["worker-restarted"], child.stderr[-4000:]
+    assert "has not recovered Kafka" in child.stderr, child.stderr[-4000:]
+    assert child.returncode == 1
 
 
 def test_the_kernel_builds_the_watched_bus() -> None:
