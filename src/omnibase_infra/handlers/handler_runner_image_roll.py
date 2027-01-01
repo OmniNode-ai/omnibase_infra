@@ -112,8 +112,10 @@ for entry in "$1"/*; do
 done
 test -n "$found"
 """
+# A failed copy must end the script before the entry is filed: the roll recreates the runner on exit 0.
 _STAGE_REGISTRATION = (
-    _REGISTRATION_LOOKUP
+    "set -euo pipefail\n"
+    + _REGISTRATION_LOOKUP
     + f"""rm -rf -- "$1/$4.tmp"
 mkdir -- "$1/$4.tmp"
 cp -p -- "$found/.runner" "$found/.credentials" "$1/$4.tmp/"

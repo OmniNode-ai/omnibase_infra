@@ -371,6 +371,37 @@ def test_without_the_copy_the_entrypoint_restores_nothing(tmp_path: Path) -> Non
     assert restored == ""
 
 
+@pytest.mark.parametrize("state", ["running", "exited"])
+def test_a_failed_copy_stops_the_roll_before_the_recreate(
+    tmp_path: Path, state: str
+) -> None:
+    """The known bad copy: every ``cp`` fails, as on a full credential volume."""
+    _entry(tmp_path / "volume", OLD_KEY)
+    _, request = _host_and_request(tmp_path, state, ("self-hosted",), dry_run=False)
+    cp = tmp_path / "bin/cp"
+    cp.write_text("#!/bin/sh\necho 'cp: No space left on device' >&2\nexit 1\n")
+    cp.chmod(0o755)
+    host = _Recreating(tmp_path, state)
+
+    result = asyncio.run(
+        host._roll(
+            request,
+            targets=(RUNNER,),
+            image_tag="runner:new",
+            token=NO_HANDLE,
+            org="example-org",
+            token_vars=(),
+            relabelled=frozenset({RUNNER}),
+        )
+    )
+
+    assert result.success is False
+    assert result.error_message is not None
+    assert "could not keep the cached registration" in result.error_message
+    assert host.restored is None
+    assert not (tmp_path / "volume" / NEW_KEY).exists()
+
+
 def test_a_runner_not_recreated_keeps_no_copy(tmp_path: Path) -> None:
     _entry(tmp_path / "volume", OLD_KEY)
 
