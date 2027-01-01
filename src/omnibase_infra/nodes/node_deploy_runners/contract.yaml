@@ -63,7 +63,22 @@ handler_routing:
         name: ModelRunnerEphemeralCompletionRequest
         module: omnibase_infra.models.model_runner_ephemeral_completion_request
       output_events: [ModelRunnerEphemeralCompletionResult]
+    - operation: runner.jobs-at-once.read
+      handler:
+        name: HandlerRunnerJobsAtOnce
+        module: omnibase_infra.handlers.handler_runner_jobs_at_once
+      event_model:
+        name: ModelRunnerJobsAtOnceRequest
+        module: omnibase_infra.models.model_runner_jobs_at_once_request
+      output_events: [ModelRunnerJobsAtOnceResult]
+# OMN-26093: a fleet row's jobs_at_once_from_store asks for its count of jobs at once from the settings store, read at
+# deploy time under <HOST>_RUNNER_JOBS_AT_ONCE. No number is written here or in the fleet config.
+runner_jobs_at_once:
+  store_timeout_seconds: 10
+  ssh_timeout_seconds: 40
 capabilities:
+  - name: runner.jobs-at-once.read
+    description: Answer how many runners a deploy stands up on a host, from the settings store where the pool is named for it, and refuse by the key's name when the store gives no usable number (OMN-26093).
   - name: runner.tmp.prepare
     description: Prepare normalized Compose TMPDIR bind sources and refuse failed readback.
   - name: runner.hook-mount.check

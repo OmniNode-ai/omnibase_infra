@@ -27,6 +27,9 @@ from omnibase_infra.models.model_deploy_runners_result import ModelDeployRunners
 from omnibase_infra.models.model_runner_lab_host_table_policy import (
     ModelRunnerLabHostTablePolicy,
 )
+from omnibase_infra.observability.runner_health.model_runner_fleet_config import (
+    load_runner_fleet_config,
+)
 from omnibase_infra.runtime.auto_wiring.discovery import discover_contracts_from_paths
 from omnibase_infra.runtime.auto_wiring.handler_wiring import wire_from_manifest
 from omnibase_infra.runtime.message_dispatch_engine import MessageDispatchEngine
@@ -46,6 +49,10 @@ args = sys.argv[1:]
 if tool == "uv":
     args = args[args.index("python") + 1:]
     os.execv(os.environ["TMP_NODE_PYTHON"], [os.environ["TMP_NODE_PYTHON"], *args])
+# OMN-26093: the settings store answers with every declared h053 runner; the read is no host effect under test.
+if tool == "ssh" and "RUNNER_JOBS_AT_ONCE=" in args[-1]:
+    print("export RUNNER_JOBS_AT_ONCE=" + os.environ["TMP_JOBS_AT_ONCE"])
+    sys.exit(0)
 state_path = Path(os.environ["TMP_HOST_STATE"])
 state = json.loads(state_path.read_text())
 # OMN-26098: the lab host table copy is not a TMPDIR bind; its sudo calls stay out of the bind counts.
@@ -118,6 +125,12 @@ elif tool == "stat":
 else:
     sys.exit("unsupported host tool " + tool)
 """
+
+
+def _every_declared_h053_runner() -> int:
+    fleet = load_runner_fleet_config(ROOT / "config/runner_fleet.yaml")
+    row = next(h for h in fleet.hosts if h.host == "h053")
+    return row.expected_count + sum(pool.expected_count for pool in row.pools)
 
 
 @pytest.fixture
@@ -194,6 +207,7 @@ main "$@"
         "TMP_HOST_STATE": str(state),
         "TMP_HOST_CALLS": str(calls),
         "TMP_NODE_PYTHON": sys.executable,
+        "TMP_JOBS_AT_ONCE": str(_every_declared_h053_runner()),
         "ONEX_STATE_DIR": str(state.parent / "node-state"),
     }
     return subprocess.run(

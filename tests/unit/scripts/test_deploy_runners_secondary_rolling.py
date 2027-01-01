@@ -42,6 +42,14 @@ def _ip_addressed_ci_pool() -> tuple[str, str]:
     )
 
 
+def _stored_jobs_at_once() -> int:
+    """Every declared runner of the host whose general pool takes its job count from the store."""
+    host = next(
+        h for h in load_runner_fleet_config(FLEET).hosts if h.jobs_at_once_from_store
+    )
+    return host.expected_count + sum(pool.expected_count for pool in host.pools)
+
+
 @pytest.fixture
 def h202() -> str:
     return _ip_addressed_ci_pool()[0]
@@ -57,7 +65,11 @@ def _installer(
     for command in ("ssh", "rsync", "docker", "gh"):
         stub = bin_dir / command
         stub.write_text(
-            '#!/bin/sh\nprintf "%s\\n" "${0##*/}" >> "$ROLL_TEST_PROBE"\nexit 89\n'
+            "#!/bin/sh\n"
+            # OMN-26093: a general pool whose job count the settings store holds is read before anything else; the
+            # store answers with every declared runner of that host. Every other call still fails and is recorded.
+            'case "$*" in *RUNNER_JOBS_AT_ONCE=*) echo "export RUNNER_JOBS_AT_ONCE=$ROLL_TEST_JOBS"; exit 0 ;; esac\n'
+            'printf "%s\\n" "${0##*/}" >> "$ROLL_TEST_PROBE"\nexit 89\n'
         )
         stub.chmod(0o755)
     uv = bin_dir / "uv"
@@ -71,6 +83,7 @@ def _installer(
             "PATH": f"{bin_dir}:{os.environ['PATH']}",
             "RUNNER_FLEET_CONFIG_PATH": str(FLEET),
             "ROLL_TEST_PROBE": str(probe),
+            "ROLL_TEST_JOBS": str(_stored_jobs_at_once()),
             "ROLL_TEST_PYTHON": sys.executable,
             "PYTHONPATH": str(ROOT / "src"),
             "ONEX_STATE_DIR": str(tmp_path / "state"),

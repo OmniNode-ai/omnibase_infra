@@ -588,7 +588,7 @@ fi
 if [[ -n "${TARGET_HOST}" && "${TARGET_HOST}" != "${RUNNER_HOST}" ]]; then
     SECONDARY_HOST=true
     RUNNER_NAME_PREFIX="$(runner_host_field "${TARGET_HOST}" runner_name_prefix)"
-    RUNNER_COUNT="$(runner_host_field "${TARGET_HOST}" expected_count)"
+    counts="$(uv run --frozen --project "${REPO_ROOT}" python -m omnibase_infra.nodes.node_deploy_runners.runtime_runner_jobs_at_once "${RUNNER_FLEET_CONFIG}" "${TARGET_HOST}" "${TARGET_POOL}")" || exit 1; DECLARED_COUNT="${counts% *}"; RUNNER_COUNT="${counts#* }"
     RUNNER_HOST_ARCH="$(runner_host_field "${TARGET_HOST}" arch)"
     if [[ -n "${TARGET_POOL}" ]]; then
         RUNNER_NAME_PREFIX="$(runner_pool_field "${TARGET_HOST}" "${TARGET_POOL}" runner_name_prefix)"
@@ -1594,10 +1594,10 @@ fleet_services() {
         | tr -d ' :' || true)
     local count
     count=$(printf '%s\n' "${names}" | grep -c . || true)
-    if [[ "${count}" -ne "${RUNNER_COUNT}" ]]; then
-        err "compose declares ${count} ${COMPOSE_SERVICE_PREFIX}-N services but config/runner_fleet.yaml expects ${RUNNER_COUNT}; refusing to roll against a disagreeing fleet definition."
+    if [[ "${count}" -ne "${DECLARED_COUNT:-${RUNNER_COUNT}}" ]]; then
+        err "compose declares ${count} ${COMPOSE_SERVICE_PREFIX}-N services but config/runner_fleet.yaml expects ${DECLARED_COUNT:-${RUNNER_COUNT}}; refusing to roll against a disagreeing fleet definition."
     fi
-    printf '%s\n' "${names}"
+    printf '%s\n' "${names}" | awk -F- -v max="${RUNNER_COUNT}" '$NF + 0 <= max'
 }
 
 github_runner_state() {
@@ -2619,7 +2619,7 @@ main() {
         # OMN-26105: no --token-file is allowed. The roll then recreates only runners whose credential volume holds a
         # cached registration and refuses any other naming --token-file (HandlerRunnerImageRoll).
         [[ -z "${TOKEN_FILE}" ]] || SECONDARY_HOST=false ensure_runner_tmp_dirs >&2 || err "runner group check refused; no runner was registered."
-        jq -n --arg host "${RUNNER_HOST}" --arg prefix "${RUNNER_NAME_PREFIX}" --arg repo_root "${REPO_ROOT}" --arg fleet_config "${RUNNER_FLEET_CONFIG}" --arg token_path "${TOKEN_FILE}" --arg only "${ROLL_ONLY}" --arg limit "${ROLL_LIMIT}" --arg lab_host_table_projection "${RUNNER_LAB_HOST_TABLE_PROJECTION:-}" --arg registry_snapshot "${RUNNER_REGISTRY_SNAPSHOT:-}" --arg drain_wait_seconds "${ROLL_DRAIN_WAIT_SECONDS:-0}" --argjson dry_run "${DRY_RUN}" --argjson skip_build "${SKIP_BUILD}" '$ARGS.named | .limit |= tonumber | .drain_wait_seconds |= tonumber | if .token_path == "" then del(.token_path) else . end' |
+        jq -n --arg host "${RUNNER_HOST}" --arg prefix "${RUNNER_NAME_PREFIX}" --arg repo_root "${REPO_ROOT}" --arg fleet_config "${RUNNER_FLEET_CONFIG}" --arg token_path "${TOKEN_FILE}" --arg only "${ROLL_ONLY}" --arg limit "${ROLL_LIMIT}" --arg lab_host_table_projection "${RUNNER_LAB_HOST_TABLE_PROJECTION:-}" --arg registry_snapshot "${RUNNER_REGISTRY_SNAPSHOT:-}" --arg drain_wait_seconds "${ROLL_DRAIN_WAIT_SECONDS:-0}" --argjson running_count "${RUNNER_COUNT}" --argjson dry_run "${DRY_RUN}" --argjson skip_build "${SKIP_BUILD}" '$ARGS.named | .limit |= tonumber | .drain_wait_seconds |= tonumber | if .token_path == "" then del(.token_path) else . end' |
             uv run --frozen --project "${REPO_ROOT}" python -c 'from omnibase_infra.cli.cli_node import run_node_by_name; run_node_by_name()' node_runner_image_roll --contract "${REPO_ROOT}/src/omnibase_infra/nodes/node_runner_image_roll/contract.yaml" --input /dev/stdin --backend event_bus=inmemory --timeout 9600 --state-root "${ONEX_STATE_DIR:-${REPO_ROOT}/.onex_state}/runner-image-roll"
         return
     fi

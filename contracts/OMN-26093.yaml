@@ -6,6 +6,16 @@ summary: >-
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
+context:
+  ac_binding_provenance:
+    dod-omn26093-ac6-jobs-at-once-setting:
+      - label: AC6
+        criterion_hash: 07451d78a61ebb357324a4377aa539c123af3a3716d1231c542fb569c1be2843
+        proposed_by: lane=hp053nvme-2140
+        accepted_by: lane=accept3-1935
+        accepted_at: "2026-12-26T20:19:13Z"
+delivers:
+  - "AC6"
 requirements:
   - id: "req-omn26093-nvme-job-dirs"
     statement: "The hp053-ci-runner pool keeps its job directory, TMPDIR and caches on the NVMe, declared in the compose and the fleet config, so Repo Scripts Tests fits its budget."
@@ -13,6 +23,12 @@ requirements:
       - id: "AC1"
         statement: >-
           AC1: the hp053-ci-runner compose and runner_fleet config in omnibase_infra dev declare each runner's job directory, TMPDIR and caches as bind mounts under /mnt/h053-nvme/runners/hp053-ci-runner/N/ with no job path on the root volume, and the pool's tests assert it -- falsifier: `uv run pytest tests/ci/test_hp053_pool_in_memory_omn19998.py tests/unit/observability/runner_health/test_runner_fleet_config.py -q` passes on a compose that still names /data/scratch/runners or a tmpfs for _work
+  - id: "req-omn26093-jobs-at-once-setting"
+    statement: "How many test jobs run at once on a lab machine is a settings store value."
+    acceptance:
+      - id: "AC6"
+        statement: >-
+          AC6: isolated: on a lab machine whose runner fleet row asks for it, the number of test jobs that may run at once is a value the runner deploy reads from the settings store under a name for that machine, and a deploy that cannot read it refuses naming that value -- falsifier: uv run pytest tests/unit/scripts/test_deploy_runners_jobs_at_once_omn26093.py -q fails at the merge base and passes on the change
 evidence_requirements:
   - kind: "tests"
     description: "The pool compose and fleet config declare the NVMe binds; the deploy's directory effect creates every bind under the declared root runner-owned and leaves other binds alone."
@@ -65,6 +81,14 @@ dod_evidence:
     checks:
       - check_type: "command"
         check_value: "bash -c 'python3 \"$OMNI_PLUGIN_ROOT/skills/lane-brief/scripts/lane_brief.py\" grep installed=h053 | grep hp053-ci-runner | grep OMN-26093'"
+        cwd: "."
+  - id: "dod-omn26093-ac6-jobs-at-once-setting"
+    description: "AC6: the deploy takes the general pool's count from the stored value and refuses by name when there is none."
+    source: "manual"
+    binds_ac: ["AC6"]
+    checks:
+      - check_type: "test_passes"
+        check_value: "env -u OMNI_HOME uv run --frozen pytest tests/unit/scripts/test_deploy_runners_jobs_at_once_omn26093.py -q -n 0 --no-cov"
         cwd: "."
 emergency_bypass:
   enabled: false
