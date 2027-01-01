@@ -161,8 +161,11 @@ def host(tmp_path: Path) -> tuple[Path, Path, Path]:
 
 
 def deploy(
-    host: tuple[Path, Path, Path], *flags: str
+    host: tuple[Path, Path, Path],
+    *flags: str,
+    host_flags: tuple[str, ...] = ("--host=h053",),
 ) -> subprocess.CompletedProcess[str]:
+    """Run the shipped script against the modeled host; ``host_flags=()`` is the primary runner host."""
     bindir, state, calls = host
     # Keep the real main and secondary_deploy; replace unrelated deployment
     # edges so no build, registry write, unit install or runner restart runs.
@@ -191,13 +194,15 @@ main "$@"
         **os.environ,
         "PATH": f"{bindir}:{os.environ['PATH']}",
         "HOME": str(state.parent),
+        # The primary host's directory is a fixed operator path unless this says otherwise.
+        "RUNNER_HOST_HOME": str(state.parent),
         "TMP_HOST_STATE": str(state),
         "TMP_HOST_CALLS": str(calls),
         "TMP_NODE_PYTHON": sys.executable,
         "ONEX_STATE_DIR": str(state.parent / "node-state"),
     }
     return subprocess.run(
-        ["bash", str(harness), "--host=h053", "--skip-build", *flags],
+        ["bash", str(harness), *host_flags, "--skip-build", *flags],
         cwd=ROOT,
         env=env,
         capture_output=True,

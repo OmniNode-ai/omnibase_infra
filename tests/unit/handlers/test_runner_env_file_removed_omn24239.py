@@ -233,3 +233,59 @@ def test_a_commented_signing_key_is_no_assignment_and_the_store_is_never_asked(
     assert result.success is True, result.error_message
     assert env.read_bytes().decode() == "A=1\n# " + SECRET_LINE
     assert not any(READER in command for command in lab.commands)
+
+
+# Drift cause host-drift:h201:env-file-placed:host-env: h201's file held a registration token from 2026-11-23 beside
+# names the store serves, so no converge could ever remove it. The installer hands a fresh token to every command that
+# needs one on stdin, and GitHub expires a registration token after an hour.
+TOKEN_LINE = "RUNNER_TOKEN=registration-token-a\n"
+
+
+def test_a_stale_registration_token_does_not_keep_the_file(
+    lab: LocalHostHandler, compose: Path
+) -> None:
+    _projection(lab.home)
+    _reader(lab.home, READER_OK)
+    _env_file(
+        lab.home,
+        TOKEN_LINE + "DEPLOY_RUNNER_TOKEN=registration-token-b\n" + SERVED_TEXT,
+    )
+
+    result = asyncio.run(lab.handle(_request(lab.home, compose)))
+
+    assert result.success is True, result.error_message
+    assert not (lab.home / ENV_FILE).exists()
+
+
+def test_a_token_line_stays_with_the_file_when_the_store_does_not_answer(
+    lab: LocalHostHandler, compose: Path
+) -> None:
+    _projection(lab.home)
+    _reader(lab.home, READER_REFUSES)
+    env = _env_file(lab.home, TOKEN_LINE + SERVED_TEXT)
+
+    result = asyncio.run(lab.handle(_request(lab.home, compose)))
+
+    assert result.success is True, result.error_message
+    assert env.read_bytes().decode() == TOKEN_LINE + SERVED_TEXT
+
+
+def test_a_token_line_does_not_carry_a_hand_placed_line_away(
+    lab: LocalHostHandler, compose: Path
+) -> None:
+    _projection(lab.home)
+    _reader(lab.home, READER_OK)
+    env = _env_file(lab.home, TOKEN_LINE + "A=1\n")
+
+    result = asyncio.run(lab.handle(_request(lab.home, compose)))
+
+    assert result.success is True, result.error_message
+    assert env.read_bytes().decode() == TOKEN_LINE + "A=1\n"
+
+
+def test_held_names_leaves_out_the_installer_supplied_token_names() -> None:
+    assert POLICY.held_names(TOKEN_LINE + "export DEPLOY_RUNNER_TOKEN=y\n") == ()
+    assert POLICY.held_names(TOKEN_LINE + "UV_HTTP_TIMEOUT=30\n") == (
+        "UV_HTTP_TIMEOUT",
+    )
+    assert POLICY.held_names("OTHER_RUNNER_TOKEN=z\n") is None

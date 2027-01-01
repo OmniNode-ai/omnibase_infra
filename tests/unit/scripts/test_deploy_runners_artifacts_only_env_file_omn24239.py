@@ -96,8 +96,36 @@ def test_artifacts_only_dry_run_touches_nothing(host) -> None:
     assert not calls.exists()
 
 
-def test_the_script_branch_calls_the_preparation_on_a_secondary_host_only() -> None:
-    """The seam with the script: this fails when the branch loses the call or the secondary-host guard."""
+def test_artifacts_only_removes_the_primary_hosts_env_file(host) -> None:
+    """Drift cause host-drift:h201:env-file-placed:host-env: no installer path converged the primary host's file."""
+    env_file = _arrange(
+        host, reader=STORE_ANSWERS, env_text="RUNNER_TOKEN=stale\n" + HELD
+    )
+    result = deploy(host, "--artifacts-only", host_flags=())
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not env_file.exists()
+
+
+def test_artifacts_only_leaves_the_primary_hosts_file_when_the_store_does_not_answer(
+    host,
+) -> None:
+    env_file = _arrange(host, reader=STORE_REFUSES)
+    result = deploy(host, "--artifacts-only", host_flags=())
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert env_file.read_text(encoding="utf-8") == (
+        "GITHUB_ORG_URL=a\nUV_HTTP_TIMEOUT=300\n"
+    )
+
+
+def test_artifacts_only_dry_run_touches_nothing_on_the_primary_host(host) -> None:
+    env_file = _arrange(host, reader=STORE_ANSWERS)
+    result = deploy(host, "--artifacts-only", "--dry-run", host_flags=())
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert env_file.read_text(encoding="utf-8") == HELD
+
+
+def test_the_script_branch_calls_the_preparation_on_every_host() -> None:
+    """The seam with the script: this fails when the branch loses the call or puts a host guard back on it."""
     lines = [
         line
         for line in SCRIPT.read_text(encoding="utf-8").splitlines()
@@ -105,8 +133,5 @@ def test_the_script_branch_calls_the_preparation_on_a_secondary_host_only() -> N
     ]
     assert len(lines) == 1, "main has no single-line --artifacts-only branch"
     branch = lines[0]
-    assert (
-        'if "${SECONDARY_HOST}"; then ensure_runner_tmp_dirs; fi; return 0; fi'
-        in branch
-    )
-    assert branch.index("rsync_artifacts") < branch.index("ensure_runner_tmp_dirs")
+    assert "rsync_artifacts; ensure_runner_tmp_dirs; return 0; fi" in branch
+    assert "SECONDARY_HOST" not in branch

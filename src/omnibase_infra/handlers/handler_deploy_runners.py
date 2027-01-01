@@ -362,7 +362,21 @@ class HandlerDeployRunners:
             )
             if refusal is not None:
                 return ModelDeployRunnersResult(success=False, error_message=refusal)
-        if not request.secondary or request.dry_run:
+        if request.dry_run:
+            return ModelDeployRunnersResult(success=True)
+        if not request.secondary:
+            if request.env_file_converge:
+                converged = await ModelRunnerLabHostTablePolicy().converge(
+                    host=request.host,
+                    env_file=str(Path(request.host_dir) / "docker" / ".env"),
+                    projection=None,
+                    run=self._remote,
+                    write=self._write_remote,
+                )
+                if not converged.success:
+                    return ModelDeployRunnersResult(
+                        success=False, error_message=converged.error_message
+                    )
             return ModelDeployRunnersResult(success=True)
         try:
             policy = ModelRunnerTmpPolicy()

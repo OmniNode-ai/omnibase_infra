@@ -439,3 +439,46 @@ def test_the_monitor_exports_every_name_the_main_fleet_file_requires(
     assert done.returncode == 0, done.stderr
     seen = host.seen()
     assert {name for name in required if not seen.get(name)} == set()
+
+
+def _cache_key_function() -> str:
+    found = re.search(
+        r"^_runner_cache_key_for_service\(\) \{\n.*?^\}\n",
+        DEPLOY_SCRIPT.read_text(encoding="utf-8"),
+        re.MULTILINE | re.DOTALL,
+    )
+    assert found is not None
+    return found.group(0)
+
+
+def test_the_cache_key_render_starts_with_every_name_from_its_store_key(
+    tmp_path: Path, store: Store
+) -> None:
+    """The roll's preflight renders the main fleet file on the host, so it reads the names like every other command.
+
+    With no ``docker/.env`` on the host a bare ``docker compose config`` has nothing to interpolate the required
+    names from, and the roll would skip every runner.
+    """
+    host = Host(tmp_path, store.server.server_port)
+    shim = host.record.parent / "bin"
+    (shim / "ssh").write_text('#!/bin/sh\nshift\nexec bash -c "$1"\n', encoding="utf-8")
+    (shim / "ssh").chmod(0o755)
+    (shim / "docker").write_text(
+        f'#!/bin/sh\nenv >"{host.record}"\n'
+        'echo "      RUNNER_LABELS: a"\necho "      GITHUB_ORG_URL: b"\n',
+        encoding="utf-8",
+    )
+    script = (
+        f"REMOTE_STORE_ENV='{_installer_prefix()}'\n"
+        "RUNNER_HOST=runner-host\nRUNNER_HOST_DIR=/srv\nCOMPOSE_SERVICE_PREFIX=omninode-runner\n"
+        f"{_cache_key_function()}"
+        "_runner_cache_key_for_service omninode-runner-1\n"
+    )
+
+    done = host.run(script)
+
+    assert done.returncode == 0, done.stderr
+    assert len(done.stdout.strip()) == 64
+    seen = host.seen()
+    for name in NAMES:
+        assert seen[name] == f"value-of-{name}"

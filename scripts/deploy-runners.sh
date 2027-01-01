@@ -54,10 +54,11 @@
 #
 # --artifacts-only mode (OMN-19998; the runner hook directory only):
 #   1. Rsync runner artifacts to the host, or the --host host
-#   2. On a --host host, run the host-settings convergence the stand-up runs (OMN-24239): the preparation
-#      effect copies the lab host table and the store identity, strips the table key from the host's
-#      docker/.env and removes that file once the settings store serves every name left in it, so a host
-#      whose pool is not rolled stops reporting the file as drift. No token is read.
+#   2. Run the preparation effect on every host (OMN-24239). On a --host host it is the host-settings
+#      convergence the stand-up runs: it copies the lab host table and the store identity. On every host it
+#      strips the table key from the host's docker/.env and removes that file once the settings store serves
+#      every name left in it (a registration token line does not count), so a host whose pool is not rolled
+#      stops reporting the file as drift. No token is read.
 #   (The host's own copy of the pool's Compose file is the one rendered; a stand-up or roll syncs it.)
 #   Touches no container, image, token or cron. A runner reads the hook file from
 #   its bind mount at each job start, so a hook change is live at the next job.
@@ -751,7 +752,7 @@ _runner_cache_key_for_service() {
     local name="${1}"
     local compose_cmd="docker compose -f ${RUNNER_HOST_DIR}/docker/docker-compose.runners.yml -f ${RUNNER_HOST_DIR}/docker/docker-compose.model-review-canary.yml"
     local rendered labels org
-    rendered=$(ssh "${RUNNER_HOST}" "${compose_cmd} config ${COMPOSE_SERVICE_PREFIX}-${name##*-} 2>/dev/null") || return 1
+    rendered=$(ssh "${RUNNER_HOST}" "${REMOTE_STORE_ENV}${compose_cmd} config ${COMPOSE_SERVICE_PREFIX}-${name##*-}") || return 1
     labels=$(printf '%s\n' "${rendered}" | awk -F': ' '/^[[:space:]]*RUNNER_LABELS:/ {print $2; exit}')
     org=$(printf '%s\n' "${rendered}" | awk -F': ' '/^[[:space:]]*GITHUB_ORG_URL:/ {print $2; exit}')
     [[ -n "${labels}" && -n "${org}" ]] || return 1
@@ -2065,7 +2066,7 @@ secondary_target_names() {
 
 # OMN-19998: dispatch preparation through the contract-backed effect.
 ensure_runner_tmp_dirs() {
-    jq -n --arg host "${RUNNER_HOST}" --arg host_dir "${RUNNER_HOST_DIR}" --arg compose_file "${REPO_ROOT}/${COMPOSE_FILE}" --arg prefix "${RUNNER_NAME_PREFIX}${EPHEMERAL_INFIX}" --argjson count "${RUNNER_COUNT}" --argjson dry_run "${DRY_RUN}" --argjson secondary "${SECONDARY_HOST}" --arg fleet_config "${RUNNER_FLEET_CONFIG}" --arg clone_root "${OMNI_HOME:-}" --arg lab_host_table_projection "${RUNNER_LAB_HOST_TABLE_PROJECTION:-}" --arg MQ_RUNNER_GROUP "${MQ_RUNNER_GROUP:-}" --arg GITHUB_ORG_URL "${GITHUB_ORG_URL:-}" --arg org "${RUNNER_ORG}" --argjson artifacts_only "${ARTIFACTS_ONLY}" '$ARGS.named | .group_check = (.artifacts_only | not) | del(.artifacts_only) | {forwarded_environment: ({MQ_RUNNER_GROUP, GITHUB_ORG_URL} | with_entries(select(.value != "")))} + del(.MQ_RUNNER_GROUP, .GITHUB_ORG_URL) | with_entries(select(.value != ""))' | uv run --frozen --project "${REPO_ROOT}" python -c 'from omnibase_infra.cli.cli_node import run_node_by_name; run_node_by_name()' node_deploy_runners --contract "${REPO_ROOT}/src/omnibase_infra/nodes/node_deploy_runners/contract.yaml" --input /dev/stdin --backend event_bus=inmemory --state-root "${ONEX_STATE_DIR:-${REPO_ROOT}/.onex_state}/runner-tmp"
+    jq -n --arg host "${RUNNER_HOST}" --arg host_dir "${RUNNER_HOST_DIR}" --arg compose_file "${REPO_ROOT}/${COMPOSE_FILE}" --arg prefix "${RUNNER_NAME_PREFIX}${EPHEMERAL_INFIX}" --argjson count "${RUNNER_COUNT}" --argjson dry_run "${DRY_RUN}" --argjson secondary "${SECONDARY_HOST}" --arg fleet_config "${RUNNER_FLEET_CONFIG}" --arg clone_root "${OMNI_HOME:-}" --arg lab_host_table_projection "${RUNNER_LAB_HOST_TABLE_PROJECTION:-}" --arg MQ_RUNNER_GROUP "${MQ_RUNNER_GROUP:-}" --arg GITHUB_ORG_URL "${GITHUB_ORG_URL:-}" --arg org "${RUNNER_ORG}" --argjson artifacts_only "${ARTIFACTS_ONLY}" '$ARGS.named | .group_check = (.artifacts_only | not) | .env_file_converge = (.secondary | not) | del(.artifacts_only) | {forwarded_environment: ({MQ_RUNNER_GROUP, GITHUB_ORG_URL} | with_entries(select(.value != "")))} + del(.MQ_RUNNER_GROUP, .GITHUB_ORG_URL) | with_entries(select(.value != ""))' | uv run --frozen --project "${REPO_ROOT}" python -c 'from omnibase_infra.cli.cli_node import run_node_by_name; run_node_by_name()' node_deploy_runners --contract "${REPO_ROOT}/src/omnibase_infra/nodes/node_deploy_runners/contract.yaml" --input /dev/stdin --backend event_bus=inmemory --state-root "${ONEX_STATE_DIR:-${REPO_ROOT}/.onex_state}/runner-tmp"
 }
 
 # One registry read, then "<name> <status>" per target name ("unknown" when the
@@ -2625,7 +2626,7 @@ main() {
     fi
 
     # OMN-24239: the preparation runs as a plain call inside the branch, never in a `||` or `if` condition (errexit would be suspended).
-    if "${ARTIFACTS_ONLY}"; then rsync_artifacts; if "${SECONDARY_HOST}"; then ensure_runner_tmp_dirs; fi; return 0; fi
+    if "${ARTIFACTS_ONLY}"; then rsync_artifacts; ensure_runner_tmp_dirs; return 0; fi
 
     if "${RELABEL_ROLL}"; then
         if "${SOFT_DEPLOY}" || "${ROLLING_DEPLOY}" || "${RETIRE_SURPLUS}" || [[ -n "${ADD_SERVICES}" ]]; then
