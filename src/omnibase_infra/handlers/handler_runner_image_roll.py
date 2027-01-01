@@ -38,6 +38,7 @@ from omnibase_infra.models.model_runner_image_roll_result import (
 from omnibase_infra.models.model_runner_lab_host_table_policy import (
     ModelRunnerLabHostTablePolicy,
 )
+from omnibase_infra.models.model_runner_tmp_policy import ModelRunnerTmpPolicy
 from omnibase_infra.observability.runner_health.model_runner_fleet_config import (
     load_runner_fleet_config,
 )
@@ -96,6 +97,16 @@ _STOPPED_STATES = frozenset({"exited", "created"})
 _RETRY_PASSES = 3
 _ONLINE_POLLS = 20
 _BUSY = 42
+# OMN-28167: prints "<mode><tab><source>" for each bind folder the runner writes. The engine creates a
+# missing bind source as root, so each is created and owned before the runner is recreated.
+_BIND_FILTER = r"""
+.services[$n] as $svc | ($svc.environment.TMPDIR // "") as $tmpdir
+| $svc.volumes[]? | select(.type == "bind")
+| if .target == $tmpdir then "\($tmp_mode)\t\(.source)"
+  elif (.target | endswith("/actions-runner/_work") or endswith("/.onex-disk-admission-pause")
+        or test($cache)) then "\($job_mode)\t\(.source)"
+  else empty end
+"""
 
 
 class RunnerRollError(Exception):
@@ -182,6 +193,11 @@ class HandlerRunnerImageRoll:
         self, request: ModelRunnerImageRollRequest
     ) -> ModelRunnerImageRollResult:
         try:
+            if request.prove:
+                await self._require_proof(request, request.prove, request.prove)
+                return ModelRunnerImageRollResult(
+                    success=True, observed=(f"{request.prove}=proven",)
+                )
             token = (
                 self._read_token(request.token_path)
                 if request.token_path is not None
@@ -909,6 +925,32 @@ class HandlerRunnerImageRoll:
             request.repo_root / "docker" / self._layout(request)[0], service
         )
         create = f"sudo -n mkdir -p -- {shlex.join(folders)}\n" if folders else ""
+        policy = ModelRunnerTmpPolicy()
+        bind_args = shlex.join(
+            [
+                "--arg",
+                "n",
+                service,
+                "--arg",
+                "tmp_mode",
+                policy.mode,
+                "--arg",
+                "job_mode",
+                policy.job_dir_mode,
+                "--arg",
+                "cache",
+                policy.cache_target_pattern,
+                _BIND_FILTER,
+            ]
+        )
+        prep = (
+            f"prep=$({self._compose(request)} config --format json | jq -r {bind_args})\n"
+            "while IFS=$'\\t' read -r mode dir; do\n"
+            '    test -n "$dir" || continue\n'
+            '    test ! -L "$dir"\n'
+            f'    sudo -n install -d -o {policy.uid} -m "$mode" -- "$dir"\n'
+            'done <<< "$prep"\n'
+        )
         # OMN-26105: with no token the entrypoint restores the cached registration; the handle stays empty.
         token_guard = 'test -n "$handle"' if token else "true"
         script = f"""
@@ -922,8 +964,9 @@ test -z "$dead" || exit {_BUSY}
 current=$(docker inspect --type container --format '{{{{.Id}}}}' {name}) || exit {_BUSY}
 test "$current" = {shlex.quote(previous_id)} || exit {_BUSY}
 {guard}
+{self._compose_env(request)}{exports}
 old_service=$(docker inspect --type container --format '{{{{index .Config.Labels "com.docker.compose.service"}}}}' "$current")
-{create}{stop}
+{create}{prep}{stop}
 set_aside=no
 if [ "$old_service" != {service} ]; then
     # The renamed service keeps container_name, so the old container must free the name for the new one. It is only
@@ -931,7 +974,6 @@ if [ "$old_service" != {service} ]; then
     docker rename "$current" {retiring}
     set_aside=yes
 fi
-{self._compose_env(request)}{exports}
 if ! printf '%s\n' {shlex.quote(override)} |
     {self._compose(request)} -f - up -d --force-recreate --no-deps --no-build --pull never {service}; then
     if [ "$set_aside" = yes ]; then
@@ -987,9 +1029,34 @@ fi
                     request.registry_snapshot
                     or (await self._registry(org, name, request))[0] == "online"
                 ):
+                    await self._require_proof(request, name, container[0])
                     return True
             await asyncio.sleep(_POLL_INTERVAL_SECONDS)
         return False
+
+    async def _require_proof(
+        self, request: ModelRunnerImageRollRequest, name: str, container_id: str
+    ) -> None:
+        # OMN-28167: prove the runner user can write its temporary folder, then wait for one successful job.
+        quoted = shlex.quote(container_id)
+        probe = 'f=$(mktemp -p "${TMPDIR:-/tmp}") && rm -f -- "$f"'
+        rc, _ = await self._remote(
+            request.host, f"docker exec -u runner {quoted} sh -c {shlex.quote(probe)}"
+        )
+        if rc:
+            raise RunnerRollError(f"HALT: {name} cannot write its temporary folder.")
+        # A new runner's first job gets the same limit as its image build.
+        limit = request.job_wait_seconds or _BUILD_LIMIT_SECONDS
+        attempts = max(1, limit // max(1, _POLL_INTERVAL_SECONDS))
+        for _ in range(attempts):
+            rc, _ = await self._remote(
+                request.host,
+                f"set -o pipefail; docker logs {quoted} 2>&1 | grep -F 'completed with result: Succeeded'",
+            )
+            if rc == 0:
+                return
+            await asyncio.sleep(_POLL_INTERVAL_SECONDS)
+        raise RunnerRollError(f"HALT: {name} ran no successful job within {limit}s.")
 
     async def _remove_set_aside(
         self, request: ModelRunnerImageRollRequest, name: str, previous_id: str

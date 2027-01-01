@@ -21,6 +21,11 @@ class ModelRunnerImageRollRequest(BaseModel):
     # the organization registry no longer lists, because GitHub has removed that cached registration.
     token_path: Path | None = None
     only: str = ""
+    # OMN-27592: a container name. The run changes nothing and only proves that runner: a write to its temporary
+    # folder and one successful job. deploy-runners.sh --rolling counts a primary runner on this answer.
+    prove: str = Field(default="", pattern=r"^[A-Za-z0-9_.-]*$")
+    # How long the proof waits for the job; 0 takes the image build limit of the roll.
+    job_wait_seconds: int = Field(default=0, ge=0, le=3600)
     # OMN-26105: read every running runner of the pool against the synced Compose and report; recreate nothing, take no token.
     drift_report: bool = False
     limit: int = Field(default=0, ge=0)

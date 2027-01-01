@@ -80,9 +80,10 @@
 # --rolling on the primary host (one runner at a time, busy-checked):
 #   1. Rsync runner artifacts to host
 #   2. For each fleet service in turn: confirm it is idle on TWO independent
-#      signals, recreate that ONE service, wait for it to come back online
+#      signals, recreate that ONE service, wait for it to come back online, to
+#      write its temporary folder and to succeed at one job (OMN-27592)
 #   3. Skip (and retry later) any runner executing a job; HALT if a recreated
-#      runner does not return
+#      runner does not pass all three
 #   Before each recreate it waits until `docker ps -a` on the host lists no Dead
 #   container (OMN-21807): a pending layer delete holds containerd's metadata lock
 #   and blocks every docker rm, so a second removal queued behind it only
@@ -1704,6 +1705,15 @@ wait_for_runner_online() {
     return 1
 }
 
+# One installer node, its request on stdin.
+run_installer_node() { uv run --frozen --project "${REPO_ROOT}" python -c 'from omnibase_infra.cli.cli_node import run_node_by_name; run_node_by_name()' "$1" --contract "${REPO_ROOT}/src/omnibase_infra/nodes/$1/contract.yaml" --input /dev/stdin --backend event_bus=inmemory --timeout 9600 --state-root "${ONEX_STATE_DIR:-${REPO_ROOT}/.onex_state}/$2"; }
+
+wait_for_runner_proven() {
+    # OMN-27592: online is not enough. The image-roll node counts a runner only after
+    # a write to its temporary folder and one successful job.
+    jq -n --arg host "${RUNNER_HOST}" --arg prefix "${RUNNER_NAME_PREFIX}" --arg repo_root "${REPO_ROOT}" --arg fleet_config "${RUNNER_FLEET_CONFIG}" --arg prove "$1" --arg job_wait_seconds "${ROLL_JOB_MAX_SECONDS:-0}" '$ARGS.named | .job_wait_seconds |= tonumber' | run_installer_node node_runner_image_roll runner-roll-proof
+}
+
 wait_for_no_dead_containers() {
     # OMN-21807: block until `docker ps -a` on the runner host lists no Dead
     # container, so a roll never queues a second removal behind the previous
@@ -1766,9 +1776,7 @@ roll_one_runner() {
     elif ! _runner_cache_ready "${name}" "${key}"; then
         needs_token_reason="no credential-cache entry for its current label set (key=${key:0:12}...)"
     fi
-    if [[ -n "${needs_token_reason}" ]]; then
-        log "  ${name}: ${needs_token_reason} -- registering with the supplied token."
-    fi
+    [[ -z "${needs_token_reason}" ]] || log "  ${name}: ${needs_token_reason} -- registering with the supplied token."
 
     log "  Recreating ${name} ..."
     if "${DRY_RUN}"; then
@@ -1789,7 +1797,7 @@ roll_one_runner() {
     " || return 1
 
     wait_for_runner_online "${name}" || return 1
-    return 0
+    wait_for_runner_proven "${name}"
 }
 
 rolling_deploy() {
@@ -1859,9 +1867,7 @@ rolling_deploy() {
         pass=$((pass + 1))
     done
 
-    if [[ -n "${failed}" ]]; then
-        err "HALTED at ${failed}: it did not come back online within ${ROLL_ONLINE_MAX_SECONDS}s, or the host still lists a Dead container (an earlier removal is still deleting its layer) after ${ROLL_DEAD_MAX_SECONDS}s, in which case nothing was recreated. ${done_count}/${total} rolled; the rest still carry the previous container env. Investigate that container before resuming -- do NOT retry blindly, a wedged removal spawns another wedged container."
-    fi
+    [[ -z "${failed}" ]] || err "HALTED at ${failed}: not online within ${ROLL_ONLINE_MAX_SECONDS}s, not proven by a write and a job, or the host still lists a Dead container after ${ROLL_DEAD_MAX_SECONDS}s. ${done_count}/${total} rolled; do NOT retry blindly, a wedged removal spawns another wedged container."
 
     log "Rolled ${done_count}/${total} runners."
     if [[ "${#pending[@]}" -gt 0 ]]; then
@@ -2610,7 +2616,7 @@ main() {
 
     if "${RETIRE_POOL}"; then
         "${SECONDARY_HOST}" && ! "${ROLLING_DEPLOY}" && ! "${RELABEL_ROLL}" && ! "${SOFT_DEPLOY}" && ! "${RETIRE_SURPLUS}" && ! "${ARTIFACTS_ONLY}" && [[ -z "${ADD_SERVICES}" ]] || err "--retire-pool needs --host (a non-primary registry host) and is exclusive with every other deploy mode."
-        jq -n --arg host "${RUNNER_HOST}" --arg prefix "${RUNNER_NAME_PREFIX}" --arg fleet_config "${RUNNER_FLEET_CONFIG}" --arg only "${ROLL_ONLY}" --arg limit "${ROLL_LIMIT}" --argjson dry_run "${DRY_RUN}" '$ARGS.named | .limit |= tonumber' | uv run --frozen --project "${REPO_ROOT}" python -c 'from omnibase_infra.cli.cli_node import run_node_by_name; run_node_by_name()' node_runner_pool_retire --contract "${REPO_ROOT}/src/omnibase_infra/nodes/node_runner_pool_retire/contract.yaml" --input /dev/stdin --backend event_bus=inmemory --timeout 9600 --state-root "${ONEX_STATE_DIR:-${REPO_ROOT}/.onex_state}/runner-pool-retire"
+        jq -n --arg host "${RUNNER_HOST}" --arg prefix "${RUNNER_NAME_PREFIX}" --arg fleet_config "${RUNNER_FLEET_CONFIG}" --arg only "${ROLL_ONLY}" --arg limit "${ROLL_LIMIT}" --argjson dry_run "${DRY_RUN}" '$ARGS.named | .limit |= tonumber' | run_installer_node node_runner_pool_retire runner-pool-retire
         return
     fi
 
@@ -2620,7 +2626,7 @@ main() {
         # cached registration and refuses any other naming --token-file (HandlerRunnerImageRoll).
         [[ -z "${TOKEN_FILE}" ]] || SECONDARY_HOST=false ensure_runner_tmp_dirs >&2 || err "runner group check refused; no runner was registered."
         jq -n --arg host "${RUNNER_HOST}" --arg prefix "${RUNNER_NAME_PREFIX}" --arg repo_root "${REPO_ROOT}" --arg fleet_config "${RUNNER_FLEET_CONFIG}" --arg token_path "${TOKEN_FILE}" --arg only "${ROLL_ONLY}" --arg limit "${ROLL_LIMIT}" --arg lab_host_table_projection "${RUNNER_LAB_HOST_TABLE_PROJECTION:-}" --arg registry_snapshot "${RUNNER_REGISTRY_SNAPSHOT:-}" --arg drain_wait_seconds "${ROLL_DRAIN_WAIT_SECONDS:-0}" --argjson dry_run "${DRY_RUN}" --argjson skip_build "${SKIP_BUILD}" '$ARGS.named | .limit |= tonumber | .drain_wait_seconds |= tonumber | if .token_path == "" then del(.token_path) else . end' |
-            uv run --frozen --project "${REPO_ROOT}" python -c 'from omnibase_infra.cli.cli_node import run_node_by_name; run_node_by_name()' node_runner_image_roll --contract "${REPO_ROOT}/src/omnibase_infra/nodes/node_runner_image_roll/contract.yaml" --input /dev/stdin --backend event_bus=inmemory --timeout 9600 --state-root "${ONEX_STATE_DIR:-${REPO_ROOT}/.onex_state}/runner-image-roll"
+            run_installer_node node_runner_image_roll runner-image-roll
         return
     fi
 

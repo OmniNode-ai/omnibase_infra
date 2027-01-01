@@ -271,6 +271,8 @@ case "$1" in
     compose)
         [[ "$RUNNER_TOKEN" == fixture-token ]]
         [[ "$*" != *fixture-token* ]]
+        # OMN-28167: the read-only render that names the bind folders is no effect.
+        if [[ "$*" == *"config --format json"* ]]; then echo '{"services":{}}'; exit 0; fi
         printf '%s\\n' "$*" >> "$EFFECTS"
         cat >> "$EFFECTS"
         ;;

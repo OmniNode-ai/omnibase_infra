@@ -1,0 +1,32 @@
+schema_version: 1.0.0
+ticket_id: OMN-27592
+title: The rolling deploy of the primary runner pool counts a runner only after a write probe and one job
+summary: >-
+  deploy-runners.sh --rolling counted a recreated runner as done as soon as it read online. A runner that cannot write its temporary folder reads online and fails every job. The roll now writes a file there as the runner user and waits for one successful job before it counts the runner, and halts otherwise.
+delivers: [AC9]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27592-primary-roll-proof
+    statement: The rolling deploy of the primary runner pool counts a runner only after it wrote and ran a job.
+    acceptance:
+      - id: AC9
+        statement: "AC9: isolated: the rolling deploy of the primary runner pool counts a recreated runner only after a write to its temporary folder as the runner user and one job it completed successfully -- falsifier: uv run pytest tests/unit/scripts/test_deploy_runners_roll_proof_omn27592.py -q fails at the merge base and passes on the change"
+dod_evidence:
+  - id: dod-omn27592-roll-proof
+    description: The rolling deploy halts for an online runner that cannot write or has no successful job. Fails at the merge base.
+    source: manual
+    binds_ac: [AC9]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/scripts/test_deploy_runners_roll_proof_omn27592.py -q --no-cov -n 0
+        cwd: .
+  - id: dod-omn27592-hosted-deploy-probe
+    description: "Deploy scope: the runner installer at the checked-out revision proves a recreated runner, read from GitHub so the hosted runner can run it. No runner is rolled by this change."
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/scripts/deploy-runners.sh?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"wait_for_runner_proven\" >/dev/null'"
+        cwd: "."
