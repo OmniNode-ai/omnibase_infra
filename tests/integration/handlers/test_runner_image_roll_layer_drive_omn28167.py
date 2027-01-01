@@ -233,18 +233,28 @@ async def _recreate_script(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("host", "prefix", "root"),
+    ("host", "prefix", "root", "folders"),
     [
-        ("h051", H051_POOL, H051_ROOT),
-        ("h053", "hp053-ci-runner", "/mnt/h053-nvme/runners/hp053-ci-runner"),
+        ("h051", H051_POOL, H051_ROOT, ("work",)),
+        (
+            "h053",
+            "hp053-ci-runner",
+            "/mnt/h053-nvme/runners/hp053-ci-runner",
+            ("toolcache", "work"),
+        ),
     ],
 )
 async def test_the_roll_creates_the_backing_folders_before_it_stops_the_runner(
-    host: str, prefix: str, root: str, monkeypatch: pytest.MonkeyPatch
+    host: str,
+    prefix: str,
+    root: str,
+    folders: tuple[str, ...],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     script = await _recreate_script(host, prefix, f"{prefix}-3", monkeypatch)
 
-    created = f"sudo -n mkdir -p -- {root}/3/toolcache {root}/3/work\n"
+    paths = " ".join(f"{root}/3/{folder}" for folder in folders)
+    created = f"sudo -n mkdir -p -- {paths}\n"
     stop = ModelRunnerDrainPolicy(wait_seconds=0).drain_then_stop('"$current"', _BUSY)
     assert created in script
     assert script.index(created) < script.index(stop)
@@ -290,7 +300,7 @@ class _FakeHost(HandlerDeployRunners):
         self.dirs: dict[str, tuple[int, str]] = {}
         document = json.loads(_rendered_h051())
         if first_device:
-            declared = document["volumes"][f"{H051_POOL}-1-toolcache"]
+            declared = document["volumes"][f"{H051_POOL}-1-work"]
             declared["driver_opts"]["device"] = first_device
         self._rendered = json.dumps(document)
 
@@ -331,8 +341,8 @@ def _h051_deploy() -> ModelDeployRunnersRequest:
 @pytest.mark.parametrize(
     ("device", "refusal"),
     [
-        ("runners/toolcache", "cannot resolve TMPDIR binds"),
-        ("/srv/system-drive/toolcache", "RUNNER-VOLUME"),
+        ("runners/work", "cannot resolve TMPDIR binds"),
+        ("/srv/system-drive/work", "RUNNER-VOLUME"),
     ],
 )
 async def test_the_deploy_preparation_refuses_a_backing_folder_it_may_not_make(
@@ -355,5 +365,5 @@ async def test_the_deploy_preparation_creates_every_backing_folder_runner_owned(
 
     assert result.success is True, result.error_message
     for number in range(1, 17):
-        for folder in ("work", "toolcache"):
-            assert handler.dirs[f"{H051_ROOT}/{number}/{folder}"] == (1001, "755")
+        assert handler.dirs[f"{H051_ROOT}/{number}/work"] == (1001, "755")
+        assert f"{H051_ROOT}/{number}/toolcache" not in handler.dirs
