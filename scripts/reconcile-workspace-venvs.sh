@@ -294,7 +294,9 @@
 # NodeCompute drift-detect handler -- a pure function of (clone SHA, installed
 # SHA, lock hash) -> typed verdict -- behind a NodeEffect reconcile publisher,
 # driven by the runtime rather than by a shell tick, emitting its receipt to the
-# bus instead of to a local log line. Tracked on OMN-17190.
+# bus instead of to a local log line. `--check` below is deliberately shaped as
+# exactly that pure function, and `--repair` as exactly that effect, so the port
+# is a lift rather than a rewrite. Tracked on OMN-17190.
 #
 # ----------------------------------------------------------------------------
 # Usage:
