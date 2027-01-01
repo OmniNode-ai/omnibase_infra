@@ -1,0 +1,89 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+"""Lab-pass gate token handler.
+
+A delivery refused ANY_OF_UNMET is never re-run. When the lab dev receipt of the
+delivered commit can still arrive, that read's own token is named instead.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from .model_lab_pass_gate_lane_read import ModelLabPassGateLaneRead
+from .model_lab_pass_gate_token_request import ModelLabPassGateTokenRequest
+from .model_lab_pass_gate_token_result import ModelLabPassGateTokenResult
+
+if TYPE_CHECKING:
+    from omnibase_infra.enums import EnumHandlerType, EnumHandlerTypeCategory
+
+
+def classify(read: ModelLabPassGateLaneRead) -> str:
+    """The token one lane read earns: PASS, FAIL, INDETERMINATE, ABSENT or UNREADABLE."""
+    if read.passed:
+        return "PASS"
+    if read.receipt is not None:
+        if any(check.outcome == "fail" for check in read.receipt.checks):
+            return "FAIL"
+        return "INDETERMINATE"
+    return "ABSENT" if read.kind == "absent" else "UNREADABLE"
+
+
+class HandlerLabPassGateToken:
+    @property
+    def handler_type(self) -> EnumHandlerType:
+        from omnibase_infra.enums import EnumHandlerType
+
+        return EnumHandlerType.COMPUTE_HANDLER
+
+    @property
+    def handler_category(self) -> EnumHandlerTypeCategory:
+        from omnibase_infra.enums import EnumHandlerTypeCategory
+
+        return EnumHandlerTypeCategory.COMPUTE
+
+    def handle(
+        self, request: ModelLabPassGateTokenRequest
+    ) -> ModelLabPassGateTokenResult:
+        lane_tokens = {
+            read.lane: classify(read)
+            for read in request.all_of
+            + (request.any_of if request.exact_selection else ())
+        }
+        any_of_passed = not request.any_of or any(
+            read.passed for read in request.any_of
+        )
+        refusals = [token for token in lane_tokens.values() if token != "PASS"]
+        if not any_of_passed and not request.exact_selection:
+            own = next(
+                (
+                    classify(read)
+                    for read in request.any_of
+                    if read.lane == request.lab_dev_lane
+                ),
+                None,
+            )
+            any_of_failed = any(classify(read) == "FAIL" for read in request.any_of)
+            if own in {"ABSENT", "INDETERMINATE"} and not any_of_failed:
+                refusals.append(own)
+            else:
+                refusals.append("ANY_OF_UNMET")
+        if request.timed_out:
+            refusals.append("TIMED_OUT")
+        token = next(
+            (
+                candidate
+                for candidate in (
+                    "TIMED_OUT",
+                    "FAIL",
+                    "UNREADABLE",
+                    "ANY_OF_UNMET",
+                    "INDETERMINATE",
+                    "ABSENT",
+                    "PENDING",
+                )
+                if candidate in refusals
+            ),
+            "PASS",
+        )
+        return ModelLabPassGateTokenResult(token=token, lane_tokens=lane_tokens)

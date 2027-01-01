@@ -1,0 +1,57 @@
+schema_version: "1.0.0"
+ticket_id: OMN-19233
+title: Staging delivery requires the lab dev lab-pass receipt, with a bounded wait
+summary: >-
+  A delivery whose lab dev receipt is not yet written is refused ABSENT, which the re-run selector acts on, also when the proof subject is an earlier commit than the delivered one. The lab dev lane is k8s-dev. The AC6 binding is a draft with no acceptance record.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+delivers:
+  - AC6
+requirements:
+  - id: req-omn19233-late-receipt-rerun
+    statement: A receipt not yet written at the first gate read is refused as absent, and the re-run after the PASS is accepted.
+    acceptance:
+      - id: AC6
+        statement: 'AC6: A lab-dev receipt not yet written when the gate first reads is refused ABSENT, and the delivery is accepted on the re-run after the lab-dev PASS uploads -- falsifier: uv run pytest tests/scripts/ci/test_lab_pass_receipt.py -k late_arriving_receipt_rerun -q reproduces the measured 4aca83d9 ordering (the gate read at 19:44:29Z refuses ABSENT; the PASS is written at 19:47:04Z; the re-run read passes) and the 3e4aaded R1 case (attempt 1 wrote no receipt, the gate reads ABSENT, and the re-run after the attempt-2 PASS passes).'
+evidence_requirements:
+  - kind: tests
+    description: The late-arriving receipt orderings are read through the gate and the re-run selector.
+    command: uv run --frozen pytest tests/scripts/ci/test_lab_pass_receipt.py -k late_arriving_receipt_rerun -q -n 0 --no-cov -p no:cacheprovider
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn19233-late-receipt-rerun
+    description: The gate refuses a missing lab dev receipt under a token the selector re-runs, and passes on the re-run.
+    source: manual
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/scripts/ci/test_lab_pass_receipt.py -k late_arriving_receipt_rerun -q -n 0 --no-cov -p no:cacheprovider
+        cwd: "."
+    binds_ac:
+      - AC6
+  - id: dod-omn19233-late-receipt-criterion-pin
+    description: >-
+      The live AC6 criterion is proposed here by hash. The criterion is bound by dod-omn19233-late-receipt-rerun; this item carries the pin and no binding.
+    source: manual
+    execution_scope: local_done_gate
+    ac_bindings:
+      - label: AC6
+        criterion_hash: sha256:ac650cbd6051396e8796ab31320428d1aaa0d89d028b27217afc419b59d157a9
+        proposed_by: lane=q-fix7071-0048
+        accepted_by: lane=q-rd7071-0532
+        accepted_at: '2026-12-29T05:48:47Z'
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/scripts/ci/test_lab_pass_receipt.py -k late_arriving_receipt_rerun -q -n 0 --no-cov -p no:cacheprovider
+        cwd: "."
+  - id: dod-omn19233-deploy-handler-import
+    description: The running runtime imports the gate token handler this change adds.
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: docker exec "${RUNTIME_CONTAINER:-omninode-runtime}" python -c 'import omnibase_infra.handlers.handler_lab_pass_gate_token.handler'
+        cwd: "."

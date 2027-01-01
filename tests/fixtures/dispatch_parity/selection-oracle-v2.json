@@ -3870,9 +3870,9 @@
     "corpus": {
       "contracts_by_package": {
         "omnibase_core": 21,
-        "omnibase_infra": 204
+        "omnibase_infra": 205
       },
-      "contracts_discovered": 225,
+      "contracts_discovered": 226,
       "discovery_errors": 0,
       "distinct_subscribe_topics": 112,
       "probe_count": 1062,
@@ -3924,10 +3924,10 @@
       "onex-change-control"
     ],
     "fixture_version": "v2",
-    "generated_at_utc": "2026-12-22T14:48:26.346935+00:00",
+    "generated_at_utc": "2026-12-28T23:23:54.776248+00:00",
     "installed_package_versions": {
-      "omnibase-core": "0.47.97.dev1+gc0b38edb",
-      "omnibase-infra": "0.38.110",
+      "omnibase-core": "0.47.100",
+      "omnibase-infra": "0.38.115",
       "omniclaude": null,
       "omniintelligence": null,
       "omnimarket": null,
