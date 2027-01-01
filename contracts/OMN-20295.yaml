@@ -29,3 +29,11 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_direct_model_call_planted_omn20295.py -q --no-cov
         cwd: .
+  - id: dod-omn20295-deploy-modules-absent
+    description: Deploy check. At the checked commit the repository serves decision_search.py and neither of the removed session registry modules.
+    source: manual
+    execution_scope: hosted_and_local
+    checks:
+      - check_type: command
+        check_value: "gh api repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/services/session_registry?ref=$(git rev-parse HEAD) --jq '.[].name' | awk '/^decision_search.py$/{s=1} /^decision_(embedder|projector).py$/{f=1} END{exit !(s && !f)}'"
+        cwd: .
