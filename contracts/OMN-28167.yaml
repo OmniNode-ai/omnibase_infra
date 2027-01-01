@@ -3,7 +3,7 @@ ticket_id: OMN-28167
 title: The h202 runner pools install Python packages by hardlink from a cache no other runner can write
 summary: >-
   On h202 uv copied every package out of a pool-wide cache on another mount, ext4 flushed each copied file when it closed, one environment took 10 to 26 minutes and installs that long ended exit 141. Each h202 runner now keeps its uv cache on its own work mount, so uv hardlinks, and the job-completed hook checks the cache against each wheel's RECORD before the next job reads it.
-delivers: [AC153]
+delivers: [AC905]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -58,7 +58,15 @@ requirements:
     acceptance:
       - id: "AC904"
         statement: "AC904: the broker of docker/docker-compose.e2e.yml declares a 1 MiB segment_fallocation_step, so a fresh stack allocates at most 4 MiB per one-record partition -- falsifier: uv run pytest tests/unit/docker/test_e2e_redpanda_fallocation_step_omn28167.py in omnibase_infra fails at the merge base and passes on the change"
+  - id: "req-omn28167-runner-proof"
+    statement: "A recreated runner is counted only after it wrote to its temporary folder and ran one job."
+    acceptance:
+      - id: "AC905"
+        statement: "AC905: the secondary-host image roll creates the bind folders the runner writes before it stops the old container, and counts the new one only after a write as the runner user and one successful job -- falsifier: uv run pytest tests/unit/handlers/test_handler_runner_image_roll_runner_proof_omn28167.py in omnibase_infra fails at the merge base and passes on the change"
 evidence_requirements:
+  - kind: "tests"
+    description: "The roll prepares the runner's folders and counts a runner only after a write and a job."
+    command: "uv run --frozen pytest tests/unit/handlers/test_handler_runner_image_roll_runner_proof_omn28167.py -q --no-cov -n 0"
   - kind: "tests"
     description: "The job-completed hook of every pool and the job temporary folder it empties."
     command: "uv run --frozen pytest tests/scripts/test_runner_job_completed_clean_omn27865.py -q --no-cov -n 0"
@@ -268,6 +276,22 @@ dod_evidence:
       - check_type: command
         check_value: "uv run --frozen pytest tests/integration/docker/test_e2e_redpanda_allocated_size_omn28167.py -q --no-cov -n 0"
         cwd: .
+  - id: "dod-omn28167-runner-proof"
+    description: "AC905: folders are prepared before the recreate and an unproven runner is not counted. Fails at the merge base."
+    source: manual
+    binds_ac: [AC905]
+    checks:
+      - check_type: test_passes
+        check_value: "uv run --frozen pytest tests/unit/handlers/test_handler_runner_image_roll_runner_proof_omn28167.py -q --no-cov -n 0"
+        cwd: .
+  - id: "dod-omn28167-runner-proof-deploy-probe"
+    description: "Deploy scope: the roll the installer runs carries the runner proof, read from GitHub at the checked-out revision."
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/handler_runner_image_roll.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"def _require_proof\" >/dev/null'"
+        cwd: "."
 emergency_bypass:
   enabled: false
   justification: ""
