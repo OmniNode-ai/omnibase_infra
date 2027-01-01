@@ -104,11 +104,11 @@ class _Host:
         if "image inspect" in script:
             version, identity = HandlerRunnerImageRoll._image_lock(ROOT)
             return 0, f"{IMAGE_ID} {version} {identity}"
-        if "config --format json | jq -r" in script:
-            return 0, RUNNER
         if "--force-recreate" in script:
             self.recreated = True
             return 0, ""
+        if "config --format json | jq -r" in script:
+            return 0, RUNNER
         if "docker inspect --type container --format" in script:
             if self.recreated:
                 return 0, f"newid {IMAGE_ID} running {PREFIX} {SERVICE}"

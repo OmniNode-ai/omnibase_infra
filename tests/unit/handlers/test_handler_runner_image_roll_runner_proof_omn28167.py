@@ -63,9 +63,12 @@ def _request(tmp_path: Path) -> ModelRunnerImageRollRequest:
 
 
 class _Host:
-    """A fake host holding one stopped runner; ``write_rc`` and ``job_rc`` answer the two proofs."""
+    """A fake host holding one runner; ``write_rc`` and ``job_rc`` answer the two proofs."""
 
-    def __init__(self, *, write_rc: int = 0, job_rc: int = 0) -> None:
+    def __init__(
+        self, *, write_rc: int = 0, job_rc: int = 0, state: str = "exited"
+    ) -> None:
+        self.state = state
         self.write_rc = write_rc
         self.job_rc = job_rc
         self.recreated = False
@@ -103,7 +106,7 @@ class _Host:
         if "docker inspect --type container --format" in script:
             if self.recreated:
                 return 0, f"newid {IMAGE_ID} running {PREFIX} {SERVICE}"
-            return 0, f"oldid sha256:oldimage exited {PREFIX} {SERVICE}"
+            return 0, f"oldid sha256:oldimage {self.state} {PREFIX} {SERVICE}"
         if "docker exec -u runner" in script:
             return self.write_rc, ""
         if "completed with result: Succeeded" in script:
@@ -136,6 +139,18 @@ def test_bind_folders_are_created_before_the_new_container(
     script = host.recreate_scripts[0]
     assert "sudo -n install -d -o 1001" in script
     assert script.index("sudo -n install -d -o 1001") < script.index("up -d")
+
+
+def test_bind_folders_are_created_before_the_old_runner_is_stopped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A folder that cannot be made must end the script while the old runner still runs.
+    host = _Host(state="running")
+    result = _roll(host, _request(tmp_path), monkeypatch)
+    assert result.success, result.error_message
+    script = host.recreate_scripts[0]
+    stop = 'docker stop -t 0 "$current"'
+    assert script.index("sudo -n install -d -o 1001") < script.index(stop)
 
 
 def test_a_runner_that_cannot_write_its_temp_folder_is_not_counted(
