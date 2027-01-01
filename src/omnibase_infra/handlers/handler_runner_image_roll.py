@@ -96,6 +96,32 @@ _STOPPED_STATES = frozenset({"exited", "created"})
 _RETRY_PASSES = 3
 _ONLINE_POLLS = 20
 _BUSY = 42
+_CACHED = "cached"
+_CACHED_OTHER = "cached-other-labels"
+# OMN-28167: marks a cache entry the roll copied for one recreate, so that it is removed again.
+_STAGED_MARK = ".staged-for-label-change"
+# OMN-28167: the newest cache entry under <root> holding the registration of runner <name> in <org>, whatever label
+# set it was saved under. Runs inside the runner image with three arguments: root, name, org URL.
+_REGISTRATION_LOOKUP = r"""
+found=
+for entry in "$1"/*; do
+    test -f "$entry/.runner" && test -f "$entry/.credentials" || continue
+    jq -e --arg n "$2" --arg o "${3%/}" \
+        '.agentName == $n and ((.gitHubUrl // "") | rtrimstr("/")) == $o' "$entry/.runner" >/dev/null || continue
+    if test -z "$found" || test "$entry/.credentials" -nt "$found/.credentials"; then found="$entry"; fi
+done
+test -n "$found"
+"""
+_STAGE_REGISTRATION = (
+    _REGISTRATION_LOOKUP
+    + f"""rm -rf -- "$1/$4.tmp"
+mkdir -- "$1/$4.tmp"
+cp -p -- "$found/.runner" "$found/.credentials" "$1/$4.tmp/"
+if test -f "$found/.credentials_rsaparams"; then cp -p -- "$found/.credentials_rsaparams" "$1/$4.tmp/"; fi
+touch "$1/$4.tmp/{_STAGED_MARK}"
+mv -- "$1/$4.tmp" "$1/$4"
+"""
+)
 
 
 class RunnerRollError(Exception):
@@ -175,9 +201,14 @@ class HandlerRunnerImageRoll:
             org, targets, token_vars = self._pool_plan(request)
             if request.drift_report:
                 return await self._report_drift(request, targets, token_vars)
+            unlisted: tuple[str, ...] = ()
+            relabelled: dict[str, tuple[str, ...]] = {}
             if not token:
-                await self._require_cached_credentials(request, targets, token_vars)
+                relabelled = await self._require_cached_credentials(
+                    request, targets, token_vars
+                )
                 await self._require_listed_registrations(request, org, targets)
+                unlisted = await self._labels_unlisted(request, org, relabelled)
             version, identity = self._image_lock(request.repo_root)
             image_tag = f"omninode-runner-{request.prefix}:v{version}-{identity}"
             if request.dry_run:
@@ -196,11 +227,22 @@ class HandlerRunnerImageRoll:
                     ", ".join(synced),
                 )
                 return ModelRunnerImageRollResult(
-                    success=True, image=image_tag, planned=plan, synced=synced
+                    success=True,
+                    image=image_tag,
+                    planned=plan,
+                    synced=synced,
+                    labels_unlisted=unlisted,
                 )
-            return await self._run_with_lock(
-                request, org, targets, token_vars, image_tag, token
+            result = await self._run_with_lock(
+                request,
+                org,
+                targets,
+                token_vars,
+                image_tag,
+                token,
+                frozenset(relabelled),
             )
+            return result.model_copy(update={"labels_unlisted": unlisted})
         except RunnerRollError as exc:
             return ModelRunnerImageRollResult(success=False, error_message=str(exc))
         except TimeoutError:
@@ -372,6 +414,16 @@ class HandlerRunnerImageRoll:
     async def _registry(
         self, org: str, name: str, request: ModelRunnerImageRollRequest
     ) -> tuple[str, bool | None]:
+        rows = await self._registry_rows(org, name, request)
+        if len(rows) == 1:
+            busy = rows[0].get("busy")
+            return str(rows[0].get("status")), busy if isinstance(busy, bool) else None
+        return "unknown", None
+
+    async def _registry_rows(
+        self, org: str, name: str, request: ModelRunnerImageRollRequest
+    ) -> list[dict[str, object]]:
+        """The registry rows that carry ``name``, from the supplied snapshot or one uncached read."""
         if request.registry_snapshot:
             response = self._read_snapshot(request)
         else:
@@ -390,17 +442,12 @@ class HandlerRunnerImageRoll:
                     f"(gh exit {rc}): {ModelRunnerErrorLinePolicy().first_line(response)}"
                 )
         try:
-            rows = [
+            return [
                 row
                 for page in json.loads(response)
                 for row in page["runners"]
                 if row["name"] == name
             ]
-            if len(rows) == 1:
-                busy = rows[0].get("busy")
-                return str(rows[0].get("status")), busy if isinstance(
-                    busy, bool
-                ) else None
         except (KeyError, TypeError, ValueError) as exc:
             raise RunnerRollError(
                 "Could not decode the "
@@ -410,7 +457,6 @@ class HandlerRunnerImageRoll:
                     else "organization runner registry."
                 )
             ) from exc
-        return "unknown", None
 
     def _sync_files(self, request: ModelRunnerImageRollRequest) -> tuple[str, ...]:
         """OMN-19998: the declared Compose file and the hooks it mounts, repo-relative."""
@@ -468,6 +514,7 @@ class HandlerRunnerImageRoll:
         token_vars: tuple[str, ...],
         image_tag: str,
         token: bytes,
+        relabelled: frozenset[str] = frozenset(),
     ) -> ModelRunnerImageRollResult:
         # Prove registry access before creating lock directories or building an image.
         await self._registry(org, targets[0], request)
@@ -489,6 +536,7 @@ class HandlerRunnerImageRoll:
                 token=token,
                 org=org,
                 token_vars=token_vars,
+                relabelled=relabelled,
             )
         except (RunnerUncertainRecreateError, asyncio.CancelledError):
             release = False
@@ -796,44 +844,156 @@ class HandlerRunnerImageRoll:
         request: ModelRunnerImageRollRequest,
         targets: tuple[str, ...],
         token_vars: tuple[str, ...],
-    ) -> None:
+    ) -> dict[str, tuple[str, ...]]:
         """OMN-26105: a roll with no token file recreates only runners that restore their registration from cache.
 
         The entrypoint restores ``.runner`` and ``.credentials`` from ``<creds volume>/<sha256 of labels:org>`` and needs
         no registration token when that entry exists. Read-only on the host: the key comes from the rendered Compose
         service, the volume from the existing container's creds mount, and the entry is tested inside the runner while
         it runs, else through the container's own image. Anything but a positive read refuses, naming ``--token-file``.
+
+        OMN-28167: a change of the declared labels changes the key. An entry holding this runner's own registration
+        under another key then counts too; the roll copies it under the new key for the recreate. Returns the declared
+        labels of each such runner.
         """
-        exports = " ".join(f"{var}=onex-drift-probe" for var in token_vars)
+        lookup = shlex.quote(_REGISTRATION_LOOKUP)
+        relabelled: dict[str, tuple[str, ...]] = {}
         missing: list[str] = []
         for name in targets:
-            service = _service(name, request.prefix, self._layout(request)[1])
             rc, output = await self._remote(
                 request.host,
-                f"# onex-cached-credentials-probe\n"
-                f"set -eo pipefail; cd {_DOCKER_DIR}\n"
-                f"identity=$({self._compose_env(request)}{exports} {self._compose(request)} config --format json | "
-                f"jq -r --arg n {shlex.quote(service)} '.services[$n].environment | .RUNNER_LABELS + \":\" + .GITHUB_ORG_URL')\n"
-                'key=$(printf %s "$identity" | sha256sum | cut -d" " -f1)\n'
-                f'mount=$(docker inspect --type container --format \'{{{{range .Mounts}}}}{{{{if eq .Type "volume"}}}}'
-                f"{{{{.Name}}}} {{{{.Destination}}}}{{{{println}}}}{{{{end}}}}{{{{end}}}}' {shlex.quote(name)} | "
-                "awk '$2 ~ /\\/\\.runner-creds$/ {print $1, $2}')\n"
-                f"image=$(docker inspect --type container --format '{{{{.Image}}}}' {shlex.quote(name)})\n"
-                f"state=$(docker inspect --type container --format '{{{{.State.Status}}}}' {shlex.quote(name)})\n"
-                'test -n "$mount"\ntest -n "$key"\n'
-                # OMN-28167: a new container waits for the system disk, more than 180 s on a host where it was stalled.
-                f'if [ "$state" = running ]; then docker exec {shlex.quote(name)} test -d "${{mount#* }}/$key"\n'
-                'else docker run --rm --entrypoint test -v "${mount%% *}":/data:ro "$image" -d "/data/$key"; fi\n'
-                "echo cached",
+                "# onex-cached-credentials-probe\n"
+                + self._cache_script(request, name, token_vars)
+                + f'if test_in test -d "$root/$key" && ! test_in test -e "$root/$key/{_STAGED_MARK}"; then '
+                f"echo {_CACHED}\n"
+                f'elif bash_in {lookup} lookup "$root" {shlex.quote(name)} "${{identity#*:}}"; then\n'
+                f'echo "{_CACHED_OTHER} ${{identity%%:*}}"\n'
+                "else exit 1; fi",
                 timeout=_STAGE_LIMIT_SECONDS,
             )
-            if rc or output.strip() != "cached":
+            verdict, _, labels = output.strip().partition(" ")
+            if not rc and verdict == _CACHED_OTHER:
+                relabelled[name] = tuple(labels.split(","))
+            elif rc or verdict != _CACHED:
                 missing.append(name)
         if missing:
             raise RunnerRollError(
                 f"No registration token was given and no cached credentials were confirmed for {', '.join(missing)}; "
                 "pass --token-file so the entrypoint can register them."
             )
+        return relabelled
+
+    def _cache_script(
+        self,
+        request: ModelRunnerImageRollRequest,
+        name: str,
+        token_vars: tuple[str, ...],
+        *,
+        write: bool = False,
+    ) -> str:
+        """The shell that names a runner's cache ``$key`` and ``$root`` and reaches its volume.
+
+        ``test_in`` runs a command and ``bash_in`` a script where the volume is mounted: inside the running runner,
+        else in a throwaway container of its own image, read-only unless ``write``.
+        """
+        exports = " ".join(f"{var}=onex-drift-probe" for var in token_vars)
+        service = _service(name, request.prefix, self._layout(request)[1])
+        mode = "" if write else ":ro"
+        return (
+            f"set -eo pipefail; cd {_DOCKER_DIR}\n"
+            f"identity=$({self._compose_env(request)}{exports} {self._compose(request)} config --format json | "
+            f"jq -r --arg n {shlex.quote(service)} '.services[$n].environment | .RUNNER_LABELS + \":\" + .GITHUB_ORG_URL')\n"
+            'key=$(printf %s "$identity" | sha256sum | cut -d" " -f1)\n'
+            f'mount=$(docker inspect --type container --format \'{{{{range .Mounts}}}}{{{{if eq .Type "volume"}}}}'
+            f"{{{{.Name}}}} {{{{.Destination}}}}{{{{println}}}}{{{{end}}}}{{{{end}}}}' {shlex.quote(name)} | "
+            "awk '$2 ~ /\\/\\.runner-creds$/ {print $1, $2}')\n"
+            f"image=$(docker inspect --type container --format '{{{{.Image}}}}' {shlex.quote(name)})\n"
+            f"state=$(docker inspect --type container --format '{{{{.State.Status}}}}' {shlex.quote(name)})\n"
+            'test -n "$mount"\ntest -n "$key"\n'
+            # OMN-28167: a new container waits for the system disk, more than 180 s on a host where it was stalled.
+            f'if [ "$state" = running ]; then root="${{mount#* }}"\n'
+            f'test_in() {{ docker exec {shlex.quote(name)} "$@"; }}\n'
+            f'bash_in() {{ docker exec {shlex.quote(name)} bash -c "$@"; }}\n'
+            "else root=/data\n"
+            'test_in() { docker run --rm --entrypoint "$1" -v "${mount%% *}":/data'
+            f'{mode} "$image" "${{@:2}}"; }}\n'
+            'bash_in() { docker run --rm --entrypoint bash -v "${mount%% *}":/data'
+            f'{mode} "$image" -c "$@"; }}; fi\n'
+        )
+
+    async def _stage_registration(
+        self,
+        request: ModelRunnerImageRollRequest,
+        name: str,
+        token_vars: tuple[str, ...],
+    ) -> None:
+        """OMN-28167: copy the runner's own registration under the declared label set's key before its recreate."""
+        stage = shlex.quote(_STAGE_REGISTRATION)
+        rc, _ = await self._remote(
+            request.host,
+            self._cache_script(request, name, token_vars, write=True)
+            + f'test_in test -e "$root/$key/{_STAGED_MARK}" || '
+            f'bash_in {stage} stage "$root" {shlex.quote(name)} "${{identity#*:}}" "$key"',
+            timeout=_STAGE_LIMIT_SECONDS,
+        )
+        if rc:
+            raise RunnerRollError(
+                f"HALT: could not keep the cached registration of {name} (exit {rc}); it was not recreated."
+            )
+
+    async def _drop_staged_registration(
+        self,
+        request: ModelRunnerImageRollRequest,
+        name: str,
+        token_vars: tuple[str, ...],
+    ) -> None:
+        """OMN-28167: remove the copied entry, so that a later recreate with a token registers the declared labels."""
+        rc, _ = await self._remote(
+            request.host,
+            self._cache_script(request, name, token_vars, write=True)
+            + f'if test_in test -e "$root/$key/{_STAGED_MARK}"; then test_in rm -rf -- "$root/$key"; fi',
+            timeout=_STAGE_LIMIT_SECONDS,
+        )
+        if rc:
+            _LOG.warning(
+                "%s: the copied registration entry could not be removed on %s (exit %s)",
+                name,
+                request.host,
+                rc,
+            )
+
+    async def _labels_unlisted(
+        self,
+        request: ModelRunnerImageRollRequest,
+        org: str,
+        relabelled: dict[str, tuple[str, ...]],
+    ) -> tuple[str, ...]:
+        """OMN-28167: the declared labels GitHub does not list for a runner that keeps its registration.
+
+        A recreate from the cache changes no label on GitHub, so the roll names each one still to be added. A row
+        with no label list reads ``<runner>=unread``.
+        """
+        unlisted: list[str] = []
+        for name, declared in relabelled.items():
+            rows = await self._registry_rows(org, name, request)
+            listed = rows[0].get("labels") if len(rows) == 1 else None
+            if not isinstance(listed, list):
+                unlisted.append(f"{name}=unread")
+                continue
+            held = {
+                str(label.get("name")).lower()
+                for label in listed
+                if isinstance(label, dict)
+            }
+            absent = [label for label in declared if label.lower() not in held]
+            if absent:
+                unlisted.append(f"{name}={','.join(absent)}")
+        if unlisted:
+            _LOG.warning(
+                "Registration kept; GitHub does not list these declared labels: %s",
+                "; ".join(unlisted),
+            )
+        return tuple(unlisted)
 
     async def _require_listed_registrations(
         self,
@@ -1006,6 +1166,7 @@ fi
         token: bytes,
         org: str,
         token_vars: tuple[str, ...],
+        relabelled: frozenset[str] = frozenset(),
     ) -> ModelRunnerImageRollResult:
         image = await self._prepare_image(request, image_tag)
         recreated: list[str] = []
@@ -1046,6 +1207,8 @@ fi
                             name,
                             ", ".join(drift),
                         )
+                    if name in relabelled:
+                        await self._stage_registration(request, name, token_vars)
                     if not await self._recreate(
                         request,
                         name,
@@ -1055,6 +1218,10 @@ fi
                         token_vars,
                         **({"stopped": True} if stopped else {}),
                     ):
+                        if name in relabelled:
+                            await self._drop_staged_registration(
+                                request, name, token_vars
+                            )
                         retry.append(name)
                         continue
                     if not await self._wait_online(
@@ -1064,6 +1231,9 @@ fi
                             f"HALT: {name} did not return online on {image_tag}; "
                             f"the previous container {previous_id[:12]} was stopped, not removed."
                         )
+                    # Only a runner read back online has restored the copy; a halted one keeps it.
+                    if name in relabelled:
+                        await self._drop_staged_registration(request, name, token_vars)
                     await self._remove_set_aside(request, name, previous_id)
                     if drift:
                         # A comparison that cannot converge stops at this runner, not the pool.
