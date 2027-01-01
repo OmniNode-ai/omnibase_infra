@@ -164,6 +164,50 @@ def _service(runner: str, prefix: str, service_prefix: str) -> str:
     return service_prefix + runner.removeprefix(prefix)
 
 
+def _cache_script(
+    name: str,
+    service: str,
+    token_vars: tuple[str, ...],
+    compose_env: str,
+    compose: str,
+    *,
+    write: bool,
+) -> str:
+    """The shell that names a runner's cache ``$key`` and ``$root`` and reaches its volume.
+
+    ``test_in`` runs a command and ``bash_in`` a script where the volume is mounted: inside the running runner,
+    else in a throwaway container of its own image, read-only unless ``write``.
+    """
+    exports = " ".join(f"{var}=onex-drift-probe" for var in token_vars)
+    mode = "" if write else ":ro"
+    return (
+        f"set -eo pipefail; cd {_DOCKER_DIR}\n"
+        f"identity=$({compose_env}{exports} {compose} config --format json | "
+        f"jq -r --arg n {shlex.quote(service)} '.services[$n].environment | .RUNNER_LABELS + \":\" + .GITHUB_ORG_URL')\n"
+        'key=$(printf %s "$identity" | sha256sum | cut -d" " -f1)\n'
+        f'mount=$(docker inspect --type container --format \'{{{{range .Mounts}}}}{{{{if eq .Type "volume"}}}}'
+        f"{{{{.Name}}}} {{{{.Destination}}}}{{{{println}}}}{{{{end}}}}{{{{end}}}}' {shlex.quote(name)} | "
+        "awk '$2 ~ /\\/\\.runner-creds$/ {print $1, $2}')\n"
+        f"image=$(docker inspect --type container --format '{{{{.Image}}}}' {shlex.quote(name)})\n"
+        f"state=$(docker inspect --type container --format '{{{{.State.Status}}}}' {shlex.quote(name)})\n"
+        'test -n "$mount"\ntest -n "$key"\n'
+        # OMN-28167: a new container waits for the system disk, more than 180 s on a host where it was stalled.
+        # ``hit`` is set when the entry of the declared label set exists.
+        f'if [ "$state" = running ]; then docker exec {shlex.quote(name)} test -d "${{mount#* }}/$key" '
+        "&& hit=1 || hit=\n"
+        'root="${mount#* }"\n'
+        f'test_in() {{ docker exec {shlex.quote(name)} "$@"; }}\n'
+        f'bash_in() {{ docker exec {shlex.quote(name)} bash -c "$@"; }}\n'
+        'else docker run --rm --entrypoint test -v "${mount%% *}":/data:ro "$image" -d "/data/$key" '
+        "&& hit=1 || hit=\n"
+        "root=/data\n"
+        'test_in() { docker run --rm --entrypoint "$1" -v "${mount%% *}":/data'
+        f'{mode} "$image" "${{@:2}}"; }}\n'
+        'bash_in() { docker run --rm --entrypoint bash -v "${mount%% *}":/data'
+        f'{mode} "$image" -c "$@"; }}; fi\n'
+    )
+
+
 def _backing_folders(compose: Path, service: str) -> list[str]:
     """OMN-28167: the host folders behind the named volumes ``service`` mounts; the engine creates none."""
     document = yaml.safe_load(compose.read_text())
@@ -877,16 +921,16 @@ class HandlerRunnerImageRoll:
         relabelled: dict[str, tuple[str, ...]] = {}
         missing: list[str] = []
         for name in targets:
-            rc, output = await self._remote(
-                request.host,
-                "# onex-cached-credentials-probe\n"
-                + self._cache_script(request, name, token_vars)
-                + f'if test -n "$hit" && ! test_in test -e "$root/$key/{_STAGED_MARK}"; then '
+            rc, output = await self._remote_in_cache(
+                request,
+                name,
+                token_vars,
+                f'if test -n "$hit" && ! test_in test -e "$root/$key/{_STAGED_MARK}"; then '
                 f"echo {_CACHED}\n"
                 f'elif bash_in {lookup} lookup "$root" {shlex.quote(name)} "${{identity#*:}}"; then\n'
                 f'echo "{_CACHED_OTHER} ${{identity%%:*}}"\n'
                 "else exit 1; fi",
-                timeout=_STAGE_LIMIT_SECONDS,
+                header="# onex-cached-credentials-probe\n",
             )
             verdict, _, labels = output.strip().partition(" ")
             if not rc and verdict == _CACHED_OTHER:
@@ -900,47 +944,27 @@ class HandlerRunnerImageRoll:
             )
         return relabelled
 
-    def _cache_script(
+    async def _remote_in_cache(
         self,
         request: ModelRunnerImageRollRequest,
         name: str,
         token_vars: tuple[str, ...],
+        body: str,
         *,
+        header: str = "",
         write: bool = False,
-    ) -> str:
-        """The shell that names a runner's cache ``$key`` and ``$root`` and reaches its volume.
-
-        ``test_in`` runs a command and ``bash_in`` a script where the volume is mounted: inside the running runner,
-        else in a throwaway container of its own image, read-only unless ``write``.
-        """
-        exports = " ".join(f"{var}=onex-drift-probe" for var in token_vars)
-        service = _service(name, request.prefix, self._layout(request)[1])
-        mode = "" if write else ":ro"
-        return (
-            f"set -eo pipefail; cd {_DOCKER_DIR}\n"
-            f"identity=$({self._compose_env(request)}{exports} {self._compose(request)} config --format json | "
-            f"jq -r --arg n {shlex.quote(service)} '.services[$n].environment | .RUNNER_LABELS + \":\" + .GITHUB_ORG_URL')\n"
-            'key=$(printf %s "$identity" | sha256sum | cut -d" " -f1)\n'
-            f'mount=$(docker inspect --type container --format \'{{{{range .Mounts}}}}{{{{if eq .Type "volume"}}}}'
-            f"{{{{.Name}}}} {{{{.Destination}}}}{{{{println}}}}{{{{end}}}}{{{{end}}}}' {shlex.quote(name)} | "
-            "awk '$2 ~ /\\/\\.runner-creds$/ {print $1, $2}')\n"
-            f"image=$(docker inspect --type container --format '{{{{.Image}}}}' {shlex.quote(name)})\n"
-            f"state=$(docker inspect --type container --format '{{{{.State.Status}}}}' {shlex.quote(name)})\n"
-            'test -n "$mount"\ntest -n "$key"\n'
-            # OMN-28167: a new container waits for the system disk, more than 180 s on a host where it was stalled.
-            # ``hit`` is set when the entry of the declared label set exists.
-            f'if [ "$state" = running ]; then docker exec {shlex.quote(name)} test -d "${{mount#* }}/$key" '
-            "&& hit=1 || hit=\n"
-            'root="${mount#* }"\n'
-            f'test_in() {{ docker exec {shlex.quote(name)} "$@"; }}\n'
-            f'bash_in() {{ docker exec {shlex.quote(name)} bash -c "$@"; }}\n'
-            'else docker run --rm --entrypoint test -v "${mount%% *}":/data:ro "$image" -d "/data/$key" '
-            "&& hit=1 || hit=\n"
-            "root=/data\n"
-            'test_in() { docker run --rm --entrypoint "$1" -v "${mount%% *}":/data'
-            f'{mode} "$image" "${{@:2}}"; }}\n'
-            'bash_in() { docker run --rm --entrypoint bash -v "${mount%% *}":/data'
-            f'{mode} "$image" -c "$@"; }}; fi\n'
+    ) -> tuple[int, str]:
+        """OMN-28167: run ``body`` on the host with the runner's cache ``$key``, ``$root`` and volume in reach."""
+        script = _cache_script(
+            name,
+            _service(name, request.prefix, self._layout(request)[1]),
+            token_vars,
+            self._compose_env(request),
+            self._compose(request),
+            write=write,
+        )
+        return await self._remote(
+            request.host, header + script + body, timeout=_STAGE_LIMIT_SECONDS
         )
 
     async def _stage_registration(
@@ -951,12 +975,13 @@ class HandlerRunnerImageRoll:
     ) -> None:
         """OMN-28167: copy the runner's own registration under the declared label set's key before its recreate."""
         stage = shlex.quote(_STAGE_REGISTRATION)
-        rc, _ = await self._remote(
-            request.host,
-            self._cache_script(request, name, token_vars, write=True)
-            + f'test_in test -e "$root/$key/{_STAGED_MARK}" || '
+        rc, _ = await self._remote_in_cache(
+            request,
+            name,
+            token_vars,
+            f'test_in test -e "$root/$key/{_STAGED_MARK}" || '
             f'bash_in {stage} stage "$root" {shlex.quote(name)} "${{identity#*:}}" "$key"',
-            timeout=_STAGE_LIMIT_SECONDS,
+            write=True,
         )
         if rc:
             raise RunnerRollError(
@@ -970,11 +995,12 @@ class HandlerRunnerImageRoll:
         token_vars: tuple[str, ...],
     ) -> None:
         """OMN-28167: remove the copied entry, so that a later recreate with a token registers the declared labels."""
-        rc, _ = await self._remote(
-            request.host,
-            self._cache_script(request, name, token_vars, write=True)
-            + f'if test_in test -e "$root/$key/{_STAGED_MARK}"; then test_in rm -rf -- "$root/$key"; fi',
-            timeout=_STAGE_LIMIT_SECONDS,
+        rc, _ = await self._remote_in_cache(
+            request,
+            name,
+            token_vars,
+            f'if test_in test -e "$root/$key/{_STAGED_MARK}"; then test_in rm -rf -- "$root/$key"; fi',
+            write=True,
         )
         if rc:
             _LOG.warning(
