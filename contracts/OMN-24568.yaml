@@ -6,10 +6,7 @@ is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
 delivers:
-  - AC1
-  - AC2
-  - AC3
-  - AC4
+  - AC6
 context:
   ac_binding_provenance:
     dod-omn24568-accepted-20261205t2345z:
@@ -39,6 +36,11 @@ requirements:
         statement: 'AC4: a relative folder path and a folder that is not an environment root are refused by the removal -- falsifier: pytest tests/scripts/test_venv_atomic_stage_sweep.py -k "relative or not_a_venv" -q'
       - id: AC5
         statement: 'AC5: integrated: on h051 one failed run of the real installer script leaves no leftover folder and a concurrent install''s folder is untouched -- falsifier: read the environment directory on h051 after a failed run and after a concurrent held run'
+  - id: req-omn24568-hook-test-budget
+    statement: A slow first run of the canonical architecture hook does not fail its tests.
+    acceptance:
+      - id: AC6
+        statement: 'AC6: a first run of the canonical architecture hook that takes longer than the per-test limit of a test split does not fail the hook tests -- falsifier: pytest tests/ci/test_canonical_architecture_gate_wiring.py -k slow_first_run -q'
 evidence_requirements:
   - kind: tests
     description: The stage sweep tests pass at the pushed head.
@@ -115,8 +117,10 @@ dod_evidence:
         check_value: bash -o pipefail -c 'gh api "repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/venv_atomic_install/atomic_venv_install.py?ref=$(git rev-parse HEAD)" --jq .content | base64 -d | grep -F "Its own removal waits for the lock" > /dev/null'
         cwd: .
   - id: dod-omn24568-hook-test-budget
-    description: 'Binds no criterion of this ticket: a repair of the dev CI Summary red of 2027-01-01. A first run of the canonical architecture hook that is slower than the per-test limit of a test split no longer fails its test.'
+    description: 'AC6: a repair of the dev CI Summary red of 2027-01-01. A first run of the canonical architecture hook that is slower than the per-test limit of a test split no longer fails its test.'
     source: manual
+    binds_ac:
+      - AC6
     checks:
       - check_type: test_passes
         check_value: uv run pytest tests/ci/test_canonical_architecture_gate_wiring.py -q -n 0 --no-cov -p no:cacheprovider -k slow_first_run
