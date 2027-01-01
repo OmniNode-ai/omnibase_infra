@@ -205,3 +205,38 @@ def test_the_real_script_waits_for_the_lock_and_touches_no_stage_while_it_is_hel
     assert done.returncode == 4, done.stdout + done.stderr
     assert "BUSY" in done.stderr
     assert (concurrent / "plan.json").is_file(), "a held install's stage was removed"
+
+
+def test_cli_finalize_removes_nothing_while_another_install_holds_the_lock(
+    tmp_path: Path,
+) -> None:
+    """Finalize skips the stale-stage sweep while another install holds the lock."""
+    cache = tmp_path / "cache"
+    venv = tmp_path / "venv"
+    (venv / "bin").mkdir(parents=True)
+    (venv / "lib").mkdir(parents=True)
+    (venv / "pyvenv.cfg").write_text("home = /usr/bin\n", encoding="utf-8")
+
+    current = venv / ".atomic-stage.current"
+    current.mkdir()
+    (current / "plan.json").write_text("[]", encoding="utf-8")
+    concurrent = venv / ".atomic-stage.concurrent"
+    concurrent.mkdir()
+    (concurrent / "plan.json").write_text("[]", encoding="utf-8")
+
+    holder = os.open(venv / ".onex-venv-reconcile.lock", os.O_CREAT | os.O_RDWR)
+    fcntl.flock(holder, fcntl.LOCK_EX)
+    try:
+        held = _run(cache, "finalize", "--stage-dir", str(current))
+    finally:
+        os.close(holder)
+    assert held.returncode == 0, held.stdout + held.stderr
+    assert current.is_dir(), "finalize removed the current stage while locked"
+    assert concurrent.is_dir(), "finalize removed a concurrent stage while locked"
+    assert "stale-stage sweep skipped" in held.stderr
+
+    released = _run(cache, "finalize", "--stage-dir", str(current))
+    assert released.returncode == 0, released.stdout + released.stderr
+    assert not [
+        child for child in venv.iterdir() if child.name.startswith(".atomic-stage.")
+    ]

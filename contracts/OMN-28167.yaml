@@ -210,7 +210,7 @@ dod_evidence:
     binds_ac: [AC116]
     checks:
       - check_type: test_passes
-        check_value: "uv run --frozen pytest tests/integration/ci/test_runner_fleet_canary_omn28167.py -q --no-cov -n 0"
+        check_value: "uv run --frozen pytest tests/integration/ci/test_runner_fleet_canary_omn28167.py tests/ci/test_runner_fleet_canary_recorded_omn28167.py -q --no-cov -n 0"
         cwd: .
   - id: "dod-omn28167-hosted-deploy-probe-canary"
     description: "Deploy scope: the fleet declaration at the checked-out revision states the general label count, read from GitHub so the hosted runner can run it."

@@ -1,0 +1,620 @@
+{
+ "_provenance": {
+  "source": "onex scm runner-list OmniNode-ai/omnibase_infra (GET /orgs/OmniNode-ai/actions/runners, page 1, HTTP 200), the typed result of node_github_repo_write_effect; only the runners of the pools the fleet declares with the action class are kept, with id left out and each name replaced by its pool's declared counts and the runner number",
+  "captured_utc": "2027-01-01T04:14:34Z"
+ },
+ "response": {
+  "pools": [
+   {
+    "declared_expected_count": 12,
+    "declared_general_label_count": null,
+    "runners": [
+     {
+      "number": 1,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "omnibase-ci",
+       "arch-amd64",
+       "omnibase-ci-multiarch",
+       "lab-store"
+      ]
+     },
+     {
+      "number": 2,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "omnibase-ci",
+       "arch-amd64",
+       "omnibase-ci-multiarch",
+       "lab-store"
+      ]
+     },
+     {
+      "number": 3,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "omnibase-ci",
+       "arch-amd64",
+       "omnibase-ci-multiarch",
+       "lab-store"
+      ]
+     },
+     {
+      "number": 4,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "omnibase-ci",
+       "arch-amd64",
+       "omnibase-ci-multiarch",
+       "lab-store"
+      ]
+     },
+     {
+      "number": 5,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "omnibase-ci",
+       "arch-amd64",
+       "omnibase-ci-multiarch",
+       "lab-store"
+      ]
+     },
+     {
+      "number": 6,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "omnibase-ci",
+       "arch-amd64",
+       "omnibase-ci-multiarch",
+       "lab-store"
+      ]
+     },
+     {
+      "number": 7,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "omnibase-ci",
+       "arch-amd64",
+       "omnibase-ci-multiarch",
+       "lab-store"
+      ]
+     },
+     {
+      "number": 8,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "omnibase-ci",
+       "arch-amd64",
+       "omnibase-ci-multiarch",
+       "lab-store"
+      ]
+     },
+     {
+      "number": 9,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "omnibase-ci",
+       "arch-amd64",
+       "omnibase-ci-multiarch",
+       "lab-store"
+      ]
+     },
+     {
+      "number": 10,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "omnibase-ci",
+       "arch-amd64",
+       "omnibase-ci-multiarch",
+       "lab-store"
+      ]
+     },
+     {
+      "number": 11,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "omnibase-ci",
+       "arch-amd64",
+       "omnibase-ci-multiarch",
+       "lab-store"
+      ]
+     },
+     {
+      "number": 12,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "omnibase-ci",
+       "arch-amd64",
+       "omnibase-ci-multiarch",
+       "lab-store"
+      ]
+     }
+    ]
+   },
+   {
+    "declared_expected_count": 16,
+    "declared_general_label_count": 4,
+    "runners": [
+     {
+      "number": 1,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "omnibase-ci",
+       "arch-amd64",
+       "omnibase-ci-multiarch",
+       "lab-store",
+       "lab-kube"
+      ]
+     },
+     {
+      "number": 2,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "omnibase-ci",
+       "arch-amd64",
+       "omnibase-ci-multiarch",
+       "lab-store",
+       "lab-kube"
+      ]
+     },
+     {
+      "number": 3,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "omnibase-ci",
+       "arch-amd64",
+       "omnibase-ci-multiarch",
+       "lab-store",
+       "lab-kube"
+      ]
+     },
+     {
+      "number": 4,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "omnibase-ci",
+       "arch-amd64",
+       "omnibase-ci-multiarch",
+       "lab-store",
+       "lab-kube"
+      ]
+     },
+     {
+      "number": 5,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "arch-amd64",
+       "omnibase-ci-multiarch",
+       "lab-store"
+      ]
+     },
+     {
+      "number": 6,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "arch-amd64",
+       "omnibase-ci-multiarch",
+       "lab-store"
+      ]
+     },
+     {
+      "number": 7,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "arch-amd64",
+       "omnibase-ci-multiarch",
+       "lab-store"
+      ]
+     },
+     {
+      "number": 8,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "arch-amd64",
+       "omnibase-ci-multiarch",
+       "lab-store"
+      ]
+     },
+     {
+      "number": 9,
+      "status": "offline",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "arch-amd64"
+      ]
+     },
+     {
+      "number": 10,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "arch-amd64"
+      ]
+     },
+     {
+      "number": 11,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "arch-amd64"
+      ]
+     },
+     {
+      "number": 12,
+      "status": "offline",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "arch-amd64"
+      ]
+     },
+     {
+      "number": 13,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "arch-amd64"
+      ]
+     },
+     {
+      "number": 14,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "arch-amd64"
+      ]
+     },
+     {
+      "number": 15,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "arch-amd64"
+      ]
+     },
+     {
+      "number": 16,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "arch-amd64"
+      ]
+     }
+    ]
+   },
+   {
+    "declared_expected_count": 16,
+    "declared_general_label_count": null,
+    "runners": [
+     {
+      "number": 1,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "omnibase-ci",
+       "arch-amd64",
+       "omnibase-ci-multiarch",
+       "lab-store"
+      ]
+     },
+     {
+      "number": 2,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "omnibase-ci",
+       "arch-amd64",
+       "omnibase-ci-multiarch",
+       "lab-store"
+      ]
+     },
+     {
+      "number": 3,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "omnibase-ci",
+       "arch-amd64",
+       "omnibase-ci-multiarch",
+       "lab-store"
+      ]
+     },
+     {
+      "number": 4,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "omnibase-ci",
+       "arch-amd64",
+       "omnibase-ci-multiarch",
+       "lab-store"
+      ]
+     },
+     {
+      "number": 5,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "omnibase-ci",
+       "arch-amd64",
+       "omnibase-ci-multiarch",
+       "lab-store"
+      ]
+     },
+     {
+      "number": 6,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "omnibase-ci",
+       "arch-amd64",
+       "omnibase-ci-multiarch",
+       "lab-store"
+      ]
+     },
+     {
+      "number": 7,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "omnibase-ci",
+       "arch-amd64",
+       "omnibase-ci-multiarch",
+       "lab-store"
+      ]
+     },
+     {
+      "number": 8,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "omnibase-ci",
+       "arch-amd64",
+       "omnibase-ci-multiarch",
+       "lab-store"
+      ]
+     },
+     {
+      "number": 9,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "omnibase-ci",
+       "arch-amd64",
+       "omnibase-ci-multiarch",
+       "lab-store"
+      ]
+     },
+     {
+      "number": 10,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "omnibase-ci",
+       "arch-amd64",
+       "omnibase-ci-multiarch",
+       "lab-store"
+      ]
+     },
+     {
+      "number": 11,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "omnibase-ci",
+       "arch-amd64",
+       "omnibase-ci-multiarch",
+       "lab-store"
+      ]
+     },
+     {
+      "number": 12,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "omnibase-ci",
+       "arch-amd64",
+       "omnibase-ci-multiarch",
+       "lab-store"
+      ]
+     },
+     {
+      "number": 13,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "omnibase-ci",
+       "arch-amd64",
+       "omnibase-ci-multiarch",
+       "lab-store"
+      ]
+     },
+     {
+      "number": 14,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "omnibase-ci",
+       "arch-amd64",
+       "omnibase-ci-multiarch",
+       "lab-store"
+      ]
+     },
+     {
+      "number": 15,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "omnibase-ci",
+       "arch-amd64",
+       "omnibase-ci-multiarch",
+       "lab-store"
+      ]
+     },
+     {
+      "number": 16,
+      "status": "online",
+      "busy": false,
+      "labels": [
+       "self-hosted",
+       "Linux",
+       "X64",
+       "omnibase-ci",
+       "arch-amd64",
+       "omnibase-ci-multiarch",
+       "lab-store"
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}
