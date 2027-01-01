@@ -114,6 +114,7 @@ _INTERIM_ENTRIES: dict[str, str] = {
     "demo_readiness_latest": "omnimarket OMN-19861 (node_projection_demo_readiness)",
     "exemplar_registry": "omnimarket OMN-21128 (node_projection_exemplar_registry)",
     "ledger_line_citation": "omnimarket OMN-21947 (node_projection_work_ledger)",
+    "provider_price_lists": "omnimarket OMN-26688 (node_provider_price_refresh_effect)",
     "required_contexts": "omnimarket OMN-28369 (node_projection_required_contexts)",
     **dict.fromkeys(
         (
@@ -132,6 +133,7 @@ _INTERIM_ENTRIES: dict[str, str] = {
     "lab_alerts": "omnimarket OMN-26663 (node_projection_lab_alerts)",
     "agent_message_board": "omnimarket OMN-26677 (node_projection_agent_message)",
     "savings_priced_models": "omnimarket OMN-26444 (node_projection_metering_summary)",
+    "tenant_computer_providers": "omnimarket OMN-28737 (node_projection_tenant_credentials)",
     **dict.fromkeys(
         (
             "ticket_hand_edit_written",

@@ -119,27 +119,17 @@ def _infisical_read_or_delete_error(
 
 def _normalise_secret_name(secret_name: str, *, operation: str) -> str:
     """Return a validated Infisical secret key."""
-    if not secret_name.strip():
-        ctx = ModelInfraErrorContext.with_correlation(
+    if secret_name and secret_name == secret_name.strip():
+        return secret_name
+    problem = "have surrounding whitespace" if secret_name.strip() else "be empty"
+    raise SecretResolutionError(
+        f"Infisical secret name must not {problem}.",
+        context=ModelInfraErrorContext.with_correlation(
             transport_type=EnumInfraTransportType.INFISICAL,
             operation=operation,
             target_name="infisical-adapter",
-        )
-        raise SecretResolutionError(
-            "Infisical secret name must not be empty.",
-            context=ctx,
-        )
-    if secret_name != secret_name.strip():
-        ctx = ModelInfraErrorContext.with_correlation(
-            transport_type=EnumInfraTransportType.INFISICAL,
-            operation=operation,
-            target_name="infisical-adapter",
-        )
-        raise SecretResolutionError(
-            "Infisical secret name must not have surrounding whitespace.",
-            context=ctx,
-        )
-    return secret_name
+        ),
+    )
 
 
 class AdapterInfisical:
@@ -191,7 +181,10 @@ class AdapterInfisical:
             InfraConnectionError: If SDK is not installed or initialization fails.
         """
         try:
-            from infisical_sdk import InfisicalSDKClient
+            self._login()
+            logger.info(
+                "Infisical adapter initialized and authenticated",
+            )
         except ImportError as e:
             ctx = ModelInfraErrorContext.with_correlation(
                 transport_type=EnumInfraTransportType.INFISICAL,
@@ -203,15 +196,6 @@ class AdapterInfisical:
                 "Install with: pip install 'infisicalsdk>=1.0.15,<2.0.0'",
                 context=ctx,
             ) from e
-
-        try:
-            self._client = InfisicalSDKClient(
-                host=self._config.host,
-            )
-            self._login()
-            logger.info(
-                "Infisical adapter initialized and authenticated",
-            )
         except Exception as e:
             self._authenticated = False
             ctx = ModelInfraErrorContext.with_correlation(
@@ -239,12 +223,19 @@ class AdapterInfisical:
         return self._client
 
     def _login(self) -> None:
-        """Authenticate with Universal Auth (machine identity)."""
-        # Why: Control flow narrows this union at runtime before the attribute access.
-        self._client.auth.universal_auth.login(  # type: ignore[union-attr]
+        """Authenticate a new SDK client with Universal Auth and adopt it.
+
+        A used client sends its access token with the login request too, and the
+        store refuses a login that carries an expired token.
+        """
+        from infisical_sdk import InfisicalSDKClient
+
+        client = InfisicalSDKClient(host=self._config.host)
+        client.auth.universal_auth.login(
             client_id=self._config.client_id.get_secret_value(),
             client_secret=self._config.client_secret.get_secret_value(),
         )
+        self._client = client
         self._authenticated = True
 
     def _extract_secret_key(self, result: object) -> str:
@@ -320,7 +311,7 @@ class AdapterInfisical:
         effective_env = environment_slug or self._config.environment_slug
         effective_path = secret_path or self._config.secret_path
 
-        def _read() -> ModelInfisicalSecretResult:
+        def _read(client: object) -> ModelInfisicalSecretResult:
             # Why: Optional dependency or runtime adapter exposes this attribute dynamically.
             result = client.secrets.get_secret_by_name(  # type: ignore[attr-defined]
                 secret_name=secret_name,
@@ -348,7 +339,7 @@ class AdapterInfisical:
         no_status_error: type[RuntimeHostError] = SecretResolutionError
         try:
             try:
-                result = _read()
+                result = _read(client)
             except Exception as e:
                 if _infisical_status_code(e) not in {401, 403}:
                     raise
@@ -356,7 +347,7 @@ class AdapterInfisical:
                 no_status_error = InfraAuthenticationError
                 self._login()
                 no_status_error = SecretResolutionError
-                result = _read()
+                result = _read(self._require_client("get_secret"))
         except Exception as e:
             self._loads_failed += 1
             raise _infisical_read_or_delete_error(

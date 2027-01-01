@@ -261,6 +261,35 @@ def test_enclosing_repository_is_untouched(
     assert "NOT_A_GIT_REPOSITORY" in proc.stderr
 
 
+def test_linked_checkout_of_a_cache_keeps_the_cache_origin(
+    origin: Path, tmp_path: Path
+) -> None:
+    """A plain folder below a linked checkout leaves the shared cache's origin."""
+    cache = tmp_path / "cache.git"
+    _git(
+        tmp_path, "clone", "--quiet", "--bare", str(origin), str(cache)
+    ).check_returncode()
+    _git(
+        cache, "remote", "set-url", "origin", str(tmp_path / "cache-origin.git")
+    ).check_returncode()
+    checkout = tmp_path / "checkout"
+    _git(
+        cache, "worktree", "add", "--quiet", "--detach", str(checkout), "dev"
+    ).check_returncode()
+    plain = checkout / "plain"
+    plain.mkdir()
+
+    before = _git(cache, "config", "--get", "remote.origin.url").stdout.strip()
+    assert before == str(tmp_path / "cache-origin.git")
+
+    proc = _normalise(plain, origin, "--no-move")
+
+    after = _git(cache, "config", "--get", "remote.origin.url").stdout.strip()
+    assert after == before
+    assert proc.returncode == 1
+    assert "NOT_A_GIT_REPOSITORY" in proc.stderr
+
+
 def test_bare_repository_has_no_own_top_folder(origin: Path) -> None:
     config = origin / "config"
     before = config.read_bytes()
