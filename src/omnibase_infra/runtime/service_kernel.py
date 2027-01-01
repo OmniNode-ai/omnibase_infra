@@ -157,7 +157,7 @@ from omnibase_infra.handlers.contract_result_appliers import (
     StartupWiringInputs,
 )
 from omnibase_infra.handlers.deregistered_topic import provision_deregistered_topic
-from omnibase_infra.handlers.event_bus_recovering import EventBusRecovering
+from omnibase_infra.handlers.handler_bus_watch import WatchedEventBus
 from omnibase_infra.handlers.handler_package_announcer import (
     build_registered_events,
     run_boot_step0,
@@ -2064,7 +2064,7 @@ async def bootstrap() -> int:
                 max_history=config.event_bus.max_history,
                 circuit_breaker_threshold=config.event_bus.circuit_breaker_threshold,
             )
-            event_bus = EventBusRecovering(
+            event_bus = WatchedEventBus(
                 config=event_bus.config,
                 recovery=config.event_bus.recovery,
                 local_bus=local_bus,
