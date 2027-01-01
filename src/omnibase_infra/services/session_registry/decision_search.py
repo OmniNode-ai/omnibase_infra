@@ -15,7 +15,7 @@ Methods:
     Human-readable formatted output for context injection.
 
 Collection: "session_decisions"
-Embedding: Qwen3-Embedding-8B on port 8100 via OpenAI-compatible API.
+Embedding: through an injected embedder; this module sends no model request.
 
 Doctrine D7: Qdrant-based decision recall is enrichment only. It should
 not bloat default resume context unless it demonstrably improves real
@@ -26,12 +26,15 @@ Part of the Multi-Session Coordination Layer (OMN-6850, Task 14).
 
 from __future__ import annotations
 
+import inspect
 import logging
+from collections.abc import Sequence
 
-import httpx
 from pydantic import BaseModel, ConfigDict, Field
 from qdrant_client import QdrantClient
 from qdrant_client.http import models as qdrant_models
+
+from omnibase_infra.protocols.protocol_text_embedder import ProtocolTextEmbedder
 
 logger = logging.getLogger(__name__)
 
@@ -60,18 +63,36 @@ class ModelDecisionSearchResult(BaseModel):
     timestamp: str = Field(default="", description="When the decision was recorded")
 
 
+def _to_results(
+    points: Sequence[qdrant_models.ScoredPoint],
+) -> list[ModelDecisionSearchResult]:
+    """Map Qdrant points to decision search results."""
+    return [
+        ModelDecisionSearchResult(
+            task_id=str(pt.payload.get("task_id", "")) if pt.payload else "",
+            decision_text=str(pt.payload.get("decision_text", ""))
+            if pt.payload
+            else "",
+            context=str(pt.payload.get("context", "")) if pt.payload else "",
+            score=round(pt.score, 4),
+            timestamp=str(pt.payload.get("timestamp", "")) if pt.payload else "",
+        )
+        for pt in points
+    ]
+
+
 class DecisionSearchClient:
     """Client for semantic search over session decisions in Qdrant.
 
     Args:
         qdrant: QdrantClient instance (None for format-only usage).
-        embedder: Callable that takes text and returns embedding vector.
-            When provided, ``embedding_base_url`` is not used.
-        embedding_base_url: Full base URL of the embedding service (e.g.
-            ``"http://192.0.2.10:8100"``). Required when no custom
-            ``embedder`` is provided; must be injected from the node contract
-            or routing authority — no env-var fallback.
-        embedding_model: Model name to request from the embedding API; the
+        embedder: The embedding effect's handler (any
+            ``ProtocolTextEmbedder``), or a callable that takes text and returns
+            a vector (sync or async). ``search`` requires one.
+        embedding_base_url: Base URL of the embedding service, passed to a
+            ``ProtocolTextEmbedder``. Injected from the node contract or routing
+            authority; there is no env-var fallback.
+        embedding_model: Model name passed to a ``ProtocolTextEmbedder``; the
             caller supplies it from the model-routing policy.
     """
 
@@ -89,36 +110,31 @@ class DecisionSearchClient:
         self._embedding_model = embedding_model
 
     async def _embed(self, text: str) -> list[float]:
-        """Embed text using the configured embedding endpoint.
-
-        Uses ``self._embedder`` when provided; otherwise issues an HTTP
-        request to ``self._embedding_base_url``. The URL must have been
-        injected at construction time from the node contract or routing
-        authority — no env-var fallback occurs here.
-        """
-        if self._embedder is not None and callable(self._embedder):
-            result = self._embedder(text)
-            if isinstance(result, list):
-                return result
-            # Assume awaitable
-            # Why: Runtime validation guarantees the returned value matches the contract.
-            return await result  # type: ignore[return-value]
-
-        if not self._embedding_base_url:
-            raise ValueError(
-                "DecisionSearchClient.embedding_base_url is empty; "
-                "inject the URL from the node contract or routing authority "
-                "rather than relying on an env-var fallback."
+        """Embed text through the injected embedder."""
+        embedder = self._embedder
+        if isinstance(embedder, ProtocolTextEmbedder):
+            if not self._embedding_base_url:
+                raise ValueError(
+                    "DecisionSearchClient.embedding_base_url is empty; "
+                    "inject the URL from the node contract or routing authority "
+                    "rather than relying on an env-var fallback."
+                )
+            vectors = await embedder.embed_texts(
+                [text],
+                base_url=self._embedding_base_url,
+                model=self._embedding_model,
             )
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            response = await client.post(
-                f"{self._embedding_base_url}/v1/embeddings",
-                json={"input": text, "model": self._embedding_model},
-            )
-            response.raise_for_status()
-            data = response.json()
-            # Why: Dispatcher boundary returns adapter output whose concrete type is runtime-defined.
-            return data["data"][0]["embedding"]  # type: ignore[no-any-return]
+            return vectors[0]
+        if callable(embedder):
+            result = embedder(text)
+            if inspect.isawaitable(result):
+                result = await result
+            # Why: the constructor contract says the callable returns a vector.
+            return result  # type: ignore[no-any-return]
+        raise ValueError(
+            "DecisionSearchClient has no embedder; inject the embedding effect's "
+            "handler (ProtocolTextEmbedder)."
+        )
 
     async def search(
         self,
@@ -160,18 +176,7 @@ class DecisionSearchClient:
             limit=limit,
         )
 
-        return [
-            ModelDecisionSearchResult(
-                task_id=str(pt.payload.get("task_id", "")) if pt.payload else "",
-                decision_text=str(pt.payload.get("decision_text", ""))
-                if pt.payload
-                else "",
-                context=str(pt.payload.get("context", "")) if pt.payload else "",
-                score=round(pt.score, 4),
-                timestamp=str(pt.payload.get("timestamp", "")) if pt.payload else "",
-            )
-            for pt in query_result.points
-        ]
+        return _to_results(query_result.points)
 
     async def search_related(
         self,
@@ -239,18 +244,7 @@ class DecisionSearchClient:
             limit=limit,
         )
 
-        return [
-            ModelDecisionSearchResult(
-                task_id=str(pt.payload.get("task_id", "")) if pt.payload else "",
-                decision_text=str(pt.payload.get("decision_text", ""))
-                if pt.payload
-                else "",
-                context=str(pt.payload.get("context", "")) if pt.payload else "",
-                score=round(pt.score, 4),
-                timestamp=str(pt.payload.get("timestamp", "")) if pt.payload else "",
-            )
-            for pt in query_result.points
-        ]
+        return _to_results(query_result.points)
 
     def format_results(self, results: list[ModelDecisionSearchResult]) -> str:
         """Format search results as human-readable text for context injection.

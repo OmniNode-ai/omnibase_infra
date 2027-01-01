@@ -263,7 +263,6 @@ edges:
   - 'scripts/ci/canonical_handler_shape_baseline.py -> omnibase_infra.nodes.node_dlq_replay_effect:'
   - 'scripts/ci/canonical_handler_shape_baseline.py -> omnibase_infra.nodes.node_emit_daemon_runtime:'
   - 'scripts/ci/canonical_handler_shape_baseline.py -> omnibase_infra.nodes.node_ledger_write_effect:'
-  - 'scripts/ci/canonical_handler_shape_baseline.py -> omnibase_infra.nodes.node_llm_embedding_effect:'
   - 'scripts/ci/canonical_handler_shape_baseline.py -> omnibase_infra.nodes.node_merge_gate_effect:'
   - 'scripts/ci/canonical_handler_shape_baseline.py -> omnibase_infra.nodes.node_model_health_effect:'
   - 'scripts/ci/canonical_handler_shape_baseline.py -> omnibase_infra.nodes.node_node_graph_reducer:'
