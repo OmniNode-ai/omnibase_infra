@@ -3215,15 +3215,9 @@ entries:
   - path: src/omnibase_infra/services/registry_api/registry_discovery.py
     family: F
     content_sha1: aa75686c8ba558bfd1e2199be6c332dae7d14184
-  - path: src/omnibase_infra/services/service_auto_eval_runner.py
-    family: O
-    content_sha1: c6c32f124e51c4d250e97aad6626e287e2b1a794
   - path: src/omnibase_infra/services/service_runtime_health_monitor.py
     family: O
     content_sha1: a1368e00f25e906ec2aa3dea11f95ba9f4efa469
-  - path: src/omnibase_infra/services/session_registry/decision_embedder.py
-    family: O
-    content_sha1: 98e251966a9af238e9ff58f3d12acb8787b578f6
   - path: src/omnibase_infra/services/session_registry/decision_search.py
     family: O
     content_sha1: 98e251966a9af238e9ff58f3d12acb8787b578f6

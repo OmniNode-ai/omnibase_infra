@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: 2026 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: 1.0.0
+ticket_id: OMN-20295
+title: Remove unused modules that call a model server, and plant a call the gate refuses
+summary: 'Removes three modules with no importer, entry point or skill naming them outside their own tests, their tests, and the lines that named them in the ratchet lists. Adds a planted-call test for the direct-model-call gate in this repository.'
+delivers:
+  - AC1
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn20295-direct-model-call-gate
+    statement: A direct model-endpoint call outside the delegation nodes is refused.
+    acceptance:
+      - id: AC1
+        statement: "AC1: the gate refuses a planted direct chat-completions call in each owning repository, through both the pre-commit hook and the required CI job -- falsifier: uv run pytest on the gate's planted-violation fixtures passes with the detector disabled"
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn20295-infra-planted
+    description: A planted direct call in this repository's product tree is refused and the clean sample is accepted. This covers the detector half of AC1 in this repository only, not the hook or CI wiring.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_direct_model_call_planted_omn20295.py -q --no-cov
+        cwd: .

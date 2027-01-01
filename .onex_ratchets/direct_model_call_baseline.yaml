@@ -97,18 +97,6 @@ entries:
     target: http
     ticket: OMN-20295
     expires: '2026-12-31'
-  - path: src/omnibase_infra/services/service_auto_eval_runner.py
-    kind: http
-    symbol: ServiceAutoEvalRunner._call_llm
-    target: http
-    ticket: OMN-20295
-    expires: '2026-12-31'
-  - path: src/omnibase_infra/services/session_registry/decision_embedder.py
-    kind: http
-    symbol: EmbeddingClient.embed
-    target: http
-    ticket: OMN-20295
-    expires: '2026-12-31'
   - path: src/omnibase_infra/services/session_registry/decision_search.py
     kind: http
     symbol: DecisionSearchClient._embed
