@@ -2924,12 +2924,6 @@ entries:
   - path: src/omnibase_infra/nodes/node_validation_ledger_projection_compute/_golden_path_validate/node_validation_ledger_projection_compute.json
     family: P
     content_sha1: 6524c94078f6891ec1c4385bab591d833dd5a951
-  - path: src/omnibase_infra/nodes/node_vector_store_effect/handlers/handler_vector_search.py
-    family: O
-    content_sha1: ebe035b02ebeec12c7497e69b086bf6094ad5be1
-  - path: src/omnibase_infra/nodes/node_vector_store_effect/handlers/handler_vector_upsert.py
-    family: O
-    content_sha1: ebe035b02ebeec12c7497e69b086bf6094ad5be1
   - path: src/omnibase_infra/observability/adapter_pipeline_alert_bridge.py
     family: O
     content_sha1: 6d4d7271a67411fc2a61a8c1ff86c62de0c3bb4e
@@ -3215,18 +3209,9 @@ entries:
   - path: src/omnibase_infra/services/registry_api/registry_discovery.py
     family: F
     content_sha1: aa75686c8ba558bfd1e2199be6c332dae7d14184
-  - path: src/omnibase_infra/services/service_auto_eval_runner.py
-    family: O
-    content_sha1: c6c32f124e51c4d250e97aad6626e287e2b1a794
   - path: src/omnibase_infra/services/service_runtime_health_monitor.py
     family: O
     content_sha1: a1368e00f25e906ec2aa3dea11f95ba9f4efa469
-  - path: src/omnibase_infra/services/session_registry/decision_embedder.py
-    family: O
-    content_sha1: 98e251966a9af238e9ff58f3d12acb8787b578f6
-  - path: src/omnibase_infra/services/session_registry/decision_search.py
-    family: O
-    content_sha1: 98e251966a9af238e9ff58f3d12acb8787b578f6
   - path: src/omnibase_infra/services/waitlist_signup_notifier/consumer.py
     family: O
     content_sha1: af08082b7892cdd07fe8b22e1ae1a0a4f273087e

@@ -1,0 +1,26 @@
+{
+  "base_ref": "aff92c0661579131f7bf2209664b2a21c35b040d",
+  "canonical_handler_module": "omnibase_infra.nodes.node_llm_embedding_effect.handlers.handler_embedding_openai_compatible",
+  "legacy_handler_module": "omnibase_infra.nodes.node_llm_embedding_effect.handlers.handler_embedding_openai_compatible",
+  "node_id": "omnibase_infra.nodes.node_llm_embedding_effect",
+  "parity": {
+    "selected_input_hashes": [
+      "sha256:940e6230cf20ce067abd33cdff5ce983394d86d9b41efc7bf82e61c098639c71",
+      "sha256:7ceebf82f8e2e5b032bf193f2ca0a540fec7db47a6235b860cd94adbdb19886b"
+    ],
+    "status": "pass",
+    "test_ids": [
+      "tests/unit/nodes/node_llm_embedding_effect/test_handle_flip_parity_omn20295.py::test_handle_answers_as_execute_does[single]",
+      "tests/unit/nodes/node_llm_embedding_effect/test_handle_flip_parity_omn20295.py::test_handle_answers_as_execute_does[two]",
+      "tests/unit/nodes/node_llm_embedding_effect/test_handle_flip_parity_omn20295.py::test_handle_answers_as_execute_does[labelled]"
+    ]
+  },
+  "preserved_symbols": [
+    "HandlerEmbeddingOpenaiCompatible.__init__",
+    "HandlerEmbeddingOpenaiCompatible.handler_type",
+    "HandlerEmbeddingOpenaiCompatible.handler_category",
+    "HandlerEmbeddingOpenaiCompatible.close",
+    "HandlerEmbeddingOpenaiCompatible.execute"
+  ],
+  "receipt_schema": "handflip_proof.v1"
+}

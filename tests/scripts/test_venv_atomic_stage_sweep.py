@@ -171,9 +171,9 @@ def test_sweep_takes_the_lock_and_removes_nothing_while_another_install_holds_it
             status = plan.run_command(command, stage_dir=stage, lock_timeout_s=1.0)
             assert status == plan.EXIT_OK
             assert "stale-stage sweep skipped" in capsys.readouterr().err
-            assert _stages(venv) == sorted(
-                set(before) - ({stage.name} if command == "finalize" else set())
-            ), f"{command} removed a stage while the lock was held"
+            assert _stages(venv) == before, (
+                f"{command} removed a stage while the lock was held"
+            )
     finally:
         os.close(holder)
     assert (
@@ -273,6 +273,25 @@ def test_a_folder_that_is_not_a_venv_root_is_refused(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="not a venv root"):
         plan.sweep_stale_stages(not_a_venv)
     assert (not_a_venv / ".atomic-stage.keepme").is_dir()
+
+
+def test_the_typed_finalize_removes_nothing_while_the_lock_is_held(
+    tmp_path: Path,
+) -> None:
+    handler = HandlerVenvAtomicInstall(ModelONEXContainer())
+    venv = _venv_root(tmp_path)
+    stage = _leftover(venv, "current", journal=False, site=True)
+    lock = venv.resolve() / ".onex-venv-reconcile.lock"
+    holder = os.open(lock, os.O_CREAT | os.O_RDWR)
+    fcntl.flock(holder, fcntl.LOCK_EX)
+    try:
+        handler.handle(
+            ModelVenvAtomicInstallRequest(command="finalize", stage_dir=stage)
+        )
+    finally:
+        os.close(holder)
+    assert stage.is_dir(), "the typed finalize removed a stage while locked"
+    assert len(_stages(venv)) == 10
 
 
 def _commit_fixture(tmp_path: Path) -> Path:

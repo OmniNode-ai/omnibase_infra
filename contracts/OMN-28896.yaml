@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: 2026 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: 1.0.0
+ticket_id: OMN-28896
+title: Direct model call gate, this repository's slice, carries a check bound to its change
+summary: 'Binds the planted-call test of this change to AC1. The test fails on the merge base tree and passes on this head. AC2, the lab run and its readback, is not bound here.'
+delivers:
+  - AC1
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn28896-bound-check
+    statement: The change carries a bound check that fails at its merge base and passes at its head.
+    acceptance:
+      - id: AC1
+        statement: "AC1: isolated: omnibase_infra#7149 carries a bound check that fails at its merge base and passes at its head, and its contract claims only what the change proves -- falsifier: uv run pytest on the bound test passes at the merge base"
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn28896-planted-call
+    description: The baseline lists no file of this change, and a call planted in a handler that used to hold a baseline entry is the only new site the gate's commands report. Covers this repository only.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_direct_model_call_repo_gate_omn20295.py -q --no-cov
+        cwd: .

@@ -11,10 +11,10 @@ runtime_profiles: [main]
 contract_version:
   major: 1
   minor: 0
-  patch: 0
-node_version: "1.0.0"
+  patch: 1
+node_version: "1.0.1"
 description: >
-  Effect node for vector database operations: store documents with embeddings, search by similarity, and manage collections.  Backed by Qdrant.
+  Effect node for vector database operations: store documents with embeddings, search by similarity, and manage collections.  Backed by Qdrant. The upsert and search handlers send no embedding request of their own: they resolve ProtocolTextEmbedder from the container and the embedding effect makes the call.
 
 input_model:
   name: "ModelVectorStoreRequest"
@@ -62,6 +62,11 @@ dependencies:
   - type: "environment"
     name: "QDRANT_URL"
     description: "Qdrant HTTP endpoint URL (resolved via descriptor.qdrant_url overlay)"
+  - type: "protocol"
+    name: "protocol_text_embedder"
+    class_name: "ProtocolTextEmbedder"
+    module: "omnibase_infra.protocols.protocol_text_embedder"
+    description: "Embeds document and query texts through node_llm_embedding_effect; resolved from the container by the upsert and search handlers."
 error_handling:
   retry_policy:
     max_retries: 2
