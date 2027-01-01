@@ -177,3 +177,62 @@ def test_event_seq_index_applies_twice_and_rolls_back(
     )
     _apply_124(ephemeral_postgres)
     assert _index_exists(ephemeral_postgres) == "1"
+
+
+def _index_valid(ephemeral_postgres: EphemeralPostgres) -> str:
+    return _run(
+        ephemeral_postgres,
+        "SELECT indisvalid FROM pg_index "
+        "WHERE indexrelid = 'public.uq_event_ledger_event_seq'::regclass",
+    )
+
+
+def test_event_seq_index_is_built_without_stopping_writers(
+    ephemeral_postgres: EphemeralPostgres,
+) -> None:
+    _apply_base(ephemeral_postgres)
+    _apply_123(ephemeral_postgres)
+    # Only a build that lets writers go on is refused inside a transaction.
+    result = ephemeral_postgres.psql(
+        "-v",
+        "ON_ERROR_STOP=1",
+        "--single-transaction",
+        "-f",
+        str(_FORWARD / "124_index_event_ledger_event_seq.sql"),
+    )
+    assert result.returncode != 0
+    assert "CONCURRENTLY" in result.stderr
+    assert _index_exists(ephemeral_postgres) == "0"
+
+
+def test_event_seq_index_a_failed_build_is_never_taken_for_finished(
+    ephemeral_postgres: EphemeralPostgres,
+) -> None:
+    _apply_base(ephemeral_postgres)
+    _apply_123(ephemeral_postgres)
+    for offset in (1, 2, 3):
+        _insert(ephemeral_postgres, offset)
+    first = _run(
+        ephemeral_postgres,
+        "SELECT event_seq FROM public.event_ledger WHERE kafka_offset = 1",
+    )
+    _run(ephemeral_postgres, _SET_NUMBER_SQL.format(first))
+    forward = _FORWARD / "124_index_event_ledger_event_seq.sql"
+
+    built = _apply(ephemeral_postgres, forward)
+    assert built.returncode != 0
+    assert _index_valid(ephemeral_postgres) == "f"
+
+    again = _apply(ephemeral_postgres, forward)
+    assert again.returncode != 0
+    assert "is not valid" in again.stderr
+    assert _index_valid(ephemeral_postgres) == "f"
+
+    undone = _apply(
+        ephemeral_postgres, _ROLLBACK / "rollback_124_index_event_ledger_event_seq.sql"
+    )
+    assert undone.returncode == 0, undone.stderr
+    _run(ephemeral_postgres, _SET_NUMBER_SQL.format(1000))
+    _apply_124(ephemeral_postgres)
+    assert _index_valid(ephemeral_postgres) == "t"
+    assert _run(ephemeral_postgres, "SELECT count(*) FROM public.event_ledger") == "3"

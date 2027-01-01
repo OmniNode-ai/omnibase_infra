@@ -2,7 +2,7 @@ schema_version: 1.0.0
 ticket_id: OMN-28763
 title: "Every new event_ledger row carries a number from one counter"
 summary: >-
-  Migration 123 adds a BIGINT column event_seq to public.event_ledger without a default first, so stored rows keep no number, creates one sequence public.event_ledger_event_seq, and then checks every role that may insert an event, by the whole table or by single columns. When one of them may not take a number from the sequence, the whole migration fails, names the role and changes nothing. Only after that check the column default is set. The migration grants nothing: a writer without ownership gets its right on the sequence by a migration of its own first. No index is built. The rollback drops the column and the sequence, with any right given on the sequence before, and keeps every row. Nothing is applied to any database by this change; the file waits for a restored backup and the merge owner's row.
+  Migration 123 adds a BIGINT column event_seq to public.event_ledger without a default first, so stored rows keep no number, creates one sequence public.event_ledger_event_seq, and then checks every role that may insert an event, by the whole table or by single columns. When one of them may not take a number from the sequence, the whole migration fails, names the role and changes nothing. Only after that check the column default is set. The migration grants nothing: a writer without ownership gets its right on the sequence by a migration of its own first. The rollback drops the column and the sequence, with any right given on the sequence before, and keeps every row. Migration 124 then builds a unique index over the numbered rows only, CONCURRENTLY and outside a transaction, so inserts go on while it is built and rows without a number are not touched. A build that ends with an error leaves an invalid index; the last statement of 124 fails while the index is invalid, so a second run is never recorded as applied, and its rollback file removes the index and keeps every row and number. Nothing is applied to any database by this change; both files wait for a restored backup and the merge owner's row.
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -23,6 +23,15 @@ dod_evidence:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/integration/ledger/test_event_ledger_event_seq_omn28763.py -q --no-cov -n 0 -p no:randomly
         cwd: .
+  - id: dod-omn28763-event-seq-index
+    description: >-
+      Six isolated proofs for migration 124 on a throwaway Postgres cluster: the index is valid, unique and covers the numbered rows only; rows stored before 123 stay without a number and the index is still built; a second row with the same number is refused; the file applies twice, rolls back and applies again with every row and number kept; the file is refused inside a transaction, which is red when CONCURRENTLY is taken out; and after a failed build a second run fails again and names the invalid index until the rollback file has run. At the merge base the test file does not exist, so the check fails there.
+    source: manual
+    binds_ac: [AC8]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/ledger/test_event_ledger_event_seq_index_omn28763.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
   - id: dod-omn28763-integration-proof
     description: >-
       The event_seq tests run once more on a lab pool host at the pushed branch, placed by lab-work, so the change is exercised outside the lane's own worktree. It binds no acceptance criterion.
@@ -31,5 +40,5 @@ dod_evidence:
     binds_ac: []
     checks:
       - check_type: command
-        check_value: onex lab-work run --lane q-rsd-seqpush-1855 --repo omnibase_infra --ref omn-28763-number-for-new-events -- uv run --frozen pytest tests/integration/ledger/test_event_ledger_event_seq_omn28763.py -q --no-cov -n 0
+        check_value: onex lab-work run --lane q-rsd-seqpush-1855 --repo omnibase_infra --ref omn-28763-number-for-new-events -- uv run --frozen pytest tests/integration/ledger -k event_seq -q --no-cov -n 0
         cwd: .
