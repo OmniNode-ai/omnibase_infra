@@ -4,9 +4,10 @@
 
 A refusal of a planted call says nothing while the gate already refuses the
 unplanted tree. Each case copies the tracked tree, plants one chat-completions
-call in a handler that used to hold a baseline entry, and runs the gate command
-the repository declares: the pre-commit hook's entry, or the CI job's scan step.
-The gate must refuse, and the planted file must be the only one it names.
+call in a handler that used to hold a baseline entry, and runs both gate commands
+the repository declares: the pre-commit hook's entry and the CI job's scan step.
+Each must refuse, and the planted file must be the only one it names. One copy
+and two concurrent runs keep the case inside the hosted per-check time limit.
 """
 
 from __future__ import annotations
@@ -17,7 +18,6 @@ import shlex
 import shutil
 import subprocess
 import sys
-from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -93,20 +93,26 @@ def _ci_command() -> list[str]:
     return ["bash", "-c", f"export GATE={shlex.quote(gate)} BASE_REF=HEAD\n{script}"]
 
 
-@pytest.mark.parametrize("command", [_hook_command, _ci_command], ids=["hook", "ci"])
-def test_only_the_planted_call_is_refused(
-    tmp_path: Path, command: Callable[[], list[str]]
-) -> None:
+def test_only_the_planted_call_is_refused(tmp_path: Path) -> None:
     tree = _planted_copy(tmp_path / "tree")
     env = scrub_git_location_env()
     env["VIRTUAL_ENV"] = sys.prefix
     env["PATH"] = f"{Path(sys.executable).parent}{os.pathsep}{env['PATH']}"
 
-    result = subprocess.run(
-        command(), cwd=tree, capture_output=True, text=True, env=env, check=False
-    )
+    running = {
+        name: subprocess.Popen(
+            command,
+            cwd=tree,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        for name, command in (("hook", _hook_command()), ("ci", _ci_command()))
+    }
 
-    output = result.stdout + result.stderr
-    assert result.returncode == 1, output[-4000:]
-    named = set(re.findall(r"[\w./-]+\.(?:py|sh|ya?ml)(?=:\d)", output))
-    assert named == {PLANTED}, output[-4000:]
+    for name, process in running.items():
+        output, _ = process.communicate()
+        assert process.returncode == 1, f"{name}: {output[-4000:]}"
+        named = set(re.findall(r"[\w./-]+\.(?:py|sh|ya?ml)(?=:\d)", output))
+        assert named == {PLANTED}, f"{name}: {output[-4000:]}"
