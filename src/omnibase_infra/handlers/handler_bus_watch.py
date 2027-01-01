@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import logging
 
+from omnibase_infra.enums import EnumHandlerType, EnumHandlerTypeCategory
 from omnibase_infra.handlers.event_bus_recovering import EventBusRecovering
 from omnibase_infra.models.model_event_bus_recovery_config import (
     ModelEventBusRecoveryConfig,
@@ -28,6 +29,16 @@ logger = logging.getLogger(__name__)
 
 class HandlerBusWatch:
     """Decide from one reading of the bus what an outage needs."""
+
+    @property
+    def handler_type(self) -> EnumHandlerType:
+        """An infrastructure handler."""
+        return EnumHandlerType.INFRA_HANDLER
+
+    @property
+    def handler_category(self) -> EnumHandlerTypeCategory:
+        """A deterministic decision, no I/O."""
+        return EnumHandlerTypeCategory.COMPUTE
 
     def handle(
         self, request: ModelEventBusRecoveryState
