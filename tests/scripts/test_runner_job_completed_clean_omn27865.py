@@ -602,6 +602,25 @@ def test_a_job_temp_folder_that_is_or_holds_or_lies_in_the_runner_is_refused(
 
 
 @needs_gnu
+def test_a_job_temp_folder_below_the_user_home_that_holds_the_runner_is_refused(
+    hook: Path, tmp_path: Path
+) -> None:
+    # Strictly below the user home, so only the holds-the-runner refusal applies.
+    user_home = tmp_path / "home"
+    job_tmp = user_home / "pool"
+    runner_home = job_tmp / "actions-runner"
+    _populate(runner_home)
+    marker = job_tmp / "marker"
+    marker.write_text("x", encoding="utf-8")
+
+    result = _run_completed(hook, runner_home, job_tmp=job_tmp, user_home=user_home)
+
+    assert result.returncode == 0, result.stderr
+    assert marker.is_file()
+    assert "holds the runner home" in result.stderr
+
+
+@needs_gnu
 def test_an_undeclared_job_temp_folder_is_left_alone(
     hook: Path, tmp_path: Path
 ) -> None:

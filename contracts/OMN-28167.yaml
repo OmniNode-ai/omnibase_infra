@@ -48,10 +48,18 @@ requirements:
     acceptance:
       - id: "AC179"
         statement: "AC179: isolated: at the end of a job the job-completed hook of each runner pool that declares a job temporary folder empties that folder, leaves alone a folder that is outside the runner user's home or that holds the runner, and changes nothing for a pool that declares none -- falsifier: `uv run pytest tests/scripts/test_runner_job_completed_clean_omn27865.py -q -k job_temp_folder` fails at the merge base and passes on the change"
+  - id: "req-omn28167-test-stack-step"
+    statement: "The broker of the end-to-end test stack preallocates partition files in small steps."
+    acceptance:
+      - id: "AC904"
+        statement: "AC904: the broker of docker/docker-compose.e2e.yml declares a 1 MiB segment_fallocation_step, so a fresh stack allocates at most 4 MiB per one-record partition -- falsifier: uv run pytest tests/unit/docker/test_e2e_redpanda_fallocation_step_omn28167.py in omnibase_infra fails at the merge base and passes on the change"
 evidence_requirements:
   - kind: "tests"
     description: "The job-completed hook of every pool and the job temporary folder it empties."
     command: "uv run --frozen pytest tests/scripts/test_runner_job_completed_clean_omn27865.py -q --no-cov -n 0"
+  - kind: "tests"
+    description: "The small preallocation step of the end-to-end test broker."
+    command: "uv run --frozen pytest tests/unit/docker/test_e2e_redpanda_fallocation_step_omn28167.py -q --no-cov -n 0"
   - kind: "tests"
     description: "The merge-queue runner folders on the second disk."
     command: "uv run --frozen pytest tests/ci/test_h202_ci_mq_pool_omn19998.py -q --no-cov -n 0"
@@ -220,6 +228,22 @@ dod_evidence:
       - check_type: command
         check_value: >-
           ssh "$RUNNER_HOST" "docker exec $RUNNER_CONTAINER cat /usr/local/bin/runner-job-completed.sh" | grep -q RUNNER_JOB_TMP_DIR
+  - id: "dod-omn28167-test-stack-step"
+    description: "AC904: the end-to-end test broker declares the small step. Fails at the merge base."
+    source: manual
+    binds_ac: [AC904]
+    checks:
+      - check_type: test_passes
+        check_value: "uv run --frozen pytest tests/unit/docker/test_e2e_redpanda_fallocation_step_omn28167.py -q --no-cov -n 0"
+        cwd: .
+  - id: "dod-omn28167-integration-proof-test-stack-size"
+    description: "A fresh broker of the compose file, read on disk. Needs a Docker daemon."
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: "uv run --frozen pytest tests/integration/docker/test_e2e_redpanda_allocated_size_omn28167.py -q --no-cov -n 0"
+        cwd: .
 emergency_bypass:
   enabled: false
   justification: ""

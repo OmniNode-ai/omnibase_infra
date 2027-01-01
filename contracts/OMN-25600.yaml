@@ -1,0 +1,33 @@
+schema_version: 1.0.0
+ticket_id: OMN-25600
+title: Keep the test suite off the host's workspace root
+summary: The tests/ conftest removes OMNIBASE_PATH from every test, so a suite run on a host that exports it cannot start that workspace's venv reconciler through the onex commands.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+delivers:
+  - AC9
+requirements:
+  - id: req-omn25600-test-isolation
+    statement: The test suite does not see the host workspace root.
+    acceptance:
+      - id: AC9
+        statement: 'AC9: isolated: a test under tests/ does not see a workspace root that the host running the suite exports in OMNIBASE_PATH -- falsifier: uv run pytest tests/unit/test_host_workspace_isolation_omn25600.py -q fails at aff92c066 and passes on the change'
+evidence_requirements:
+  - kind: tests
+    description: The test isolation test passes at the pushed head.
+    command: uv run pytest tests/unit/test_host_workspace_isolation_omn25600.py -q -n 0 --no-cov -p no:cacheprovider
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn25600-test-isolation
+    description: 'AC9: a test does not see a workspace root the host exports.'
+    source: manual
+    binds_ac:
+      - AC9
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/test_host_workspace_isolation_omn25600.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .
