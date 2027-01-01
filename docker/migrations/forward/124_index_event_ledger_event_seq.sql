@@ -1,0 +1,22 @@
+-- =============================================================================
+-- MIGRATION 124: A unique index over the numbered rows of public.event_ledger
+-- =============================================================================
+-- Ticket: OMN-28763
+--
+-- Migration 123 added public.event_ledger.event_seq. This builds a unique
+-- index over the numbered rows only (event_seq IS NOT NULL), so rows written
+-- before 123, which keep NULL, are not constrained. Built CONCURRENTLY so
+-- inserts are not stopped while it is built.
+--
+-- NO transaction in this file: CREATE INDEX CONCURRENTLY cannot run inside
+-- a transaction block, so the runner must apply this file outside one.
+--
+-- An interrupted build leaves an index marked invalid, and IF NOT EXISTS
+-- takes an invalid index for a finished one. So before a retry the operator
+-- runs the rollback file, and nothing relies on the index before
+-- pg_index.indisvalid is true.
+--
+-- Rollback: docker/migrations/rollback/rollback_124_index_event_ledger_event_seq.sql
+-- =============================================================================
+
+CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS uq_event_ledger_event_seq ON public.event_ledger (event_seq) WHERE event_seq IS NOT NULL;
