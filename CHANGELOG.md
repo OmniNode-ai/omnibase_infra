@@ -1,3 +1,18 @@
+## v0.38.118 (2027-01-01)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.118 by the scheduled release train.
+- 6 release-relevant commit(s) merged since v0.38.117.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.117
+- chore: remove three unused modules and plant a call the gate refuses (#7149)
+- fix: finalize removes its own stage under the venv reconcile lock (#7144)
+- fix: record a command the routed deploy agent drops on its signature (#7129)
+- : Join subcontract topic subscriptions concurrently (#7130)
+- feat: the database is ready for the providers' own price lists (#7140)
+- fix: the dashboard's reader may read the lists of a signed-in computer (#7137)
+
 ## v0.38.117 (2026-12-31)
 
 ### Release

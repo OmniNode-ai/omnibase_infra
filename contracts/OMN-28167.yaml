@@ -48,7 +48,15 @@ requirements:
     acceptance:
       - id: "AC153"
         statement: "AC153: isolated: the runner volumes of h053 are declared on its first fast drive and the change shows the sum per drive today, after and at the limit -- falsifier: a test of the declared fleet places a volume of h053 on another drive"
+  - id: "req-omn28167-test-stack-step"
+    statement: "The broker of the end-to-end test stack preallocates partition files in small steps."
+    acceptance:
+      - id: "AC904"
+        statement: "AC904: the broker of docker/docker-compose.e2e.yml declares a 1 MiB segment_fallocation_step, so a fresh stack allocates at most 4 MiB per one-record partition -- falsifier: uv run pytest tests/unit/docker/test_e2e_redpanda_fallocation_step_omn28167.py in omnibase_infra fails at the merge base and passes on the change"
 evidence_requirements:
+  - kind: "tests"
+    description: "The small preallocation step of the end-to-end test broker."
+    command: "uv run --frozen pytest tests/unit/docker/test_e2e_redpanda_fallocation_step_omn28167.py -q --no-cov -n 0"
   - kind: "tests"
     description: "The merge-queue runner folders on the second disk."
     command: "uv run --frozen pytest tests/ci/test_h202_ci_mq_pool_omn19998.py -q --no-cov -n 0"
@@ -212,6 +220,22 @@ dod_evidence:
       - check_type: command
         check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/docker/docker-compose.runners-hp053-ci-runner.yml?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"hp053-ci-runner-12-toolcache:/opt/hostedtoolcache\" >/dev/null'"
         cwd: "."
+  - id: "dod-omn28167-test-stack-step"
+    description: "AC904: the end-to-end test broker declares the small step. Fails at the merge base."
+    source: manual
+    binds_ac: [AC904]
+    checks:
+      - check_type: test_passes
+        check_value: "uv run --frozen pytest tests/unit/docker/test_e2e_redpanda_fallocation_step_omn28167.py -q --no-cov -n 0"
+        cwd: .
+  - id: "dod-omn28167-integration-proof-test-stack-size"
+    description: "A fresh broker of the compose file, read on disk. Needs a Docker daemon."
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: "uv run --frozen pytest tests/integration/docker/test_e2e_redpanda_allocated_size_omn28167.py -q --no-cov -n 0"
+        cwd: .
 emergency_bypass:
   enabled: false
   justification: ""
