@@ -74,10 +74,10 @@ def _keys(*without: str) -> dict[str, str]:
     }
 
 
-def _env_file(host: Host, **override: str) -> None:
+def _env_file(host: Host) -> None:
     path = host.home / POLICY.env_file_home_relative
     path.parent.mkdir(parents=True, exist_ok=True)
-    values = {name: f"file-{name}" for name in IDENTITY} | override
+    values = {name: f"file-{name}" for name in IDENTITY}
     path.write_text(
         "".join(f"{name}={value}\n" for name, value in values.items()),
         encoding="utf-8",
@@ -104,7 +104,7 @@ def test_the_verify_pool_starts_from_the_hosts_store_keys(
     assert sorted(store.asked) == sorted(_keys())
 
 
-def test_a_name_neither_the_store_nor_the_env_file_holds_refuses_the_command(
+def test_a_name_the_store_does_not_hold_refuses_the_command(
     tmp_path: Path, store: Store
 ) -> None:
     store.keys.clear()
@@ -118,10 +118,10 @@ def test_a_name_neither_the_store_nor_the_env_file_holds_refuses_the_command(
     assert not host.record.exists()
 
 
-def test_an_env_file_still_holding_all_four_names_lets_compose_read_it(
+def test_an_env_file_holding_all_four_names_is_no_source_for_the_verify_pool(
     tmp_path: Path, store: Store
 ) -> None:
-    """Before the store holds the keys the host file is still the source; the missing key is still named."""
+    """The store is the only source: a host file left behind starts nothing."""
     store.keys.clear()
     store.keys.update(_keys("INFISICAL_CLIENT_ID"))
     host = _host(tmp_path, store)
@@ -129,24 +129,9 @@ def test_an_env_file_still_holding_all_four_names_lets_compose_read_it(
 
     done = host.run(f"set -euo pipefail; {_prefix()}{COMMAND}")
 
-    assert done.returncode == 0, done.stderr
-    assert "H202_ENV_INFISICAL_CLIENT_ID" in done.stderr
-    assert host.record.exists()
-    assert "file-INFISICAL" not in done.stderr + done.stdout
-
-
-@pytest.mark.parametrize("empty", ["", '""'])
-def test_an_env_file_with_an_empty_name_is_no_source(
-    tmp_path: Path, store: Store, empty: str
-) -> None:
-    store.keys.clear()
-    store.keys.update(_keys("INFISICAL_CLIENT_ID"))
-    host = _host(tmp_path, store)
-    _env_file(host, INFISICAL_CLIENT_ID=empty)
-
-    done = host.run(f"set -euo pipefail; {_prefix()}{COMMAND}")
-
     assert done.returncode != 0
+    assert "H202_ENV_INFISICAL_CLIENT_ID" in done.stderr
+    assert "file-INFISICAL" not in done.stderr + done.stdout
     assert not host.record.exists()
 
 

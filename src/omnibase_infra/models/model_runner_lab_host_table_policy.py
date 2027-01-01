@@ -203,7 +203,6 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
             bootstrap=self.home_path(self.bootstrap_home_relative),
             folder=self.store_folder,
             timeout_seconds=self.store_timeout_seconds,
-            env_file=self.home_path(self.env_file_home_relative),
         )
 
     def store_read_fragment(self, names: tuple[str, ...] | None = None) -> str:
