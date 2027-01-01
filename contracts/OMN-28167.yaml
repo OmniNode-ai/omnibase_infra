@@ -3,7 +3,7 @@ ticket_id: OMN-28167
 title: The h202 runner pools install Python packages by hardlink from a cache no other runner can write
 summary: >-
   On h202 uv copied every package out of a pool-wide cache on another mount, ext4 flushed each copied file when it closed, one environment took 10 to 26 minutes and installs that long ended exit 141. Each h202 runner now keeps its uv cache on its own work mount, so uv hardlinks, and the job-completed hook checks the cache against each wheel's RECORD before the next job reads it.
-delivers: [AC903]
+delivers: [AC904]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -43,7 +43,15 @@ requirements:
     acceptance:
       - id: "AC903"
         statement: "AC903: all four runners of the merge-queue pool of the two-disk machine mount work and temp from the second disk, their shared caches stay where they were and no folder aliases the general pool -- falsifier: uv run pytest tests/ci/test_h202_ci_mq_pool_omn19998.py in omnibase_infra fails at the merge base and passes on the change"
+  - id: "req-omn28167-test-stack-step"
+    statement: "The broker of the end-to-end test stack preallocates partition files in small steps."
+    acceptance:
+      - id: "AC904"
+        statement: "AC904: the broker of docker/docker-compose.e2e.yml declares a 1 MiB segment_fallocation_step, so a fresh stack allocates at most 4 MiB per one-record partition -- falsifier: uv run pytest tests/unit/docker/test_e2e_redpanda_fallocation_step_omn28167.py in omnibase_infra fails at the merge base and passes on the change"
 evidence_requirements:
+  - kind: "tests"
+    description: "The small preallocation step of the end-to-end test broker."
+    command: "uv run --frozen pytest tests/unit/docker/test_e2e_redpanda_fallocation_step_omn28167.py -q --no-cov -n 0"
   - kind: "tests"
     description: "The merge-queue runner folders on the second disk."
     command: "uv run --frozen pytest tests/ci/test_h202_ci_mq_pool_omn19998.py -q --no-cov -n 0"
@@ -188,6 +196,22 @@ dod_evidence:
       - check_type: command
         check_value: >-
           ssh "$RUNNER_HOST" "docker ps -q --filter name=ci-mq-runner | xargs docker inspect --format '{{range .Mounts}}{{println .Source}}{{end}}'" | grep -c '^/scratch/runners/merge-queue/[1-4]/work$' | grep -qx 4
+  - id: "dod-omn28167-test-stack-step"
+    description: "AC904: the end-to-end test broker declares the small step. Fails at the merge base."
+    source: manual
+    binds_ac: [AC904]
+    checks:
+      - check_type: test_passes
+        check_value: "uv run --frozen pytest tests/unit/docker/test_e2e_redpanda_fallocation_step_omn28167.py -q --no-cov -n 0"
+        cwd: .
+  - id: "dod-omn28167-integration-proof-test-stack-size"
+    description: "A fresh broker of the compose file, read on disk. Needs a Docker daemon."
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: "uv run --frozen pytest tests/integration/docker/test_e2e_redpanda_allocated_size_omn28167.py -q --no-cov -n 0"
+        cwd: .
 emergency_bypass:
   enabled: false
   justification: ""
