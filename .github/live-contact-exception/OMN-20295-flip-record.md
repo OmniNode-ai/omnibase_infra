@@ -1,0 +1,1 @@
+Live-contact exception: the change under scripts/ci is receipt data, the adequacy receipt of node_artifact_reconciliation_orchestrator made again with build_receipt; it changes no check. The flip bundle record read by tests/ci/test_flip_bundle_reconciliation_nodes_omn21053.py was written from the output of omnibase_core verify_flip_bundle.py in this worktree.
