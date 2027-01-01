@@ -196,21 +196,13 @@ dod_evidence:
       - check_type: command
         check_value: >-
           ssh "$RUNNER_HOST" "docker ps -q --filter name=ci-mq-runner | xargs docker inspect --format '{{range .Mounts}}{{println .Source}}{{end}}'" | grep -c '^/scratch/runners/merge-queue/[1-4]/work$' | grep -qx 4
-  - id: "dod-omn28167-runner-volumes"
-    description: "Each runner's job folder and tool cache are named volumes of its own with a size limit, trimmed when a job ends; the existing roll recreates idle runners one at a time and reads its build floor on the drive that holds the layers. The size limit is checked at job end and is not a filesystem quota. Fails at the merge base."
-    source: manual
-    binds_ac: []
-    checks:
-      - check_type: test_passes
-        check_value: "uv run --frozen pytest tests/ci/test_runner_volumes_on_second_drive_omn28167.py tests/integration/handlers/test_runner_image_roll_layer_drive_omn28167.py -q --no-cov -n 0"
-        cwd: .
   - id: "dod-omn28167-runner-first-drive"
-    description: "AC153: check the fleet and every job and tool cache volume against the first fast drive and the pool limits."
+    description: "AC153: the h053 job folders and tool caches are on the first fast drive, each drive's use today, after and at the limits is computed from the Compose files, the h051 fast drive stays under 85 percent at the limits, and the roll recreates idle runners one at a time. The size limit is checked at job end and is not a filesystem quota. Fails at the merge base."
     source: manual
     binds_ac: [AC153]
     checks:
       - check_type: test_passes
-        check_value: "uv run --frozen pytest tests/ci/test_runner_volumes_on_second_drive_omn28167.py -q --no-cov -n 0"
+        check_value: "uv run --frozen pytest tests/ci/test_runner_volumes_on_second_drive_omn28167.py tests/integration/handlers/test_runner_image_roll_layer_drive_omn28167.py -q --no-cov -n 0"
         cwd: .
   - id: "dod-omn28167-runner-volumes-deploy-probe"
     description: "Deploy scope: the runner Compose file the roll installs declares the last runner's tool cache volume, read from GitHub at the checked-out revision so the hosted runner can run it. The live runners are read by hand after a roll."

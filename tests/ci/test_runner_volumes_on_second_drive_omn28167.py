@@ -1,11 +1,12 @@
 # SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
 # SPDX-License-Identifier: MIT
-"""OMN-28167: the h053 and h051 runners keep job folders and tool caches in declared volumes, each with a size limit.
+"""OMN-28167: runner job folders, and the h053 general pool's tool caches, are declared volumes with a size limit each.
 
 Read 2026-12-29 on h053: the container engine's layer store is on the system drive, each general runner had written
 up to 10.8 GB into its own layer (9.2 GB of it under the tool cache directory), and the merge-queue runners bound their
 work folders (4.4 to 11 GB each) from the system drive. The job and tool cache volumes use each runner's own folders on the
-first fast drive. The engine keeps its image store on a separate drive.
+first fast drive. The engine keeps its image store on a separate drive. The h051 pool has job folder volumes only: its
+tool caches stay in the container layers, because sixteen tool cache volumes do not fit under its fast drive's mark.
 """
 
 from __future__ import annotations
@@ -48,6 +49,8 @@ TOOL_LIMIT = "RUNNER_TOOL_CACHE_VOLUME_MAX_MB"
 H051_POOL = "hp051-omnibase-ci-runner"
 H051_FAST_DRIVE = "/mnt/h051-nvme"
 POOLS = {"hp053-ci-runner": 12, "hp053-ci-mq-runner": 4, H051_POOL: 16}
+# The pools whose tool cache is a volume of its own. The h053 merge-queue pool keeps its tools inside the work volume.
+TOOL_CACHE_VOLUME_POOLS = {"hp053-ci-runner"}
 # Read 2026-12-30 on the 12 h053 runners, MiB: the largest tool cache without its terraform copies, and the most a job
 # folder holds when the hook runs (kept state and the job's temp folder). A limit under these trims every job.
 MEASURED_TOOL_CACHE_MB, MEASURED_WORK_FOLDER_MB = 4942, 2400
@@ -97,10 +100,15 @@ def test_job_folder_and_tool_cache_are_own_volumes_with_a_limit(prefix: str) -> 
     for name, service in services.items():
         env, mounts = service["environment"], _mounts(service)
         tools = env.get("AGENT_TOOLSDIRECTORY", f"{WORK}/_tool")
-        for path, limit_var in (
-            (WORK, WORK_LIMIT),
-            (tools, WORK_LIMIT if tools.startswith(WORK) else TOOL_LIMIT),
-        ):
+        checked = [(WORK, WORK_LIMIT)]
+        if tools.startswith(WORK):
+            checked.append((tools, WORK_LIMIT))
+        elif prefix in TOOL_CACHE_VOLUME_POOLS:
+            checked.append((tools, TOOL_LIMIT))
+        else:  # the tool cache stays in the container layer
+            assert _covering_source(mounts, tools) is None, name
+            assert TOOL_LIMIT not in env, name
+        for path, limit_var in checked:
             source = _covering_source(mounts, path)
             assert source in declared, (name, path, source)
             assert declared[source]["name"] == source, (name, source)
@@ -109,7 +117,7 @@ def test_job_folder_and_tool_cache_are_own_volumes_with_a_limit(prefix: str) -> 
             assert env[limit_var] == limit, (name, source, limit_var)
             seen.append(source)
     distinct = set(seen)
-    per_runner = 1 if prefix.endswith("mq-runner") else 2
+    per_runner = 2 if prefix in TOOL_CACHE_VOLUME_POOLS else 1
     assert len(distinct) == per_runner * POOLS[prefix], sorted(distinct)
 
 
@@ -149,9 +157,8 @@ def test_fleet_allows_runner_work_and_cache_only_on_the_first_fast_drive() -> No
 
 def _assert_backing_folders(prefix: str, drive: str) -> None:
     document = _document(prefix)
-    # The queue pool keeps its tools inside the work volume.
     targets = {WORK: "work"}
-    if prefix != "hp053-ci-mq-runner":
+    if prefix in TOOL_CACHE_VOLUME_POOLS:
         targets["/opt/hostedtoolcache"] = "toolcache"
     for number in range(1, POOLS[prefix] + 1):
         name = f"{prefix}-{number}"
@@ -168,8 +175,12 @@ def _assert_backing_folders(prefix: str, drive: str) -> None:
                 "device": f"{drive}/runners/{prefix}/{number}/{folder}",
             }, (name, target)
         tools = service["environment"].get("AGENT_TOOLSDIRECTORY", f"{WORK}/_tool")
-        tool_volume = "work" if prefix == "hp053-ci-mq-runner" else "toolcache"
-        assert _covering_source(mounts, tools) == f"{name}-{tool_volume}", name
+        if prefix in TOOL_CACHE_VOLUME_POOLS:
+            assert _covering_source(mounts, tools) == f"{name}-toolcache", name
+        elif tools.startswith(WORK):
+            assert _covering_source(mounts, tools) == f"{name}-work", name
+        else:
+            assert _covering_source(mounts, tools) is None, name
 
 
 def test_every_h051_volume_is_backed_by_the_runners_own_folder_on_the_fast_drive() -> (
@@ -191,11 +202,14 @@ def test_the_limits_hold_what_a_runner_keeps_and_the_h053_total_stays_lowered(
     prefix: str,
 ) -> None:
     environments = [s["environment"] for s in _document(prefix)["services"].values()]
-    limits = {(int(e[WORK_LIMIT]), int(e[TOOL_LIMIT])) for e in environments}
+    limits = {(int(e[WORK_LIMIT]), int(e.get(TOOL_LIMIT, 0))) for e in environments}
     assert len(limits) == 1, limits
     work, tools = limits.pop()
     assert work >= MEASURED_WORK_FOLDER_MB
-    assert tools >= MEASURED_TOOL_CACHE_MB
+    if prefix in TOOL_CACHE_VOLUME_POOLS:
+        assert tools >= MEASURED_TOOL_CACHE_MB
+    else:
+        assert not tools
     assert POOLS["hp053-ci-runner"] * (work + tools) <= H053_DECLARED_TOTAL_MB
 
 
@@ -489,3 +503,81 @@ async def test_the_roll_recreates_one_idle_runner_and_leaves_a_busy_one(
     assert result.success is True, result.error_message
     assert recreated == [idle]
     assert removed == ["before"]
+
+
+# Other writers share these drives, so the check bounds what the declared volumes add, not the whole drive.
+# Read 2027-01-01 09:55Z, MiB from `df -BM`: (used, avail, held, moved).
+# held is MiB already on the drive inside the folders that back volumes; moved is the rebuild's estimate.
+DRIVE_READINGS: dict[tuple[str, str], tuple[int, int, int, int]] = {
+    ("h051", "/"): (108457, 189666, 0, 0),
+    ("h051", "/data"): (586361, 85292, 0, 0),
+    ("h051", "/mnt/h051-nvme"): (677686, 176725, 37659, 0),
+    ("h053", "/"): (454873, 75646, 0, -93355),
+    ("h053", "/mnt/h053-nvme"): (690836, 200204, 16965, 46656),
+    ("h053", "/mnt/h053-nvme2"): (1499789, 281494, 0, 0),
+}
+
+
+def _percent(x: int, used: int, avail: int) -> float:
+    return round(100 * x / (used + avail), 1)
+
+
+def _limit_sum_per_drive() -> dict[tuple[str, str], int]:
+    """The limits of the volumes each drive backs, for the pools the fleet declares with runners."""
+    sums = dict.fromkeys(DRIVE_READINGS, 0)
+    for host in load_runner_fleet_config(FLEET).hosts:
+        pools = [(host.runner_name_prefix, host.expected_count)]
+        pools += [(p.runner_name_prefix, p.expected_count) for p in host.pools]
+        for prefix, count in pools:
+            if prefix not in POOLS:
+                continue
+            for name, volume in _document(prefix)["volumes"].items():
+                match = re.fullmatch(rf"{re.escape(prefix)}-(\d+)-.+", name)
+                device = (volume.get("driver_opts") or {}).get("device")
+                if device is None or match is None or int(match.group(1)) > count:
+                    continue
+                mounts = [
+                    mount
+                    for name_of_host, mount in DRIVE_READINGS
+                    if name_of_host == host.host
+                    and device.startswith(f"{mount.rstrip('/')}/")
+                ]
+                sums[(host.host, max(mounts, key=len))] += int(
+                    volume["labels"][LIMIT_LABEL]
+                )
+    return sums
+
+
+def _drive_figures(key: tuple[str, str]) -> tuple[float, float, float, float]:
+    used, avail, held, moved = DRIVE_READINGS[key]
+    limit_sum = _limit_sum_per_drive()[key]
+    return (
+        _percent(used, used, avail),
+        _percent(used + moved, used, avail),
+        _percent(used - held + limit_sum, used, avail)
+        if limit_sum
+        else _percent(used + moved, used, avail),
+        _percent(used + limit_sum, used, avail),
+    )
+
+
+@pytest.mark.parametrize(
+    ("key", "expected"),
+    [
+        (("h051", "/"), (36.4, 36.4, 36.4)),
+        (("h051", "/data"), (87.3, 87.3, 87.3)),
+        (("h051", "/mnt/h051-nvme"), (79.3, 79.3, 79.7)),
+        (("h053", "/"), (85.7, 68.1, 68.1)),
+        (("h053", "/mnt/h053-nvme"), (77.5, 82.8, 85.8)),
+        (("h053", "/mnt/h053-nvme2"), (84.2, 84.2, 84.2)),
+    ],
+)
+def test_the_sum_per_drive_today_after_and_at_the_limits(
+    key: tuple[str, str], expected: tuple[float, float, float]
+) -> None:
+    """Percent of each drive today, after the rebuild and with every declared volume at its limit."""
+    assert _drive_figures(key)[:3] == expected
+
+
+def test_the_h051_fast_drive_stays_under_85_percent_at_the_limits() -> None:
+    assert _drive_figures(("h051", "/mnt/h051-nvme"))[3] <= 85

@@ -8,8 +8,8 @@ The caches are the same files in every runner. The pool compose files now bind e
 and no runner has a toolcache volume (the image is the one copy). uv copies out of its shared cache (``UV_LINK_MODE=copy``)
 because a hardlink cannot cross a mount.
 
-OMN-28167: two folders are the exception. Each runner of both pools has a named work volume and a named tool cache volume,
-each with a size limit, so that neither is written to the container layer.
+OMN-28167: each runner of both pools has a named work volume with a size limit, and each h053 runner also a named tool
+cache volume with a size limit. An h051 runner's tool cache stays in its container layer.
 """
 
 from __future__ import annotations
@@ -92,17 +92,20 @@ def test_a_runner_still_owns_its_own_workspace_and_tmpdir(prefix: str) -> None:
 
 
 @pytest.mark.parametrize("prefix", POOLS)
-def test_the_tool_cache_is_the_runners_own_declared_volume(
+def test_the_tool_cache_is_a_declared_volume_or_the_images_one_copy(
     prefix: str,
 ) -> None:
     document = _document(prefix)
+    volumes = prefix == "hp053-ci-runner"  # OMN-28167
     declared = [v for v in document["volumes"] if v.endswith("-toolcache")]
     assert sorted(declared) == sorted(
-        f"{name}-toolcache" for name in document["services"]
+        f"{name}-toolcache" for name in document["services"] if volumes
     )
     for name, service in document["services"].items():
-        assert _binds(service).get("/opt/hostedtoolcache") == f"{name}-toolcache", name
-        assert len([v for v in service["volumes"] if "toolcache" in str(v)]) == 1, name
+        expected = f"{name}-toolcache" if volumes else None
+        assert _binds(service).get("/opt/hostedtoolcache") == expected, name
+        mounted = [v for v in service["volumes"] if "toolcache" in str(v)]
+        assert len(mounted) == int(volumes), name
         assert service["environment"]["AGENT_TOOLSDIRECTORY"] == "/opt/hostedtoolcache"
 
 

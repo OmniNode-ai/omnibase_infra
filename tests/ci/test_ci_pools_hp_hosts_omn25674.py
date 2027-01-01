@@ -114,8 +114,7 @@ def test_job_directories_are_nvme_binds_not_tmpfs(
 ) -> None:
     del host, labels, forbidden, classes
     declared = _compose(prefix).get("volumes") or {}
-    # OMN-28167: this pool's job folder and tool cache are named volumes backed by the runner's own fast-drive folders.
-    own_count = 3 if prefix == "hp051-omnibase-ci-runner" else 2
+    # OMN-28167: a job folder may be a named volume backed by the runner's own fast-drive folder.
     for number in range(1, count + 1):
         service = _compose(prefix)["services"][f"{prefix}-{number}"]
         assert "tmpfs" not in service
@@ -131,10 +130,10 @@ def test_job_directories_are_nvme_binds_not_tmpfs(
         home = "${RUNNER_USER_HOME:-/home/runner}"
         assert f"{home}/actions-runner/_work" in targets
         assert str(PurePosixPath(home, "tmp")) in targets
-        # OMN-27865: own directories per runner (work, tmp, and a tool cache where declared), never shared between two; seven caches and the terraform plugin cache (OMN-24054), one copy per pool
-        assert len([v for v in bound if v.startswith(own)]) == own_count
+        # OMN-27865: two directories per runner (work, tmp), never shared between two; seven caches and the terraform plugin cache (OMN-24054), one copy per pool
+        assert len([v for v in bound if v.startswith(own)]) == 2
         assert len([v for v in bound if v.startswith(shared)]) == 8
-        assert len(bound) == own_count + 8
+        assert len(bound) == 10
 
 
 def test_the_pool_slice_is_the_hosts_aggregate_and_holds_the_measured_peak() -> None:
