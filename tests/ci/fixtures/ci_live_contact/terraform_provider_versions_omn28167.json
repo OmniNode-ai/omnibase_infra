@@ -1,0 +1,9 @@
+{
+  "_provenance": {
+    "source": "Read-only directory listing of the AWS provider in runner tool caches, aggregated across three runner machines. Only distinct version names retained.",
+    "captured_utc": "2026-12-30T12:28Z"
+  },
+  "response": {
+    "versions": ["6.44.0", "6.64.0", "6.68.0", "6.69.0", "6.71.0", "6.75.0"]
+  }
+}

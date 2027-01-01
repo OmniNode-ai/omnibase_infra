@@ -968,13 +968,13 @@ disk_admission_gate() {
     local mount filesystem usage shortest_mount="" minimum_kb=""
     local -a mounts=("${runner_home}" "${work_root}") unreadable=()
     local -A free_by_fs=() mount_by_fs=()
-    local own_work="${work_root} ${work_root}/_temp ${runner_home}/${RUNNER_WORK_DIR:-_work} ${runner_home}/${RUNNER_WORK_DIR:-_work}/_temp"
+    local configured_work="${runner_home}/${RUNNER_WORK_DIR:-_work}"
+    local own_work="${work_root} ${work_root}/_temp ${configured_work} ${configured_work}/_temp"
     [[ ! -d "${work_root}/_temp" ]] || mounts+=("${work_root}/_temp")
     # RUNNER_WORK_DIR is configurable in the workspace-reset path below.
-    if [[ "${RUNNER_WORK_DIR:-_work}" != "_work" ]]; then
-        local configured_work="${runner_home}/${RUNNER_WORK_DIR}"
+    if [[ $configured_work != "$work_root" ]]; then
         mounts+=("${configured_work}")
-        [[ ! -d "${configured_work}/_temp" ]] || mounts+=("${configured_work}/_temp")
+        [[ ! -d "$configured_work/_temp" ]] || mounts+=("${configured_work}/_temp")
     fi
     [[ -z "${_C3_DISK_ADMISSION_MOUNT}" ]] || mounts+=("${_C3_DISK_ADMISSION_MOUNT}")
 
@@ -1389,7 +1389,8 @@ if [[ -n "${fork_verdict}" && ("${fork_verdict}" != "unproven" || "${GITHUB_REF:
     exit 1
 fi
 # <<< fork refusal (OMN-19998, OMN-28212)
-disk_admission_gate || exit 1
+# The installer supplies the cache hook beside this file on the read-only mount.
+disk_admission_gate || exit 1; . "${0%/*}/terraform-cache.bash"||:
 
 # Deliberately called before the workspace-reset logic below, and guarded with
 # `|| true`, so neither an unset GITHUB_WORKSPACE nor a workspace-reset failure
