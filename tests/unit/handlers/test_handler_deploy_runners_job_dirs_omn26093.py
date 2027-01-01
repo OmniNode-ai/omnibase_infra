@@ -2,10 +2,13 @@
 # SPDX-License-Identifier: MIT
 """OMN-26093: the prepare effect creates every bind under the host's declared job-directory root, runner-owned.
 
-The h053 pool binds its workspace, TMPDIR and six caches under ``job_dir_host_root`` of its host row. Docker creates a
-missing bind source root-owned, and the entrypoint hands only ``_work`` and ``~/.cache`` itself to the runner, so a
-``cache/pip`` source created by Docker would be unwritable for the job user. The effect creates them first, TMPDIR mode
-1777 and the rest mode 755, and reads each back.
+The h053 pool binds its TMPDIR and caches under ``job_dir_host_root`` of its host row. Docker creates a missing bind
+source root-owned, and the entrypoint hands only ``_work`` and ``~/.cache`` itself to the runner, so a ``cache/pip``
+source created by Docker would be unwritable for the job user. The effect creates them first, TMPDIR mode 1777 and the
+rest mode 755, and reads each back.
+
+These cases isolate direct binds. The deploy integration test also renders the named volumes and checks their
+backing folders under the same root.
 """
 
 from __future__ import annotations
@@ -48,8 +51,8 @@ SHARED_CACHE_NAMES = (
 POOL_COUNT = 12
 
 
-def _rendered_compose() -> str:
-    """What ``docker compose config --format json`` prints for the shipped pool: long-form binds, home expanded."""
+def _rendered_compose(*, workspace_bound: bool = False) -> str:
+    """The pool's direct binds in rendered form, with the home path expanded."""
     document = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
     services: dict[str, Any] = {}
     for name, service in document["services"].items():
@@ -66,6 +69,15 @@ def _rendered_compose() -> str:
                         ),
                     }
                 )
+        if workspace_bound:
+            number = name.rsplit("-", 1)[-1]
+            volumes.append(
+                {
+                    "type": "bind",
+                    "source": f"{NVME_ROOT}/{number}/work",
+                    "target": f"{HOME}/actions-runner/_work",
+                }
+            )
         services[name] = {
             "environment": {"TMPDIR": f"{HOME}/{SCRATCH}"},
             "volumes": volumes,
@@ -76,9 +88,11 @@ def _rendered_compose() -> str:
 class FakeHostHandler(HandlerDeployRunners):
     """ssh replaced by an in-memory host: ``install -d`` records owner and mode, ``stat`` reads them back."""
 
-    def __init__(self, *, job_root_declared: bool = True) -> None:
+    def __init__(
+        self, *, job_root_declared: bool = True, workspace_bound: bool = False
+    ) -> None:
         self.dirs: dict[str, tuple[int, str]] = {}
-        self._rendered = _rendered_compose()
+        self._rendered = _rendered_compose(workspace_bound=workspace_bound)
         self._job_root_declared = job_root_declared
 
     async def _converge_lab_host_table(
@@ -129,12 +143,23 @@ async def test_every_job_directory_is_created_runner_owned_under_the_declared_ro
     for number in range(1, POOL_COUNT + 1):
         base = f"{NVME_ROOT}/{number}"
         expected[f"{base}/{SCRATCH}"] = (1001, "1777")
-        expected[f"{base}/work"] = (1001, "755")
     # OMN-27865: the caches are ONE copy per pool, prepared once, not once per runner.
     for cache in SHARED_CACHE_NAMES:
         expected[f"{NVME_ROOT}/shared-cache/{cache}"] = (1001, "755")
     assert handler.dirs == expected
     assert sorted(result.prepared) == sorted(expected)
+
+
+@pytest.mark.asyncio
+async def test_a_workspace_bound_under_the_declared_root_is_created_runner_owned() -> (
+    None
+):
+    handler = FakeHostHandler(workspace_bound=True)
+    result = await handler.handle(_request())
+
+    assert result.success is True, result.error_message
+    for number in range(1, POOL_COUNT + 1):
+        assert handler.dirs[f"{NVME_ROOT}/{number}/work"] == (1001, "755")
 
 
 @pytest.mark.asyncio
@@ -147,7 +172,7 @@ async def test_a_pool_with_no_declared_root_prepares_tmpdir_and_caches_but_not_t
         row.pop("job_dir_host_root", None)
     fleet = tmp_path / "fleet.yaml"
     fleet.write_text(yaml.dump(document))
-    handler = FakeHostHandler()
+    handler = FakeHostHandler(workspace_bound=True)
     result = await handler.handle(_request(fleet))
 
     assert result.success is True, result.error_message
