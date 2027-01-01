@@ -1,9 +1,9 @@
 schema_version: "1.0.0"
 ticket_id: OMN-18925
-title: Infra pins omnibase_core at dev tag dev-20261229235805-4deb63acedea
+title: The Bifrost delegation render writes no output limit into a backend row
 summary: >-
-  The omnibase_core dev tag pin in pyproject.toml, uv.lock, the workflows and the pre-commit hook revs moves to dev-20261229235805-4deb63acedea, so that this repository's environment carries the wire change of AC59 (delivered in omnibase_core) and a later omnimarket pin move can name the same core tag. The earlier bindings for AC15, AC16 and AC21 stay. The other criteria of the ticket are not bound by this change.
-delivers: [AC59]
+  The render copied the output limit of a lane binding into the rendered backend rows. It now writes none: not for a rebound base backend, an added one, a dark one or a dogfood fault route. A value the base contract declares is left as written. A reader of the rendered contract gives such a row the documented maximum output of its model, or the declared catalogue fallback. The limit that follows from the model and its served window (AC47) is not delivered here. The other criteria of this epic are not bound here.
+delivers: [AC60]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -40,7 +40,17 @@ requirements:
       - id: AC59
         statement: >-
           AC59: isolated: the delegation inference intent lets a producer name no output limit, carries a call time above 600 seconds and refuses one that is not a finite number of at least one second, and a successful inference response can say that no token arrived in parts from the model it names -- falsifier: uv run pytest tests/unit/models/delegation/wire/test_omn18925_intent_limits_and_silent_model.py -q in omnibase_core fails at the merge base and passes on the change
+  - id: req-omn18925-render-no-row-limit
+    statement: The delegation render writes no output limit into a backend row.
+    acceptance:
+      - id: AC60
+        statement: >-
+          AC60: isolated: the Bifrost delegation render writes no output limit into any backend row, whether the base contract declares the backend or a lane adds it, serving or dark, dogfood fault routes included, and leaves a value the base contract declares as the base wrote it -- falsifier: uv run pytest tests/integration/runtime/test_bifrost_render_no_row_limit_omn18925.py -q in omnibase_infra fails at the merge base and passes on the change
 evidence_requirements:
+  - kind: tests
+    description: Renders each kind of backend row and reads that none carries an output limit of the lane.
+    command: >-
+      uv run --frozen pytest tests/integration/runtime/test_bifrost_render_no_row_limit_omn18925.py -q -p no:cacheprovider
   - kind: tests
     description: Writes a stale in_flight receipt and runs the closing step.
     command: >-
@@ -137,4 +147,24 @@ dod_evidence:
     checks:
       - check_type: command
         check_value: "GITHUB_ORG_URL=x LLM_ENDPOINT_CIDR_ALLOWLIST=x LOCAL_LLM_SHARED_SECRET=x RUNNER_LAB_HOST_TABLE=x RUNNER_MEM_LIMIT_HP051_OMNIBASE_CI_RUNNER=1g RUNNER_STORE_BOOTSTRAP=x RUNNER_STORE_READER=x UV_HTTP_TIMEOUT=1 docker compose -f docker/docker-compose.runners-hp051-omnibase-ci-runner-ephemeral.yml config --images 2>/dev/null | grep -Fxq \"omninode-runner-hp051-omnibase-ci-runner:v$(python3 -c \"import json; d = json.load(open('docker/runners/runner-image.lock.json')); print('%d-%s' % (d['image_version'], d['identity_digest']))\")\""
+        cwd: .
+  - id: dod-omn18925-render-no-row-limit
+    description: Red at the merge base (rendered rows carry the limit of the lane), green on this head.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC60]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/runtime/test_bifrost_render_no_row_limit_omn18925.py -q -p no:cacheprovider
+        cwd: .
+  - id: dod-omn18925-render-no-row-limit-deployed
+    description: >-
+      The lab dev runtime's installed render adds a backend row without an output limit. It fails on every image built without this change.
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: >-
+          bash -o pipefail -c 'kubectl -n "${RUNTIME_NAMESPACE:?}" exec deploy/omninode-runtime -- python -c "from omnibase_infra.runtime.render_bifrost_delegation_contract import _added_backend_entry as f; from omnibase_infra.runtime.models.model_bifrost_lane_backend_binding import ModelBifrostLaneBackendBinding as B; b = B.model_validate(dict(backend_id=\"probe\", endpoint_url=\"http://model.example.test:8000/v1/chat/completions\", served_model_id=\"probe\", parameter_count=\"1B\", context_window=10, max_tokens=5, timeout_ms=1000, provider=\"local\", tier=\"local\", credential=dict(kind=\"none\"))); assert \"max_tokens\" not in f(b)"'
         cwd: .

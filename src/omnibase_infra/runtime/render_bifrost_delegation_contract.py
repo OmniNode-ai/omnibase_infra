@@ -480,7 +480,6 @@ def _append_dogfood_fault_backends(
                 "model_name": route.backend_key,
                 "tier": "dogfood_fault",
                 "timeout_ms": route.requested_timeout_seconds * 1000,
-                "max_tokens": 1,
                 "capabilities": [],
             }
         )
@@ -518,7 +517,6 @@ def _added_backend_entry(
         "model_name": binding.advertised_model,
         "tier": binding.tier,
         "timeout_ms": binding.timeout_ms,
-        "max_tokens": binding.max_tokens,
         "secret_ref": binding.credential.secret_ref,
         "capabilities": list(binding.capabilities),
     }
@@ -540,7 +538,6 @@ def _render_dark(
     """Write the declared-but-dark shape: no endpoint, binding kept in place."""
     backend["endpoint_url"] = None
     backend["model_name"] = binding.advertised_model
-    backend["max_tokens"] = binding.max_tokens
     backend["timeout_ms"] = binding.timeout_ms
 
 
@@ -645,7 +642,6 @@ def _merge_lane_overlay(
                 )
         backend["endpoint_url"] = binding.endpoint_url
         backend["model_name"] = binding.advertised_model
-        backend["max_tokens"] = binding.max_tokens
         backend["timeout_ms"] = binding.timeout_ms
 
     # Endpoint/model env wiring is forbidden in the rendered contract.  This
@@ -746,6 +742,10 @@ def render_bifrost_delegation_contract_with_source(
     lane may rebind base cloud backends or add fully declared non-local backends
     with every local rung explicitly disabled. Each binding's served model
     overrides the base model in either locale.
+
+    OMN-18925: the render writes no output limit into any row. A binding's
+    ``max_tokens`` is validated and never copied, and a value the base contract
+    declares is left as the base wrote it.
     """
     env = environ if environ is not None else os.environ
     target = _resolve_target_path(target_path=target_path, env=env)

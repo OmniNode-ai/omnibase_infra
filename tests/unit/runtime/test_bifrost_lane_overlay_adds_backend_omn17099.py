@@ -164,7 +164,6 @@ def test_a_fully_specified_new_backend_is_added_to_the_rendered_contract(
         "model_name": "served-model",
         "tier": "local",
         "timeout_ms": 300_000,
-        "max_tokens": 16_384,
         "secret_ref": None,
         "capabilities": [],
     }
