@@ -109,12 +109,6 @@ entries:
     target: scripts/ci/c13_customer_local_probe.py::main
     ticket: OMN-20295
     expires: '2026-12-31'
-  - path: tests/integration/adapters/llm/test_adapter_documentation_generation_integration.py
-    kind: http
-    symbol: <module>
-    target: http
-    ticket: OMN-20295
-    expires: '2026-12-31'
   - path: tests/unit/runtime/test_dogfood_delegation_fault_provider_omn18931.py
     kind: http
     symbol: test_fault_provider_serves_the_declared_http_status
