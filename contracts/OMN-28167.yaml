@@ -65,6 +65,9 @@ requirements:
         statement: "AC98: isolated: the CI runner pool slice file of the hp051 pool declares CPUWeight 100 -- falsifier: uv run pytest tests/ci/test_hp051_pool_omn17232.py -q fails with any other value"
 evidence_requirements:
   - kind: "tests"
+    description: "The verify runner compose command starts from the settings store only; binds no ticket criterion."
+    command: "uv run --frozen pytest tests/unit/handlers/test_runner_verify_store_identity_omn24239.py -q --no-cov -n 0"
+  - kind: "tests"
     description: "The h051 pool slice declares CPU weight 100 and the host install reads it back."
     command: "uv run --frozen pytest tests/ci/test_hp051_pool_omn17232.py tests/integration/scripts/test_hp051_slice_install_omn28167.py -q --no-cov -n 0"
   - kind: "tests"
@@ -300,6 +303,14 @@ dod_evidence:
       - check_type: command
         check_value: >-
           ssh "$RUNNER_HOST" "systemctl show omnirunners.slice -p CPUWeight" | grep -qx CPUWeight=100
+  - id: "dod-omn28167-hosted-deploy-probe-verify-store-only"
+    description: "Deploy scope: the installer script at the checked-out revision holds no read of the runner host env file, read from GitHub so the hosted runner can run it."
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/scripts/deploy-runners.sh?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | awk \"/^REMOTE_STORE_ENV=/{s=1} index(\\$0, \\\".omnibase/runners/docker/.env\\\"){n++} END{exit !(s && !n)}\"'"
+        cwd: "."
 emergency_bypass:
   enabled: false
   justification: ""
