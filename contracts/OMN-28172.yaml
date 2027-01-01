@@ -11,11 +11,19 @@ requirements:
     acceptance:
       - id: AC5
         statement: "AC5: each cron line that deploy-runners.sh --install-crons writes names uv by its full path -- falsifier: uv run pytest tests/unit/scripts/test_deploy_runners_install_crons_omn27551.py -k name_uv_by_its_full_path fails when a line says uv run"
+  - id: req-omn28172-cache-two-versions
+    statement: Each runner pool's shared Terraform plugin cache holds a declared number of versions of each provider.
+    acceptance:
+      - id: AC20
+        statement: "AC20: isolated: the job-completed hook of every runner pool keeps the two highest versions of each provider in the shared Terraform plugin cache, except a version written inside the declared window -- falsifier: uv run pytest tests/scripts/test_runner_job_completed_clean_omn27865.py -k two_highest_versions fails when a lower version stays"
 evidence_requirements:
+  - kind: tests
+    description: Each pool file's hook text runs in bash over a scratch cache; no host, container, token or credential is used.
+    command: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/scripts/test_runner_job_completed_clean_omn27865.py -q -n 0 --no-cov
   - kind: tests
     description: The shipped installer writes a crontab in a temporary folder; no host, token or credential is used.
     command: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/unit/scripts/test_deploy_runners_install_crons_omn27551.py -q -n 0 --no-cov
-delivers: [AC5]
+delivers: [AC20]
 emergency_bypass:
   enabled: false
   justification: ''
@@ -28,4 +36,12 @@ dod_evidence:
     checks:
       - check_type: test_passes
         check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/unit/scripts/test_deploy_runners_install_crons_omn27551.py -k name_uv_by_its_full_path -q -n 0 --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn28172-cache-two-versions
+    description: The new cases fail at the merge base, where no pool limits the versions, and pass at the head.
+    source: manual
+    binds_ac: [AC20]
+    checks:
+      - check_type: test_passes
+        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/scripts/test_runner_job_completed_clean_omn27865.py -k two_highest_versions -q -n 0 --no-cov
         cwd: ${OMNI_HOME}/omnibase_infra

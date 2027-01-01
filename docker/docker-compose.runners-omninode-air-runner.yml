@@ -66,6 +66,8 @@ services:
       ACTIONS_RUNNER_HOOK_JOB_COMPLETED: /usr/local/bin/runner-job-completed.sh
       RUNNER_DIAG_LOG_MAX_AGE_DAYS: "3"
       RUNNER_TERRAFORM_PLUGIN_CACHE_MAX_MB: "8192"
+      RUNNER_TERRAFORM_PLUGIN_CACHE_KEEP_VERSIONS: "2"
+      RUNNER_TERRAFORM_PLUGIN_CACHE_IN_USE_MINUTES: "120"
       # Points kubectl at the least-privilege lab-ci-reader ServiceAccount
       # token in the read-only credentials directory below, never at a node
       # admin kubeconfig (OMN-18188).
@@ -162,6 +164,40 @@ configs:
         mkdir -p -- "$${tools}" && rm -rf -- "$${link}" && ln -s -- "$${shared}" "$${link}" ||
           echo "[runner-job-completed] could not link $${link} to $${shared}" >&2
       fi
+      # OMN-28172: the shared cache keeps a declared number of versions of each provider. A version written inside the
+      # window stays, because a job that started earlier may still be reading it.
+      keep="$${RUNNER_TERRAFORM_PLUGIN_CACHE_KEEP_VERSIONS:-}"
+      minutes="$${RUNNER_TERRAFORM_PLUGIN_CACHE_IN_USE_MINUTES:-}"
+      case "$${keep}" in
+        ''|*[!0-9]*) ;;
+        *)
+          case "$${minutes}" in
+            ''|*[!0-9]*) ;;
+            *)
+              if [ -d "$${shared}" ] && [ "$${keep}" -gt 0 ]; then
+                (
+                  flock -n 9 || { echo "[runner-job-completed] terraform plugin cache is locked by another runner; not trimmed"; exit 0; }
+                  while IFS= read -r -d '' provider; do
+                    count=0
+                    while IFS= read -r version; do
+                      count=$$((count + 1))
+                      [ "$${count}" -le "$${keep}" ] && continue
+                      if [ -n "$$(find "$${version}" -maxdepth 1 -mmin "-$${minutes}" -print -quit 2>/dev/null)" ]; then
+                        continue
+                      fi
+                      if rm -rf -- "$${version}"; then
+                        echo "[runner-job-completed] removed terraform provider version $${version}"
+                      else
+                        echo "[runner-job-completed] could not remove $${version}" >&2
+                      fi
+                    done < <(find "$${provider}/" -mindepth 1 -maxdepth 1 -type d -print 2>/dev/null | sort -V -r)
+                  done < <(find "$${shared}/" -mindepth 3 -maxdepth 3 -type d -print0 2>/dev/null)
+                ) 9>>"$${shared}/.lock" || echo "[runner-job-completed] could not lock the terraform plugin cache; not trimmed" >&2
+              fi
+              ;;
+          esac
+          ;;
+      esac
       # OMN-24054: the cache has its own size cap. CI's cap runs `du -sm` on the tool cache link, which reads 0, so the target
       # is measured here. Oldest provider versions go first; a cache still over the cap is emptied.
       cap="$${RUNNER_TERRAFORM_PLUGIN_CACHE_MAX_MB:-}"
