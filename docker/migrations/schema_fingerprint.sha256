@@ -1,6 +1,6 @@
 # Schema migration fingerprint for omnibase_infra (auto-generated)
 # Regenerate: python scripts/check_schema_fingerprint.py stamp
 # Verify:     python scripts/check_schema_fingerprint.py verify
-sha256:7d9eedf109a9e3b823857542bea75cf2d70c309f6ddc2729b5dc23f92714233d
-generated_at: 2026-12-31T23:37:37Z
+sha256:09a44235d6f0f091a10f6691b6aa03b6ebd177a27126684aab8b987e1b8dce2b
+generated_at: 2027-01-01T03:09:07Z
 migration_file_count: 103

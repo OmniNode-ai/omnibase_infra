@@ -2,21 +2,21 @@ schema_version: 1.0.0
 ticket_id: OMN-28763
 title: "Every new event_ledger row carries a number from one counter"
 summary: >-
-  Migration 123 adds a BIGINT column event_seq to public.event_ledger without a default first, so stored rows keep no number, creates one sequence public.event_ledger_event_seq, grants USAGE on it to exactly the roles that hold INSERT on the table, and only then sets the column default to the sequence. No index is built. The rollback drops the column and the sequence and keeps every row. Nothing is applied to any database by this change; the file waits for a restored backup and the merge owner's row.
+  Migration 123 adds a BIGINT column event_seq to public.event_ledger without a default first, so stored rows keep no number, creates one sequence public.event_ledger_event_seq, and then checks every role that may insert an event, by the whole table or by single columns. When one of them may not take a number from the sequence, the whole migration fails, names the role and changes nothing. Only after that check the column default is set. The migration grants nothing: a writer without ownership gets its right on the sequence by a migration of its own first. No index is built. The rollback drops the column and the sequence, with any right given on the sequence before, and keeps every row. Nothing is applied to any database by this change; the file waits for a restored backup and the merge owner's row.
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
 delivers: [AC8]
 requirements:
   - id: req-omn28763-event-seq-counter
-    statement: Every event stored after the change carries a number from one counter, stored rows keep none, a writer without ownership of the counter can still insert, and the way back keeps every event.
+    statement: Every event stored after the change carries a number from one counter, stored rows keep none, a writer without ownership of the counter that was given the right first can insert, and the way back keeps every event.
     acceptance:
       - id: AC8
         statement: "AC8: isolated: every event stored after the change carries a number from one counter, stored rows keep none, a writer without ownership can insert, and the way back keeps every event -- falsifier: `uv run pytest tests/integration/ledger -q -k event_seq` turns red when a stored row gets a number or a new row gets none"
 dod_evidence:
   - id: dod-omn28763-event-seq
     description: >-
-      Six isolated proofs on a throwaway Postgres cluster driven through psql the way the production runner applies migrations: stored rows keep NULL, new rows get strictly increasing numbers from one counter, applying the file twice changes nothing for later rows, a role with INSERT but no ownership of the sequence can insert and a read-only role gets no USAGE, a repeated insert with ON CONFLICT DO NOTHING stores no second row, and the rollback drops the column and the counter while every event stays, also when the counter was left without an owner. At the merge base the test file does not exist, so the check fails there.
+      Eight isolated proofs on a throwaway Postgres cluster driven through psql the way the production runner applies migrations: stored rows keep NULL, new rows get strictly increasing numbers from one counter, applying the file twice changes nothing for later rows, a role that may insert but was not given the right on the sequence stops the whole migration, which names it and leaves no column and no counter (once with a right on the table, once with rights on single columns), a role that was given the right first can insert, and a read-only role may take no number, a repeated insert with ON CONFLICT DO NOTHING stores no second row, and the rollback drops the column and the counter while every event stays, also when the counter was left without an owner. A ninth test reads the source: no file that inserts into event_ledger names the column. At the merge base the test file does not exist, so the check fails there.
     source: manual
     binds_ac: [AC8]
     checks:
@@ -25,7 +25,7 @@ dod_evidence:
         cwd: .
   - id: dod-omn28763-integration-proof
     description: >-
-      The six event_seq proofs run once more on a lab pool host at the pushed branch, placed by lab-work, so the change is exercised outside the lane's own worktree. It binds no acceptance criterion.
+      The event_seq tests run once more on a lab pool host at the pushed branch, placed by lab-work, so the change is exercised outside the lane's own worktree. It binds no acceptance criterion.
     source: manual
     execution_scope: local_done_gate
     binds_ac: []

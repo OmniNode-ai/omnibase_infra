@@ -102,24 +102,64 @@ def test_event_seq_applies_twice_unchanged(
     assert second > first
 
 
-def test_event_seq_writer_without_ownership_can_insert(
+_COLUMN_SQL = (
+    "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' "
+    "AND table_name = 'event_ledger' AND column_name = 'event_seq'"
+)
+_COUNTER_SQL = (
+    "SELECT count(*) FROM pg_class WHERE relname = 'event_ledger_event_seq' "
+    "AND relkind = 'S'"
+)
+
+
+def _roles(ephemeral_postgres: EphemeralPostgres, insert: str) -> None:
+    for statement in (
+        "CREATE ROLE seq_writer LOGIN",
+        "CREATE ROLE seq_reader LOGIN",
+        insert,
+        "GRANT SELECT ON public.event_ledger TO seq_reader",
+    ):
+        _run(ephemeral_postgres, statement)
+
+
+@pytest.mark.parametrize(
+    "insert",
+    [
+        "GRANT SELECT, INSERT ON public.event_ledger TO seq_writer",
+        "GRANT INSERT (topic, partition, kafka_offset, event_value) "
+        "ON public.event_ledger TO seq_writer",
+    ],
+)
+def test_event_seq_writer_without_the_right_stops_the_whole_migration(
+    ephemeral_postgres: EphemeralPostgres, insert: str
+) -> None:
+    _apply_base(ephemeral_postgres)
+    _roles(ephemeral_postgres, insert)
+    result = _apply(ephemeral_postgres, _FORWARD / "123_add_event_ledger_event_seq.sql")
+    assert result.returncode != 0
+    assert "may insert an event but not take a number: seq_writer" in result.stderr
+    assert _run(ephemeral_postgres, _COLUMN_SQL) == "0"
+    assert _run(ephemeral_postgres, _COUNTER_SQL) == "0"
+    _run(
+        ephemeral_postgres,
+        "SET ROLE seq_writer; " + _INSERT_SQL.format("test.omn28763.writer", 1),
+    )
+
+
+def test_event_seq_writer_with_the_right_can_insert_and_a_reader_gets_none(
     ephemeral_postgres: EphemeralPostgres,
 ) -> None:
     _apply_base(ephemeral_postgres)
+    _roles(ephemeral_postgres, "GRANT INSERT ON public.event_ledger TO seq_writer")
+    _run(ephemeral_postgres, "CREATE SEQUENCE public.event_ledger_event_seq AS BIGINT")
     _run(
         ephemeral_postgres,
-        "CREATE ROLE seq_writer LOGIN; CREATE ROLE seq_reader LOGIN;",
+        "GRANT USAGE ON SEQUENCE public.event_ledger_event_seq TO seq_writer",
     )
-    _run(
-        ephemeral_postgres, "GRANT SELECT, INSERT ON public.event_ledger TO seq_writer;"
-    )
-    _run(ephemeral_postgres, "GRANT SELECT ON public.event_ledger TO seq_reader;")
     _apply_123(ephemeral_postgres)
     _run(
         ephemeral_postgres,
-        "SET ROLE seq_writer; INSERT INTO public.event_ledger "
-        "(topic, partition, kafka_offset, event_value) "
-        "VALUES ('test.omn28763.writer', 0, 1, '\\x01')",
+        "SET ROLE seq_writer; " + _INSERT_SQL.format("test.omn28763.writer", 1),
     )
     assert (
         _run(
@@ -129,14 +169,27 @@ def test_event_seq_writer_without_ownership_can_insert(
         )
         == "t"
     )
-    assert (
-        _run(
-            ephemeral_postgres,
-            "SELECT has_sequence_privilege('seq_reader', "
-            "'public.event_ledger_event_seq', 'USAGE')",
-        )
-        == "f"
+    denied = ephemeral_postgres.psql(
+        "-v",
+        "ON_ERROR_STOP=1",
+        "-At",
+        "-c",
+        "SET ROLE seq_reader; SELECT nextval('public.event_ledger_event_seq')",
     )
+    assert denied.returncode != 0
+    assert "permission denied for sequence" in denied.stderr
+
+
+def test_event_seq_no_writer_names_the_column() -> None:
+    """A writer that names the column could store NULL over the default."""
+    source = Path(__file__).resolve().parents[3] / "src"
+    naming = [
+        str(path.relative_to(source))
+        for path in sorted(source.rglob("*.py"))
+        if "event_seq" in (text := path.read_text(encoding="utf-8"))
+        and "INTO event_ledger" in text.replace("public.", "")
+    ]
+    assert naming == []
 
 
 def test_event_seq_repeat_insert_stores_nothing(
