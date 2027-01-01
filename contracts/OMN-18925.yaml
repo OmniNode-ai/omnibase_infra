@@ -2,8 +2,8 @@ schema_version: "1.0.0"
 ticket_id: OMN-18925
 title: A runtime that lost Kafka reconnects or ends itself, and /health reads that state
 summary: >-
-  The runtime event bus starts its recovery worker before it awaits the alarm send, restarts a worker that is not running, and exits non-zero when Kafka stays lost past lost_broker_exit_after_seconds. /health, the liveness probe, answers 503 on that state. The change repairs a lab fault under this ticket and delivers none of its labelled criteria; the earlier bindings stay.
-delivers: []
+  The runtime event bus starts its recovery worker before it awaits the alarm send, restarts a worker that is not running, and exits non-zero when Kafka stays lost past lost_broker_exit_after_seconds. /health, the liveness probe, answers 503 on that state. This change delivers AC77; the earlier bindings stay.
+delivers: [AC77]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -40,7 +40,17 @@ requirements:
       - id: AC59
         statement: >-
           AC59: isolated: the delegation inference intent lets a producer name no output limit, carries a call time above 600 seconds and refuses one that is not a finite number of at least one second, and a successful inference response can say that no token arrived in parts from the model it names -- falsifier: uv run pytest tests/unit/models/delegation/wire/test_omn18925_intent_limits_and_silent_model.py -q in omnibase_core fails at the merge base and passes on the change
+  - id: req-omn18925-bus-reconnect-or-exit
+    statement: A runtime that lost Kafka reconnects or ends itself.
+    acceptance:
+      - id: AC77
+        statement: >-
+          AC77: isolated: a runtime event bus that lost Kafka starts a recovery worker when none is running and exits non-zero once Kafka stays lost for lost_broker_exit_after_seconds, and /health answers 200 while the loss is retried and 503 once recovery is stalled on a runtime whose handlers are healthy -- falsifier: uv run pytest tests/unit/runtime/test_runtime_bus_server_away_omn18925.py -q fails at the merge base and passes on the change
 evidence_requirements:
+  - kind: tests
+    description: Keeps a fake Kafka server away and reads the reconnect, the exit and /health.
+    command: >-
+      uv run --frozen pytest tests/unit/runtime/test_runtime_bus_server_away_omn18925.py -q -p no:cacheprovider
   - kind: tests
     description: Writes a stale in_flight receipt and runs the closing step.
     command: >-
@@ -143,7 +153,7 @@ dod_evidence:
       A fake server stays away longer than the send limit and the publisher's own deadline; the bus reconnects when it returns, exits when recovery never returns, and /health reads the recovery state. Red at the merge base, green on this head.
     source: manual
     execution_scope: hosted_and_local
-    binds_ac: []
+    binds_ac: [AC77]
     checks:
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/unit/runtime/test_runtime_bus_server_away_omn18925.py -q -n 0 -p no:cacheprovider
