@@ -22,7 +22,10 @@ from __future__ import annotations
 import logging
 import math
 import time
+from collections.abc import Sequence
 from datetime import UTC, datetime
+
+from annotated_types import MaxLen
 
 from omnibase_core.models.vector import ModelEmbedding
 from omnibase_core.types import JsonType
@@ -109,6 +112,49 @@ class HandlerEmbeddingOpenaiCompatible(MixinLlmHttpTransport):
                 ``httpx.AsyncClient.aclose()`` is propagated to the caller.
         """
         await self._close_http_client()
+
+    async def handle(
+        self, request: ModelLlmEmbeddingRequest
+    ) -> ModelLlmEmbeddingResponse:
+        """Entry point for the node's command topic."""
+        return await self.execute(request)
+
+    async def embed_texts(
+        self, texts: Sequence[str], *, base_url: str, model: str
+    ) -> list[list[float]]:
+        """Embed texts for callers of ``ProtocolTextEmbedder``.
+
+        One request holds as many texts as the request model admits.
+
+        Raises:
+            InfraProtocolError: If the provider returns a different number of
+                vectors than the texts sent.
+        """
+        limit = next(
+            item.max_length
+            for item in ModelLlmEmbeddingRequest.model_fields["texts"].metadata
+            if isinstance(item, MaxLen)
+        )
+        vectors: list[list[float]] = []
+        for start in range(0, len(texts), limit):
+            batch = tuple(texts[start : start + limit])
+            response = await self.handle(
+                ModelLlmEmbeddingRequest(base_url=base_url, model=model, texts=batch)
+            )
+            if len(response.embeddings) != len(batch):
+                context = ModelInfraErrorContext.with_correlation(
+                    correlation_id=response.correlation_id,
+                    transport_type=EnumInfraTransportType.HTTP,
+                    operation="embed_texts",
+                    target_name=self._llm_target_name,
+                )
+                raise InfraProtocolError(
+                    f"Embedding response holds {len(response.embeddings)} vectors "
+                    f"for {len(batch)} texts",
+                    context=context,
+                )
+            vectors.extend(list(item.vector) for item in response.embeddings)
+        return vectors
 
     async def execute(
         self, request: ModelLlmEmbeddingRequest
