@@ -184,6 +184,17 @@ _LEDGER_BUS_ENV = (
 
 
 @pytest.fixture(autouse=True)
+def _host_workspace_isolation(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give each test no route to the host's workspace (OMN-25600).
+
+    ``onex skill``, ``node`` and ``delegate`` read ``$OMNIBASE_PATH`` and may run
+    that workspace's venv reconciler, and a host that runs this suite can export
+    it. A test that wants a workspace root sets one of its own.
+    """
+    monkeypatch.delenv("OMNIBASE_PATH", raising=False)
+
+
+@pytest.fixture(autouse=True)
 def _ledger_isolation(monkeypatch: pytest.MonkeyPatch) -> None:
     """Give each test no route to the real ledger (OMN-19513).
 
