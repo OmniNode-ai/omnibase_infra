@@ -101,6 +101,7 @@ KNOWN_INFRA_PROTOCOLS: dict[str, str] = {
     "ProtocolRegistryMetrics": "protocols/protocol_registry_metrics.py",
     "ProtocolSnapshotPublisher": "protocols/protocol_snapshot_publisher.py",
     "ProtocolSnapshotStore": "protocols/protocol_snapshot_store.py",
+    "ProtocolTextEmbedder": "protocols/protocol_text_embedder.py",  # [DI] OMN-20295 port the vector store handlers and decision search resolve to embed texts, filled by node_llm_embedding_effect's handler so no caller sends its own model request. Infra-local, not spi: it is wired only between this repo's nodes and services; spi's memory embedding methods are shaped for memory records and ProtocolChainEmbeddingClient takes one text with no base_url or model
     "ProtocolAutoWiringManifestLike": "protocols/protocol_auto_wiring_manifest_like.py",  # [RUNTIME] OMN-8623 manifest shape for health monitor DI
     "ProtocolDispatchResultApplier": "protocols/protocol_dispatch_result_applier.py",  # [RUNTIME] OMN-9550 auto-wired handler output application boundary
     "ProtocolRuntimeLogProducer": "protocols/protocol_runtime_log_producer.py",  # [RUNTIME] OMN-19992 producer seam (send/stop) RuntimeLogEventBridge publishes through; satisfied by AIOKafkaProducer and the in-memory runtime-log publisher. Infra-local: bound to this repo's runtime log bridge
