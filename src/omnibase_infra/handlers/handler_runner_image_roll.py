@@ -38,6 +38,7 @@ from omnibase_infra.models.model_runner_image_roll_result import (
 from omnibase_infra.models.model_runner_lab_host_table_policy import (
     ModelRunnerLabHostTablePolicy,
 )
+from omnibase_infra.models.model_runner_tmp_policy import ModelRunnerTmpPolicy
 from omnibase_infra.observability.runner_health.model_runner_fleet_config import (
     load_runner_fleet_config,
 )
@@ -208,18 +209,36 @@ def _cache_script(
     )
 
 
-def _backing_folders(compose: Path, service: str) -> list[str]:
-    """OMN-28167: the host folders behind the named volumes ``service`` mounts; the engine creates none."""
+def _job_folder_commands(compose: Path, service: str) -> str:
+    """OMN-28167: host lines that leave each job folder of ``service`` owned by the runner user.
+
+    The folders behind its named volumes (the engine creates none) and the source of its ``TMPDIR`` bind (the engine
+    creates it as root). A symlink is refused. Empty for a service that has neither.
+    """
     document = yaml.safe_load(compose.read_text())
-    mounted = {
-        volume.partition(":")[0]
-        for volume in document["services"][service].get("volumes", ())
+    declared = document["services"][service]
+    mounts = [
+        volume.partition(":")[::2]
+        for volume in declared.get("volumes", ())
         if isinstance(volume, str)
-    }
-    return sorted(
-        spec["driver_opts"]["device"]
+    ]
+    mounted = {source for source, _ in mounts}
+    tmpdir = (declared.get("environment") or {}).get("TMPDIR")
+    policy = ModelRunnerTmpPolicy()
+    folders = {
+        spec["driver_opts"]["device"]: policy.job_dir_mode
         for name, spec in (document.get("volumes") or {}).items()
         if name in mounted and "device" in (spec or {}).get("driver_opts", {})
+    }
+    folders.update(
+        (source, policy.mode)
+        for source, target in mounts
+        if target == tmpdir and source.startswith("/")
+    )
+    return "".join(
+        f"test ! -L {shlex.quote(folder)}\n"
+        f"sudo -n install -d -o {policy.uid} -m {mode} -- {shlex.quote(folder)}\n"
+        for folder, mode in sorted(folders.items())
     )
 
 
@@ -1098,10 +1117,9 @@ class HandlerRunnerImageRoll:
                 wait_seconds=request.drain_wait_seconds
             ).drain_then_stop('"$current"', _BUSY)
         # OMN-28167: made before the stop, so a folder that cannot be made leaves the runner running.
-        folders = _backing_folders(
+        create = _job_folder_commands(
             request.repo_root / "docker" / self._layout(request)[0], service
         )
-        create = f"sudo -n mkdir -p -- {shlex.join(folders)}\n" if folders else ""
         # OMN-26105: with no token the entrypoint restores the cached registration; the handle stays empty.
         token_guard = 'test -n "$handle"' if token else "true"
         script = f"""
