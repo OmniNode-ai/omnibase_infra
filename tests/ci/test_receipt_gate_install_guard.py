@@ -1,15 +1,12 @@
 # SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
 # SPDX-License-Identifier: MIT
-"""Guard tests for the receipt-gate install path (OMN-9271).
+"""Guard tests for the receipt-gate install path.
 
-Regression coverage asserting that the receipt-gate workflow correctly
-installs omnibase_core from source (not from a stale PyPI wheel) and
-contains an importability check that catches silent fallback.
-
-Root cause documented in receipt-gate.yml comments (OMN-9198 / OMN-9283):
-uv's resolver would silently prefer the PyPI wheel over an editable install
-when both advertised the same version. Fix: build a wheel from source, then
-install with --no-deps --no-index so the resolver cannot reach PyPI.
+The current receipt-gate.yml installs the pinned verifier: it fetches the
+omnimarket tag, verifies the fetched commit, and does a frozen, non-editable
+``uv sync`` into a cleared workspace venv, then imports what it installed.
+Historically (OMN-9271) the install built a wheel from source and used
+``--no-index --no-deps`` to avoid a stale PyPI wheel.
 """
 
 from __future__ import annotations
@@ -47,8 +44,9 @@ class TestReceiptGateInstallSafeguards:
 
     These tests check the LOCAL copy of receipt-gate.yml in the omnibase_core
     canonical clone under $OMNI_HOME, confirming the reusable workflow is sound.
-    This test ensures the sibling reusable workflow retains the OMN-9198/9283
-    safeguards independently of whether this repo calls it.
+    The ``verifier`` step ("Install the pinned verifier") fetches the pinned
+    omnimarket tag, checks the fetched commit, and does a frozen non-editable
+    sync into a cleared workspace venv.
     """
 
     RECEIPT_GATE_YML = _RECEIPT_GATE_YML
@@ -63,98 +61,65 @@ class TestReceiptGateInstallSafeguards:
     def _load_receipt_gate(self) -> dict[str, Any]:
         return _load_yaml(self.RECEIPT_GATE_YML)
 
+    def _verifier_run_script(self) -> str:
+        workflow = self._load_receipt_gate()
+        steps = workflow["jobs"]["dod-verify"]["steps"]
+        step = next((s for s in steps if s.get("id") == "verifier"), None)
+        assert step is not None, "receipt-gate.yml must have a step with id 'verifier'"
+        assert step.get("name") == "Install the pinned verifier", (
+            f"verifier step must be named 'Install the pinned verifier', got {step.get('name')!r}"
+        )
+        run_script: str = step.get("run", "")
+        assert run_script, "verifier step must have a run script"
+        return run_script
+
     def test_verify_importable_step_present(self) -> None:
-        workflow = self._load_receipt_gate()
-        steps = workflow["jobs"]["verify"]["steps"]
-        step_names = [s.get("name", "") for s in steps]
-        assert any(
-            "receipt_gate_cli" in name.lower() or "importable" in name.lower()
-            for name in step_names
-        ), (
-            "receipt-gate.yml must contain a step that verifies receipt_gate_cli is "
-            "importable after the install (OMN-9198 regression guard). "
-            f"Step names found: {step_names}"
+        """A verifier that did not install fails here, not at the first verdict."""
+        run_script = self._verifier_run_script()
+        assert (
+            '"$DOD_VERIFY_PY" -c "import omnimarket.nodes.node_dod_verify"'
+            in run_script
         )
 
-    def test_install_uses_no_index_no_deps_wheel(self) -> None:
-        """The install step must use --no-index and --no-deps to bypass PyPI.
-
-        This is the OMN-9283 fix (PR #864): build a local wheel, then install
-        with --no-index so uv cannot fall back to the stale PyPI package.
-        """
-        workflow = self._load_receipt_gate()
-        steps = workflow["jobs"]["verify"]["steps"]
-        install_step = next(
-            (s for s in steps if s.get("name") == "Install omnibase_core"),
-            None,
-        )
-        assert install_step is not None, (
-            "receipt-gate.yml must have an 'Install omnibase_core' step"
-        )
-        run_script: str = install_step.get("run", "")
-        assert "--no-index" in run_script, (
-            "Install omnibase_core step must use --no-index to prevent uv from "
-            "resolving the stale PyPI wheel (OMN-9198 / OMN-9283)"
-        )
-        assert "--no-deps" in run_script, (
-            "Install omnibase_core step must use --no-deps to bypass uv's "
-            "candidate-selection and force the local wheel (OMN-9283)"
-        )
+    def test_install_resolves_only_what_is_pinned(self) -> None:
+        """The tag path takes the tag's own lock; the version path an exact version."""
+        run_script = self._verifier_run_script()
+        assert 'uv sync --project "$src" --frozen' in run_script
+        assert "--no-config" in run_script
+        assert '"omnimarket==${VERIFIER_VERSION}"' in run_script
 
     def test_install_uses_clean_workspace_venv(self) -> None:
-        """The install step must start from a freshly cleared workspace venv.
+        """Each install goes into a venv cleared on the line before it (OMN-12565)."""
+        lines = [
+            line.strip()
+            for line in self._verifier_run_script().splitlines()
+            if line.strip() and not line.strip().startswith("#")
+        ]
+        venv = '"$GITHUB_WORKSPACE/.dod-verify/venv'
+        installs = [
+            i
+            for i, line in enumerate(lines)
+            if "uv sync " in line or "uv pip install " in line
+        ]
+        assert installs, "verifier step must install with 'uv sync' or 'uv pip install'"
+        for i in installs:
+            assert lines[i - 1].startswith("uv venv --clear "), lines[i]
+            assert venv in lines[i - 1], lines[i - 1]
+            assert venv in lines[i], lines[i]
 
-        OMN-12565 (core PR #1189) replaced the 'uninstall stale PyPI package
-        first' step (OMN-9198) with `uv venv --clear` into a workspace-rooted
-        venv: a cleared venv cannot carry a stale PyPI omnibase-core, which is
-        the same contamination guarantee without writing the system
-        interpreter.
-        """
-        workflow = self._load_receipt_gate()
-        steps = workflow["jobs"]["verify"]["steps"]
-        install_step = next(
-            (s for s in steps if s.get("name") == "Install omnibase_core"),
-            None,
-        )
-        assert install_step is not None
-        run_script: str = install_step.get("run", "")
-        assert "uv venv" in run_script and "--clear" in run_script, (
-            "Install omnibase_core step must create a cleared workspace venv "
-            "(`uv venv --clear`) so no stale PyPI omnibase-core package can "
-            "leak into the gate environment (OMN-12565, supersedes OMN-9198)"
-        )
+    def test_install_is_from_the_fetched_commit_not_editable(self) -> None:
+        """The source installed is the commit the tag resolved to (OMN-9283)."""
+        run_script = self._verifier_run_script()
+        assert 'if [ "$fetched" != "$tag_sha" ]' in run_script
+        assert 'checkout --quiet --detach "$fetched"' in run_script
+        assert "--no-editable" in run_script
+        assert "pip install -e" not in run_script
 
-    def test_install_builds_wheel_from_source(self) -> None:
-        """The install step must build a wheel from source rather than using -e."""
-        workflow = self._load_receipt_gate()
-        steps = workflow["jobs"]["verify"]["steps"]
-        install_step = next(
-            (s for s in steps if s.get("name") == "Install omnibase_core"),
-            None,
-        )
-        assert install_step is not None
-        run_script: str = install_step.get("run", "")
-        assert "uv build --wheel" in run_script, (
-            "Install omnibase_core step must build a wheel from source. "
-            "Editable installs fail in downstream callers (OMN-9283 root cause)."
-        )
-
-    def test_importable_step_prints_install_path_on_failure(self) -> None:
-        """On import failure the step must print omnibase_core.__file__ for diagnosis."""
-        workflow = self._load_receipt_gate()
-        steps = workflow["jobs"]["verify"]["steps"]
-        verify_step = next(
-            (
-                s
-                for s in steps
-                if "receipt_gate_cli" in s.get("name", "").lower()
-                or "importable" in s.get("name", "").lower()
-            ),
-            None,
-        )
-        assert verify_step is not None
-        run_script: str = verify_step.get("run", "")
-        assert "omnibase_core.__file__" in run_script, (
-            "The importability check step must print omnibase_core.__file__ on "
-            "failure so engineers can diagnose which wheel was installed"
+    def test_install_records_which_commit_was_installed(self) -> None:
+        """An engineer can tell from the run which verifier was installed."""
+        run_script = self._verifier_run_script()
+        assert '> "$RUNNER_TEMP/dod/verifier-commit.txt"' in run_script
+        assert (
+            "verifier installed from omnimarket tag $VERIFIER_TAG, commit $tag_sha"
+            in run_script
         )
