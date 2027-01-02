@@ -122,13 +122,13 @@ class _Host:
                 self.build_rc,
                 "bash: scripts/ci/build_runner_image.sh: No such file or directory",
             )
-        if "config --format json | jq -r" in script:
-            self.events.append("verify-compose")
-            return 0, RUNNER
         if "Runner.Listener" in script:
             self.events.append("recreate")
             self.recreated = True
             return 0, ""
+        if "config --format json | jq -r" in script:
+            self.events.append("verify-compose")
+            return 0, RUNNER
         if "docker inspect --type container --format" in script:
             if self.recreated:
                 return 0, f"newid {IMAGE_ID} running {PREFIX} {SERVICE}"
