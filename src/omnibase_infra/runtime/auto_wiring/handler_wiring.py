@@ -5564,6 +5564,17 @@ def _consumed_envelope_id(envelope: object) -> UUID | None:
     return None
 
 
+def _consumed_tenant_id(envelope: object) -> str | None:
+    """The customer the consumed record names, or ``None``.
+
+    Reads the typed envelope bound on the dispatch context first, for the same
+    reason :func:`_consumed_envelope_id` does.
+    """
+    return _extract_dispatch_tenant_id(
+        current_dispatch_envelope()
+    ) or _extract_dispatch_tenant_id(envelope)
+
+
 def _make_stateful_dispatch_callback(
     handler_instance: ProtocolHandleable,
     event_model: ModelHandlerRef | None,
@@ -6414,7 +6425,7 @@ def _make_stateful_dispatch_callback(
             )
             return 0, None
 
-        loaded = await adapter.load(cid)
+        loaded = await adapter.load(cid, tenant_id=_consumed_tenant_id(envelope))
         payload_json, version = loaded if loaded is not None else (None, 0)
         token = CONTEXTVAR_STATE_IO_ROWS.set({cid: (payload_json, version)})
         try:
@@ -6510,39 +6521,23 @@ def _make_stateful_dispatch_callback(
                 error_code=EnumCoreErrorCode.HANDLER_EXECUTION_ERROR,
             )
 
+        # A legacy adapter's seed/cas_update take no pending_emissions.
+        seed_row, update_row = adapter.seed, adapter.cas_update
+        if outbox_supported:
+            seed_row = partial(adapter.seed, pending_emissions=pending)
+            update_row = partial(adapter.cas_update, pending_emissions=pending)
         if loaded is None:
-            if outbox_supported:
-                won = await adapter.seed(
-                    cid,
-                    tenant_id=metadata.tenant_id,
-                    state=metadata.state,
-                    in_flight=commit_in_flight,
-                    payload_json=new_payload_json,
-                    pending_emissions=pending,
-                )
-            else:
-                won = await adapter.seed(
-                    cid,
-                    tenant_id=metadata.tenant_id,
-                    state=metadata.state,
-                    in_flight=commit_in_flight,
-                    payload_json=new_payload_json,
-                )
-            row_count = 1 if won else 0
-            committed_version = 0
-        elif outbox_supported:
-            row_count = await adapter.cas_update(
+            won = await seed_row(
                 cid,
                 tenant_id=metadata.tenant_id,
                 state=metadata.state,
                 in_flight=commit_in_flight,
                 payload_json=new_payload_json,
-                expected_version=version,
-                pending_emissions=pending,
             )
-            committed_version = version + 1
+            row_count = 1 if won else 0
+            committed_version = 0
         else:
-            row_count = await adapter.cas_update(
+            row_count = await update_row(
                 cid,
                 tenant_id=metadata.tenant_id,
                 state=metadata.state,

@@ -266,7 +266,9 @@ class _FakeStateStoreAdapter:
     def __init__(self, store: _DurableRows) -> None:
         self.store = store
 
-    async def load(self, cid: str) -> tuple[str, int] | None:
+    async def load(
+        self, cid: str, *, tenant_id: str | None = None
+    ) -> tuple[str, int] | None:
         row = self.store.rows.get(cid)
         if row is None:
             return None

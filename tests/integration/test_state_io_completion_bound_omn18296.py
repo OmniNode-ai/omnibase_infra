@@ -107,7 +107,9 @@ class _FakeStateStoreAdapter:
         self.rows = rows
         self.stale_sweeps = 0
 
-    async def load(self, cid: str) -> tuple[str, int] | None:
+    async def load(
+        self, cid: str, *, tenant_id: str | None = None
+    ) -> tuple[str, int] | None:
         row = self.rows.get(cid)
         return (
             (cast("str", row["payload_json"]), cast("int", row["version"]))

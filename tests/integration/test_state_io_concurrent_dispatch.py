@@ -60,7 +60,9 @@ class _FakeSharedAdapter:
         self._arrived = 0
         self._both_arrived = asyncio.Event()
 
-    async def load(self, cid: str) -> tuple[str, int] | None:
+    async def load(
+        self, cid: str, *, tenant_id: str | None = None
+    ) -> tuple[str, int] | None:
         if self._arrived < 2:
             self._arrived += 1
             if self._arrived == 2:
