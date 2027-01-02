@@ -100,6 +100,16 @@ repos:
         files: ^(contracts/[^/]+\.yaml|tests/ci/test_contract_dod_evidence_id_length_omn17427\.py|\.pre-commit-config\.yaml)$
         pass_filenames: false
         stages: [pre-commit]
+      # OMN-28359: an unbound criterion passed every commit hook and a selected
+      # CI test subset, then failed the merge queue's full suite
+      # (omnibase_infra#7024). The same test runs in the CI test splits.
+      - id: contracts-binds-every-criterion
+        name: Ticket contracts bind every acceptance criterion (OMN-28359)
+        entry: uv run --frozen pytest tests/ci/test_repo_evidence_caller_workflow_omn20073.py::test_every_repo_contract_binds_every_criterion -q --no-cov -n 0 -p no:randomly
+        language: system
+        files: ^(contracts/[^/]+\.yaml|tests/ci/test_repo_evidence_caller_workflow_omn20073\.py|\.pre-commit-config\.yaml)$
+        pass_filenames: false
+        stages: [pre-commit]
       # OMN-28212: a runner pool with no git mirror checks out from GitHub and
       # nothing else reports it. The same test runs in the CI test splits.
       - id: runner-pool-mirror-coverage
