@@ -33,6 +33,8 @@ class ModelDeployRunnersRequest(BaseModel):
     # repositories, does not exist or cannot be read, before any preparation. org is the fleet's GitHub org.
     group_check: bool = False
     org: str = ""
+    # OMN-24239: on the primary host the preparation also cleans docker/.env (no lab host table copy is involved).
+    env_file_converge: bool = False
 
     @model_validator(mode="after")
     def _secondary_prepares_at_least_one(self) -> Self:

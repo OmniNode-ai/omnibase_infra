@@ -59,6 +59,9 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
         ".local/state/onex/overlay-store/lab_hosts/overlay.yaml"
     )
     env_file_home_relative: str = ".omnibase/runners/docker/.env"
+    # The installer hands a fresh registration token on stdin to every command that needs one, and GitHub
+    # expires it after an hour, so a line in the host file is dead.
+    registration_token_names: tuple[str, ...] = ("RUNNER_TOKEN", "DEPLOY_RUNNER_TOKEN")
     #: Pool compose settings the host's ``docker/.env`` used to hold by hand; the installer reads them from the store.
     store_setting_names: tuple[str, ...] = (
         "GITHUB_ORG_URL",
@@ -118,24 +121,28 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
         """The served names ``content`` assigns, or ``None`` when any line holds anything else.
 
         A blank line and a comment are nothing; every other line must be an assignment (an ``export`` prefix is
-        allowed) of a name the store serves. Any other line is a hand-placed value the store does not serve, and the
-        file holding it is left alone. Only names are collected, never a value.
+        allowed) of a name the store serves. An assignment of a registration token name
+        (:attr:`registration_token_names`) is skipped: it is neither collected nor a reason to return ``None``.
+        Any other line is a hand-placed value the store does not serve, and the file holding it is left alone.
+        Only names are collected, never a value.
         """
-        served = self.store_setting_names + (
+        served = {
+            *self.store_setting_names,
             self.mq_group_setting,
             self.signing_key_setting,
             *dict(self.fleet.setting_keys),
-        )
+        }
         held: set[str] = set()
         for raw in content.split("\n"):
-            line = raw.strip()
-            if not line or line.startswith("#"):
-                continue
-            found = re.match(r"^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=", line)
-            if found is None or found.group(1) not in served:
+            found = re.match(r"\s*(?:#|$|(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=)", raw)
+            if not found or found[1] not in {
+                None,
+                *self.registration_token_names,
+                *served,
+            }:
                 return None
-            held.add(found.group(1))
-        return tuple(sorted(held))
+            held.add(found[1])
+        return tuple(sorted(held & served))
 
     def export_prefix(self) -> str:
         """The shell fragment that exports the copy's path as ``env_key`` for the commands after it.
@@ -273,7 +280,7 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
         *,
         host: str,
         env_file: str,
-        projection: str,
+        projection: str | None,
         run: RunOnHost,
         write: WriteOnHost,
     ) -> ModelRunnerLabHostTableResult:
@@ -285,36 +292,54 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
         remaining line is a served name the store answers for is removed outright; a file holding anything else keeps
         its bytes minus the key. A file kept for holding another line still loses its signing-key line when the store
         answers for that key alone.
+
+        ``projection`` is ``None`` on the primary host (OMN-24239), whose fleet file mounts no table: nothing is copied
+        and only ``env_file`` is cleaned. No other installer path reached that host's file.
         """
         timeout = self.timeout_seconds
         uid = self.reader_uid
-        try:
-            answer = (await run(host, self.copy_script(projection), timeout)).strip()
-        except (OSError, TimeoutError):
-            return _refusal(f"COPY host={host}: cannot copy the projection.")
-        kind, _, path = answer.partition(":")
-        if kind == "MISSING" and path:
-            return _refusal(
-                f"PROJECTION host={host} path={path}: the overlay projection is missing or empty."
+        path = ""
+        if projection is not None:
+            try:
+                answer = (
+                    await run(host, self.copy_script(projection), timeout)
+                ).strip()
+            except (OSError, TimeoutError):
+                return _refusal(f"COPY host={host}: cannot copy the projection.")
+            kind, _, path = answer.partition(":")
+            if kind == "MISSING" and path:
+                return _refusal(
+                    f"PROJECTION host={host} path={path}: the overlay projection is missing or empty."
+                )
+            if kind != "COPIED" or not path.startswith("/"):
+                return _refusal(f"COPY host={host}: unreadable copy answer.")
+            try:
+                actual = await run(
+                    host, f"LC_ALL=C stat -c '%F:%u:%a' -- {shlex.quote(path)}", timeout
+                )
+            except (OSError, TimeoutError):
+                actual = ""
+            if actual.strip() != f"regular file:{uid}:{self.copy_mode}":
+                return _refusal(
+                    f"VERIFY host={host} path={path}: owner or mode readback failed."
+                )
+            try:
+                bootstrap = (
+                    await run(host, bootstrap_copy_script(self), timeout)
+                ).strip()
+            except (OSError, TimeoutError):
+                return _refusal(
+                    f"BOOTSTRAP host={host}: cannot copy the store identity."
+                )
+            if bootstrap.partition(":")[0] not in ("COPIED", "MISSING"):
+                return _refusal(f"BOOTSTRAP host={host}: unreadable copy answer.")
+            _LOG.info(
+                "RUNNER-LAB-HOST-TABLE-READY host=%s path=%s uid=%s mode=%s",
+                host,
+                path,
+                uid,
+                self.copy_mode,
             )
-        if kind != "COPIED" or not path.startswith("/"):
-            return _refusal(f"COPY host={host}: unreadable copy answer.")
-        try:
-            actual = await run(
-                host, f"LC_ALL=C stat -c '%F:%u:%a' -- {shlex.quote(path)}", timeout
-            )
-        except (OSError, TimeoutError):
-            actual = ""
-        if actual.strip() != f"regular file:{uid}:{self.copy_mode}":
-            return _refusal(
-                f"VERIFY host={host} path={path}: owner or mode readback failed."
-            )
-        try:
-            bootstrap = (await run(host, bootstrap_copy_script(self), timeout)).strip()
-        except (OSError, TimeoutError):
-            return _refusal(f"BOOTSTRAP host={host}: cannot copy the store identity.")
-        if bootstrap.partition(":")[0] not in ("COPIED", "MISSING"):
-            return _refusal(f"BOOTSTRAP host={host}: unreadable copy answer.")
         env_word = self.home_path(env_file)
         try:
             current = await run(
@@ -325,7 +350,7 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
                 await write(host, env_word, updated, timeout)
             held = self.held_names(updated)
             removed = False
-            if held is not None and current != "":
+            if held is not None and current:
                 answered = not held
                 if not answered:
                     lines = (
@@ -367,13 +392,6 @@ class ModelRunnerLabHostTablePolicy(BaseModel):
                         )
         except (OSError, TimeoutError, ValueError):
             return _refusal(f"ENV host={host} path={env_file}: cannot update the key.")
-        _LOG.info(
-            "RUNNER-LAB-HOST-TABLE-READY host=%s path=%s uid=%s mode=%s",
-            host,
-            path,
-            uid,
-            self.copy_mode,
-        )
         return ModelRunnerLabHostTableResult(success=True, path=path)
 
 

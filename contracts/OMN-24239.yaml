@@ -3,7 +3,7 @@ ticket_id: OMN-24239
 title: Host processes read their settings from the settings store at start, so no lab or runtime host env file holds them
 summary: >-
   Operator rulings 2026-12-08T13:10:12Z and 13:15:15Z move every env file on a lab or runtime host into the settings store; a host keeps only the store address and its machine identity. The remaining readers in this repository read at start: a standard-library store reader in node_setup_local_provision_effect prints export lines for named settings with the host's bootstrap identity; the lab dev deploy agent reads the names the provision contract declares (the /mcp allow-lists) from the store for the dev and stability lanes; the pool slot, runner-monitor.sh, deploy-runners.sh remote compose commands and the dev-member standby bring-up read theirs through the reader.
-delivers: [AC51]
+delivers: [AC29]
 context:
   ac_binding_provenance:
     dod-omn24239-reporter-retired-copy:
@@ -291,4 +291,32 @@ dod_evidence:
     checks:
       - check_type: command
         check_value: ssh h201 'f=$(ls -t /data/maintenance/logs/omninode-system-slack-report-*.log | head -n1) && grep -q runtime-dev- "$f" && ! grep -q projection-api-13002 "$f"'
+        cwd: .
+  - id: dod-omn24239-cache-key-render-from-store
+    description: 'The roll cache-key preflight rendered the main fleet file with a bare remote compose command, so on a host with no docker/.env it could not interpolate the required names and skipped every runner. It now starts with the same store read as every other installer command and no longer discards the reader''s stderr. The test runs the shipped function against a local stand-in store.'
+    source: manual
+    binds_ac: [AC29]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_runner_fleet_settings_from_store_omn24239.py -n 0 --no-cov -q
+        cwd: .
+  - id: dod-omn24239-primary-host-env-converge
+    description: 'Drift cause host-drift:h201:env-file-placed:host-env: no installer path converged the primary runner host''s docker/.env (--artifacts-only ran the preparation effect only with --host, and the main fleet file mounts no lab host table), and the file held a registration token line that would have kept it. --artifacts-only now cleans the primary host''s file too, and a RUNNER_TOKEN or DEPLOY_RUNNER_TOKEN line no longer counts as hand-placed. It binds no acceptance criterion: the ticket states none for the primary host.'
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/handlers/test_runner_env_file_removed_omn24239.py -n 0 --no-cov -q
+        cwd: .
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/scripts/test_deploy_runners_artifacts_only_env_file_omn24239.py -n 0 --no-cov -q
+        cwd: .
+  - id: dod-omn24239-primary-host-env-gone
+    description: 'Post-deploy probe: the primary runner host holds no docker/.env. Only a host the installer ran on shows it, so a pull request runner cannot pass it; only the local Done gate runs it.'
+    source: manual
+    execution_scope: local_done_gate
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: ssh h201 'test -d "$HOME/.omnibase/runners/docker" && test ! -e "$HOME/.omnibase/runners/docker/.env"'
         cwd: .
