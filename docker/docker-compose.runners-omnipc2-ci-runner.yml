@@ -144,7 +144,7 @@ x-runner-base: &runner-base
   group_add:
     - "984" # .202 docker group GID (getent group docker, read 2026-09-28), the same value as the primary host
   healthcheck:
-    test: ["CMD-SHELL", "/opt/onex-runner-hooks/healthcheck.sh"]
+    test: ["CMD-SHELL", "flock -n /tmp/.runner-healthcheck.lock timeout --kill-after=2 10 /opt/onex-runner-hooks/healthcheck.sh"]
     interval: 30s
     timeout: 12s
     retries: 3
