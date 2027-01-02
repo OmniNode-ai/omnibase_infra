@@ -1,0 +1,33 @@
+schema_version: 1.0.0
+ticket_id: OMN-24939
+title: 'The dead-letter depth workflow runs by hand only'
+summary: >-
+  Removes the schedule of the dead-letter depth workflow; the lab alarm node's dlq-depth condition is the periodic measurement. This change delivers the no-schedule half of AC12; the CronJob is a change in another repository. The other criteria of the ticket are not claimed here.
+delivers: [AC12]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn24939-dlq-workflow-manual-only
+    statement: The dead-letter depth workflow has no schedule.
+    acceptance:
+      - id: AC12
+        statement: >-
+          AC12: isolated: the dead-letter depth alarm runs as a lab CronJob once per arrival window and the public workflow has no schedule -- falsifier: `uv run pytest tests -q -k dlq_depth_cronjob_replaces_schedule` fails when the public workflow still declares a schedule or no CronJob runs the alarm
+evidence_requirements:
+  - kind: tests
+    description: The workflow keeps its manual start and has no schedule.
+    command: uv run pytest tests/ci/test_dlq_depth_monitor_manual_only_omn24939.py -q
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn24939-dlq-workflow-manual-only
+    description: The workflow keeps its manual start and has no schedule.
+    source: manual
+    binds_ac: [AC12]
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/ci/test_dlq_depth_monitor_manual_only_omn24939.py -q -k dlq_depth_cronjob_replaces_schedule
+        cwd: ${OMNI_HOME}/omnibase_infra
