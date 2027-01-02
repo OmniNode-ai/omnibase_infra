@@ -1,0 +1,657 @@
+{
+  "rows": [
+    {
+      "id": "markers_only",
+      "outer": [
+        "correlation_id",
+        "event_type"
+      ],
+      "inner": [
+        "a"
+      ],
+      "registered": null,
+      "transport": [
+        "correlation_id",
+        "event_type"
+      ],
+      "lost": [],
+      "unknown": [],
+      "verdict": "nothing_lost",
+      "reason": "marker names are transport"
+    },
+    {
+      "id": "clean_wrapper",
+      "outer": [
+        "__bindings",
+        "__debug_trace"
+      ],
+      "inner": [
+        "run_id"
+      ],
+      "registered": [
+        "correlation_id",
+        "run_id",
+        "repos",
+        "pr_numbers",
+        "dry_run"
+      ],
+      "transport": [
+        "__bindings",
+        "__debug_trace"
+      ],
+      "lost": [],
+      "unknown": [],
+      "verdict": "nothing_lost",
+      "reason": "declared wrapper keys are transport"
+    },
+    {
+      "id": "wrapper_field_name_is_not_alias",
+      "outer": [
+        "bindings"
+      ],
+      "inner": [
+        "a"
+      ],
+      "registered": null,
+      "transport": [],
+      "lost": [],
+      "unknown": [
+        "bindings"
+      ],
+      "verdict": "unknown_field_lost",
+      "reason": "only the aliases are wrapper keys"
+    },
+    {
+      "id": "double_wrapped_outer_level",
+      "outer": [
+        "partition_key"
+      ],
+      "inner": [
+        "payload",
+        "correlation_id",
+        "event_type",
+        "envelope_id"
+      ],
+      "registered": [
+        "correlation_id",
+        "source_commit_sha"
+      ],
+      "transport": [
+        "partition_key"
+      ],
+      "lost": [],
+      "unknown": [],
+      "verdict": "nothing_lost",
+      "reason": "real shape, first level"
+    },
+    {
+      "id": "double_wrapped_inner_level",
+      "outer": [
+        "correlation_id",
+        "event_type",
+        "envelope_id"
+      ],
+      "inner": [
+        "correlation_id",
+        "source_commit_sha"
+      ],
+      "registered": [
+        "correlation_id",
+        "source_commit_sha"
+      ],
+      "transport": [
+        "correlation_id",
+        "event_type",
+        "envelope_id"
+      ],
+      "lost": [],
+      "unknown": [],
+      "verdict": "nothing_lost",
+      "reason": "real shape, second level: the inner level carries the overlap key"
+    },
+    {
+      "id": "registered_payload_field_wrapper",
+      "outer": [
+        "__bindings",
+        "__debug_trace"
+      ],
+      "inner": [
+        "event_type",
+        "correlation_id",
+        "payload"
+      ],
+      "registered": [
+        "event_type",
+        "payload",
+        "correlation_id",
+        "topic",
+        "partition_key",
+        "event_id"
+      ],
+      "transport": [
+        "__bindings",
+        "__debug_trace"
+      ],
+      "lost": [],
+      "unknown": [],
+      "verdict": "nothing_lost",
+      "reason": "a model with a payload field sits inside the wrapper"
+    },
+    {
+      "id": "registered_payload_field_peeled",
+      "outer": [
+        "event_type",
+        "correlation_id",
+        "source_tool"
+      ],
+      "inner": [
+        "session_id"
+      ],
+      "registered": [
+        "event_type",
+        "payload",
+        "correlation_id",
+        "topic",
+        "partition_key",
+        "event_id"
+      ],
+      "transport": [
+        "source_tool"
+      ],
+      "lost": [
+        "event_type",
+        "correlation_id"
+      ],
+      "unknown": [],
+      "verdict": "domain_field_lost",
+      "reason": "overlap keys the inner one lacks are lost"
+    },
+    {
+      "id": "outer_restriction_lost",
+      "outer": [
+        "pr_numbers",
+        "correlation_id"
+      ],
+      "inner": [
+        "correlation_id",
+        "run_id",
+        "repos",
+        "dry_run"
+      ],
+      "registered": [
+        "correlation_id",
+        "run_id",
+        "repos",
+        "pr_numbers",
+        "dry_run"
+      ],
+      "transport": [
+        "correlation_id"
+      ],
+      "lost": [
+        "pr_numbers"
+      ],
+      "unknown": [],
+      "verdict": "domain_field_lost",
+      "reason": "a registered field stands outside"
+    },
+    {
+      "id": "outer_restriction_no_model",
+      "outer": [
+        "pr_numbers",
+        "correlation_id"
+      ],
+      "inner": [
+        "correlation_id",
+        "run_id",
+        "repos",
+        "dry_run"
+      ],
+      "registered": null,
+      "transport": [
+        "correlation_id"
+      ],
+      "lost": [],
+      "unknown": [
+        "pr_numbers"
+      ],
+      "verdict": "unknown_field_lost",
+      "reason": "with no model the name is unknown"
+    },
+    {
+      "id": "outer_restriction_inner_without_run_id",
+      "outer": [
+        "pr_numbers",
+        "correlation_id"
+      ],
+      "inner": [
+        "correlation_id",
+        "repos"
+      ],
+      "registered": [
+        "correlation_id",
+        "run_id",
+        "repos",
+        "pr_numbers",
+        "dry_run"
+      ],
+      "transport": [
+        "correlation_id"
+      ],
+      "lost": [
+        "pr_numbers"
+      ],
+      "unknown": [],
+      "verdict": "domain_field_lost",
+      "reason": "names only; validity of the inner one changes nothing"
+    },
+    {
+      "id": "plain_field_also_inside_still_lost",
+      "outer": [
+        "run_id"
+      ],
+      "inner": [
+        "run_id"
+      ],
+      "registered": [
+        "correlation_id",
+        "run_id",
+        "repos",
+        "pr_numbers",
+        "dry_run"
+      ],
+      "transport": [],
+      "lost": [
+        "run_id"
+      ],
+      "unknown": [],
+      "verdict": "domain_field_lost",
+      "reason": "a non transport field outside is lost even if the name is inside"
+    },
+    {
+      "id": "alias_of_registered_model",
+      "outer": [
+        "runId"
+      ],
+      "inner": [
+        "run_id"
+      ],
+      "registered": [
+        "run_id",
+        "runId",
+        "meta"
+      ],
+      "transport": [],
+      "lost": [
+        "runId"
+      ],
+      "unknown": [],
+      "verdict": "domain_field_lost",
+      "reason": "an input alias is a wire key of the model"
+    },
+    {
+      "id": "alias_path_first_segment",
+      "outer": [
+        "meta"
+      ],
+      "inner": [
+        "run_id"
+      ],
+      "registered": [
+        "run_id",
+        "runId",
+        "meta"
+      ],
+      "transport": [],
+      "lost": [
+        "meta"
+      ],
+      "unknown": [],
+      "verdict": "domain_field_lost",
+      "reason": "an AliasPath consumes its first segment"
+    },
+    {
+      "id": "middle_level_first",
+      "outer": [
+        "correlation_id"
+      ],
+      "inner": [
+        "payload",
+        "only_these"
+      ],
+      "registered": [
+        "correlation_id",
+        "run_id",
+        "repos",
+        "pr_numbers",
+        "dry_run"
+      ],
+      "transport": [],
+      "lost": [
+        "correlation_id"
+      ],
+      "unknown": [],
+      "verdict": "domain_field_lost",
+      "reason": "correlation_id not repeated inside is lost"
+    },
+    {
+      "id": "middle_level_loss_only_here",
+      "outer": [
+        "only_these",
+        "event_type"
+      ],
+      "inner": [
+        "payload"
+      ],
+      "registered": null,
+      "transport": [
+        "event_type"
+      ],
+      "lost": [],
+      "unknown": [
+        "only_these"
+      ],
+      "verdict": "unknown_field_lost",
+      "reason": "a level thrown away alone is judged alone"
+    },
+    {
+      "id": "third_level_clean",
+      "outer": [
+        "event_type"
+      ],
+      "inner": [
+        "run_id"
+      ],
+      "registered": [
+        "correlation_id",
+        "run_id",
+        "repos",
+        "pr_numbers",
+        "dry_run"
+      ],
+      "transport": [
+        "event_type"
+      ],
+      "lost": [],
+      "unknown": [],
+      "verdict": "nothing_lost",
+      "reason": "innermost level clean"
+    },
+    {
+      "id": "middle_level_cid_around_command_without_it",
+      "outer": [
+        "correlation_id"
+      ],
+      "inner": [
+        "run_id"
+      ],
+      "registered": [
+        "correlation_id",
+        "run_id",
+        "repos",
+        "pr_numbers",
+        "dry_run"
+      ],
+      "transport": [],
+      "lost": [
+        "correlation_id"
+      ],
+      "unknown": [],
+      "verdict": "domain_field_lost",
+      "reason": "correlation_id around a valid command that lacks it"
+    },
+    {
+      "id": "partition_key_inner_has",
+      "outer": [
+        "partition_key"
+      ],
+      "inner": [
+        "partition_key"
+      ],
+      "registered": [
+        "event_type",
+        "payload",
+        "correlation_id",
+        "topic",
+        "partition_key",
+        "event_id"
+      ],
+      "transport": [
+        "partition_key"
+      ],
+      "lost": [],
+      "unknown": [],
+      "verdict": "nothing_lost",
+      "reason": "overlap, carried inside"
+    },
+    {
+      "id": "partition_key_inner_lacks",
+      "outer": [
+        "partition_key"
+      ],
+      "inner": [
+        "session_id"
+      ],
+      "registered": [
+        "event_type",
+        "payload",
+        "correlation_id",
+        "topic",
+        "partition_key",
+        "event_id"
+      ],
+      "transport": [],
+      "lost": [
+        "partition_key"
+      ],
+      "unknown": [],
+      "verdict": "domain_field_lost",
+      "reason": "overlap, not carried inside"
+    },
+    {
+      "id": "event_id_inner_has",
+      "outer": [
+        "event_id"
+      ],
+      "inner": [
+        "event_id"
+      ],
+      "registered": [
+        "event_type",
+        "payload",
+        "correlation_id",
+        "topic",
+        "partition_key",
+        "event_id"
+      ],
+      "transport": [
+        "event_id"
+      ],
+      "lost": [],
+      "unknown": [],
+      "verdict": "nothing_lost",
+      "reason": "overlap, carried inside"
+    },
+    {
+      "id": "event_id_inner_lacks",
+      "outer": [
+        "event_id"
+      ],
+      "inner": [
+        "session_id"
+      ],
+      "registered": [
+        "event_type",
+        "payload",
+        "correlation_id",
+        "topic",
+        "partition_key",
+        "event_id"
+      ],
+      "transport": [],
+      "lost": [
+        "event_id"
+      ],
+      "unknown": [],
+      "verdict": "domain_field_lost",
+      "reason": "overlap, not carried inside"
+    },
+    {
+      "id": "overlap_no_model",
+      "outer": [
+        "event_id",
+        "partition_key"
+      ],
+      "inner": [
+        "a"
+      ],
+      "registered": null,
+      "transport": [
+        "event_id",
+        "partition_key"
+      ],
+      "lost": [],
+      "unknown": [],
+      "verdict": "nothing_lost",
+      "reason": "with no model they are transport"
+    },
+    {
+      "id": "envelope_only_name_in_model_inner_lacks",
+      "outer": [
+        "source_tool"
+      ],
+      "inner": [
+        "a"
+      ],
+      "registered": [
+        "source_tool"
+      ],
+      "transport": [],
+      "lost": [
+        "source_tool"
+      ],
+      "unknown": [],
+      "verdict": "domain_field_lost",
+      "reason": "declared by the envelope does not prove the value is kept"
+    },
+    {
+      "id": "envelope_only_name_not_in_model",
+      "outer": [
+        "envelope_timestamp",
+        "source_tool"
+      ],
+      "inner": [
+        "a"
+      ],
+      "registered": [
+        "correlation_id",
+        "run_id",
+        "repos",
+        "pr_numbers",
+        "dry_run"
+      ],
+      "transport": [
+        "envelope_timestamp",
+        "source_tool"
+      ],
+      "lost": [],
+      "unknown": [],
+      "verdict": "nothing_lost",
+      "reason": "envelope field names are transport"
+    },
+    {
+      "id": "unknown_only",
+      "outer": [
+        "only_these"
+      ],
+      "inner": [
+        "a"
+      ],
+      "registered": [
+        "correlation_id",
+        "run_id",
+        "repos",
+        "pr_numbers",
+        "dry_run"
+      ],
+      "transport": [],
+      "lost": [],
+      "unknown": [
+        "only_these"
+      ],
+      "verdict": "unknown_field_lost",
+      "reason": "nobody knows the name"
+    },
+    {
+      "id": "domain_beats_unknown",
+      "outer": [
+        "pr_numbers",
+        "only_these"
+      ],
+      "inner": [
+        "a"
+      ],
+      "registered": [
+        "correlation_id",
+        "run_id",
+        "repos",
+        "pr_numbers",
+        "dry_run"
+      ],
+      "transport": [],
+      "lost": [
+        "pr_numbers"
+      ],
+      "unknown": [
+        "only_these"
+      ],
+      "verdict": "domain_field_lost",
+      "reason": "order of verdicts"
+    },
+    {
+      "id": "unknown_identity_shaped_name",
+      "outer": [
+        "user@example.invalid",
+        "correlation_id"
+      ],
+      "inner": [
+        "correlation_id"
+      ],
+      "registered": [
+        "correlation_id",
+        "run_id",
+        "repos",
+        "pr_numbers",
+        "dry_run"
+      ],
+      "transport": [
+        "correlation_id"
+      ],
+      "lost": [],
+      "unknown": [
+        "user@example.invalid"
+      ],
+      "verdict": "unknown_field_lost",
+      "reason": "a stranger's name may hold an identity"
+    },
+    {
+      "id": "empty_outer",
+      "outer": [],
+      "inner": [
+        "a"
+      ],
+      "registered": [
+        "correlation_id",
+        "run_id",
+        "repos",
+        "pr_numbers",
+        "dry_run"
+      ],
+      "transport": [],
+      "lost": [],
+      "unknown": [],
+      "verdict": "nothing_lost",
+      "reason": "nothing outside"
+    }
+  ]
+}
