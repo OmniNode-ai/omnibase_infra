@@ -6,6 +6,8 @@
 initial_backoff_seconds: 1
 max_backoff_seconds: 30
 backoff_multiplier: 2
+# A recovery attempt is cancelled at this limit. One still running the same
+# time again after that ends the process so it is started again.
 attempt_timeout_seconds: 120
 # Assignment supervisor (OMN-27397): a started bus whose required topics stay
 # without a partition assignment for the window re-subscribes; after the tries
