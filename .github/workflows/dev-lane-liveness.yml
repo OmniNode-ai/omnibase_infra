@@ -1,58 +1,9 @@
-# dev-lane-liveness.yml — scheduled lab/dev lane liveness probe (OMN-15190)
+# dev-lane-liveness.yml: the lab saturation signal (OMN-18031).
 #
-# WHY THIS EXISTS
-#   The lab/dev lane (compose project `omnibase-infra` on the `.201` host) has
-#   been GC/idle-reclaimed to zero containers at least five times (2026-07-13,
-#   07-14, 07-24, 07-26 x2). Every single occurrence was discovered
-#   REACTIVELY, by whichever PR happened to hit the resulting org-wide
-#   occ-autobind / occ-companion-effect connection-refused cascade into
-#   occ-preflight / Receipt Gate. Nothing watched the lane.
-#
-#   Operator ruling 2026-07-29 (WS-4): the lab lane is KEEP-ALIVE — testing
-#   things live is the point of the lab — so lane-down is a DEFECT, not the
-#   ephemeral-by-design state OMN-13414 documented. This workflow is the
-#   surface that says so.
-#
-#   The probe logic is NOT new: `scripts/system_health_check.sh` is the repo's
-#   canonical health gate and already carried most of it. It had zero call
-#   sites. This wires it and adds the lane-specific check (`--lane` mode ->
-#   dev_lane_liveness + redpanda + runtime_containers).
-#
-# WHY A SEPARATE FILE FROM runner-fleet-canary.yml
-#   Same 15-minute cadence, adjacent concern, deliberately NOT the same file.
-#   The fleet canary carries an invariant asserted by
-#   tests/ci/test_runner_listener_liveness.py: EVERY job in that workflow runs
-#   on GitHub-hosted compute, because a canary that shares fate with the fleet
-#   it watches proves nothing. This job must run self-hosted (below), so
-#   folding it in would have meant narrowing that safety test inside a feature
-#   PR — the thing OMN-15234 explicitly split into its own ticket when it had
-#   to narrow a repo-wide gate. Separate file, guard untouched, and the two
-#   red signals stay distinguishable: "the fleet is dying" and "the lane is
-#   dying" are different pages.
-#
-# WHY SELF-HOSTED IS CORRECT HERE (this is not the fleet canary's mistake)
-#   The fate boundary that matters is COMPOSE PROJECT, not host. The watched
-#   thing is project `omnibase-infra`; the watcher is the `omnibase-deploy`
-#   runner in a different project on the same host. The lane has repeatedly
-#   died with the runner fully alive — that IS the observed failure mode.
-#   And it must probe from where the CI publishers actually publish: the
-#   lane's broker host-port is on the tailnet, unreachable from GitHub-hosted
-#   compute, so an ubuntu-latest job could only ever assert "I cannot see it."
-#   `omnibase-deploy` is the one runner with both docker.sock and the
-#   host-gateway alias (docker/docker-compose.runners.yml).
-#
-#   Residual, stated rather than hidden: if the whole `.201` host dies this
-#   job never gets scheduled and reports nothing. That case is covered by
-#   runner-fleet-canary.yml, which runs on GitHub-hosted compute and goes red
-#   on the same cadence.
-#
-# PR-TIME GUARD
-#   Deliberately no `pull_request` trigger: the deploy runner is not a PR
-#   runner, so a PR-triggered job could only skip its own probe. The PR-time
-#   guard is the hermetic suite `tests/ci/test_dev_lane_liveness.py`, which
-#   drives the real bash artifact and asserts this file's wiring (the `--lane`
-#   invocation, `LANE_PROBE_HOST`, `ONEX_LANE_KEEPALIVE`, the schedule, and
-#   the runs-on on both this job and the fleet canary's).
+# The two jobs that probed the Docker compose dev lane (OMN-15190) are retired
+# (OMN-27701): that lane was removed. The scheduled dev-lane checks moved out of
+# this repository under OMN-19998 and read the Kubernetes dev runtime.
+
 name: dev-lane-liveness
 
 on:
@@ -66,98 +17,6 @@ permissions:
   contents: read
 
 jobs:
-  resolve-lane:
-    name: Resolve the lab lane (chain of responders)
-    # OMN-23246: public repository jobs run on a hosted runner; the lab route is
-    # taken only by a private caller (OMN-22867, public runner placement).
-    runs-on: >-
-      ${{
-        github.event.repository.private && (
-          fromJSON(vars.LAB_PROBE_RUNS_ON_JSON)
-        ) || fromJSON('["ubuntu-latest"]')
-      }}
-    timeout-minutes: 5
-    outputs:
-      lane: ${{ steps.lane.outputs.name }}
-      docker_runs_on: ${{ steps.lane.outputs.docker_runs_on }}
-    steps:
-      - name: Checkout the lane resolver
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-          sparse-checkout: .github/actions/resolve-lab-lane
-
-      - name: Set up Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.12'
-
-      - name: Resolve the lab lane through the overlay's chain of responders
-        id: lane
-        uses: ./.github/actions/resolve-lab-lane
-        with:
-          lanes-json: ${{ vars.LAB_LANES_JSON }}
-          require: docker_runs_on
-          match: compose_project=omnibase-infra
-
-  dev-lane-liveness:
-    name: dev-lane-liveness
-    needs: resolve-lane
-    # OMN-19894 (operator rulings 2026-09-28T01:58:06Z and 01:58:17Z: a check
-    # must not rely on one machine). This job reads the lane's containers
-    # through the docker daemon that runs them, so it runs beside the lane that
-    # `resolve-lane` picked from the overlay (vars.LAB_LANES_JSON, the first
-    # lane of compose project omnibase-infra), on the runner labels that lane
-    # declares. No host label is written here.
-    # OMN-23246: public repository jobs run on a hosted runner; the lab route is
-    # taken only by a private caller (OMN-22867, public runner placement).
-    runs-on: >-
-      ${{
-        github.event.repository.private && (
-          fromJSON(needs.resolve-lane.outputs.docker_runs_on)
-        ) || fromJSON('["ubuntu-latest"]')
-      }}
-    timeout-minutes: 10
-    steps:
-      - name: Checkout (health gate script + rendered runtime policy)
-        uses: actions/checkout@v4
-        with:
-          # No git operations after checkout — do not leave the Actions token
-          # in local git config (zizmor artipacked).
-          persist-credentials: false
-
-      - name: Probe lab/dev lane liveness
-        env:
-          # Inside the deploy-runner container `localhost` is the container
-          # itself, so the script's on-host default would probe the wrong
-          # network namespace and manufacture a false RED. Set explicitly here
-          # rather than relying on the live container's compose env, which is
-          # only refreshed on recreate (OMN-14958 / OMN-14900).
-          LANE_PROBE_HOST: host.docker.internal
-          # Operator ruling 2026-07-29 (WS-4): lane-down is a defect.
-          ONEX_LANE_KEEPALIVE: "1"
-        run: |
-          set -euo pipefail
-          bash scripts/system_health_check.sh --lane --ci | tee lane-health.json
-
-      - name: Publish lane verdict to job summary
-        if: always()
-        run: |
-          set -uo pipefail
-          {
-            echo "## Lab/dev lane liveness (OMN-15190)"
-            echo ""
-            echo '```json'
-            cat lane-health.json 2>/dev/null \
-              || echo '{"overall":"unknown","detail":"probe produced no output"}'
-            echo '```'
-            echo ""
-            echo "RED here means the lab lane is down or degraded. It is KEEP-ALIVE"
-            echo "by operator ruling — recovery path:"
-            echo "\`knowledge-base:runbooks/cold-lane-full-bringup.md\`."
-          } >> "${GITHUB_STEP_SUMMARY}"
-
   # --- OMN-18031 G7: the lab half of the saturation record -----------------
   #
   # WHY THIS LIVES HERE AND NOT IN runner-fleet-canary.yml. The first build put
@@ -186,8 +45,7 @@ jobs:
     # The overlay's lab pool, not OMNI_RUNNER_SELECTOR_V1: this job's whole purpose is
     # to execute ON a lab host, so a seam flip must never be able to relocate it
     # onto GitHub-hosted compute, where it would measure the wrong machine and
-    # report it as the lab. Same reasoning the dev-lane-liveness job above
-    # already applies to its own runs-on.
+    # report it as the lab. No machine is named here.
     # OMN-23246: public repository jobs run on a hosted runner; the lab route is
     # taken only by a private caller (OMN-22867, public runner placement).
     runs-on: >-
@@ -212,8 +70,7 @@ jobs:
     # still cannot fail this job. What can is the probe being unable to answer,
     # which is exactly the state worth seeing.
     #
-    # Nothing downstream is blocked either way: `dev-lane-liveness` has no
-    # `needs` on this job, and `saturation-record` runs under `if: always()`
+    # Nothing downstream is blocked: `saturation-record` runs under `if: always()`
     # because an absent lab record is alert condition 4.
     # tests/ci/test_lab_load_probe_omn18253.py pins all of it.
     timeout-minutes: 3

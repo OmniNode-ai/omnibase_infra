@@ -220,18 +220,11 @@ def test_the_pre_repair_capture_shows_the_suppression_this_removed() -> None:
 def test_the_lane_probe_is_not_blocked_by_this_job() -> None:
     """The repair must not turn a lab data point into a lane outage.
 
-    Two structural facts carry that: the lane liveness job does not depend on
-    this one at all, and the saturation record still runs under ``always()``, so
-    a failing probe is recorded rather than dropped.
+    The saturation record still runs under ``always()``, so a failing probe is
+    recorded rather than dropped. The lane liveness job it once sat beside was
+    retired (OMN-27701).
     """
     jobs = _workflow()["jobs"]
-    # OMN-19894: the liveness job depends on the lane resolver only (it runs
-    # beside the lane the overlay names), never on the lab-load probe.
-    assert jobs["dev-lane-liveness"].get("needs") in (
-        None,
-        "resolve-lane",
-        ["resolve-lane"],
-    ), "the lane liveness job must not depend on the lab-load probe"
     saturation = jobs["saturation-record"]
     assert JOB in saturation["needs"]
     assert "always()" in str(saturation["if"]), (

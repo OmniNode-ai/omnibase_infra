@@ -211,7 +211,6 @@ scope:
     - scripts/runtime_build/refresh_stability_lane.sh
     - scripts/runtime_build/stage_workspace.sh
     - scripts/sync-node-migrations.sh
-    - scripts/system_health_check.sh
     - scripts/trigger_rebuild_on_merge.py
     - scripts/update-plugin-pins.py
     - scripts/update_version_matrix.py

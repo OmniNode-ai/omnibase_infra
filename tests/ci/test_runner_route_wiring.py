@@ -332,9 +332,7 @@ def test_the_saturation_monitor_rides_an_existing_scheduler_not_a_third_one() ->
     """
     lane = _workflow("dev-lane-liveness.yml")
     assert _triggers(lane)["schedule"], "dev-lane-liveness must already be scheduled"
-    assert {"dev-lane-liveness", "lab-load-probe", "saturation-record"} <= set(
-        lane["jobs"]
-    )
+    assert {"lab-load-probe", "saturation-record"} <= set(lane["jobs"])
 
 
 def test_the_canary_is_left_exactly_as_it_was() -> None:

@@ -22,7 +22,6 @@ WORKFLOWS = REPO_ROOT / ".github" / "workflows"
 
 FILES = (
     "dev-lane-liveness.yml",
-    "dev-lane-staleness.yml",
     "lane-census-refresh.yml",
     "dlq-depth-monitor.yml",
 )
@@ -49,7 +48,7 @@ def run_validator(paths: list[Path]) -> subprocess.CompletedProcess[str]:
 
 
 def test_validator_reports_no_error_for_the_four_monitor_workflows() -> None:
-    """The four monitor workflows pass the public runner placement check."""
+    """The monitor workflows pass the public runner placement check."""
     paths = [WORKFLOWS / name for name in FILES]
     result = run_validator(paths)
     assert result.returncode == 0, (
