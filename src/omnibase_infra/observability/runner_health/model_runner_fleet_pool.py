@@ -28,6 +28,9 @@ class ModelRunnerFleetPool(BaseModel):
     pool is on the primary host, otherwise in
     ``docker/docker-compose.runners-<runner_name_prefix>.yml``, the same rule a
     non-primary host row follows.
+
+    ``general_label_count`` is how many of the pool's runners carry the general
+    label; absent means all of them. The fleet canary expects that many.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -42,13 +45,11 @@ class ModelRunnerFleetPool(BaseModel):
         ge=0,
         description="Declared steady-state runner count of this pool.",
     )
+    general_label_count: int | None = Field(default=None, ge=0)
     classes: tuple[str, ...] = Field(
         ...,
         min_length=1,
-        description=(
-            "Runner classes this pool serves (for example 'action', 'verify', "
-            "'customer-plane'). Never empty, for the same reason as a host row."
-        ),
+        description="Runner classes this pool serves; never empty.",
     )
 
 

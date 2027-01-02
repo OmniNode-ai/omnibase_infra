@@ -1646,7 +1646,9 @@ def _declared_action_pools() -> dict[str, int]:
         rows = [host, *host.get("pools", [])]
         for row in rows:
             if "action" in row["classes"]:
-                pools[row["runner_name_prefix"]] = row["expected_count"]
+                pools[row["runner_name_prefix"]] = row.get(
+                    "general_label_count", row["expected_count"]
+                )
     return pools
 
 
@@ -1740,14 +1742,14 @@ class TestFleetCanaryFunctional:
         pools are 10 on the primary host and 16 on the second, and 8 on h053
         since OMN-22111 (5 since OMN-19998). OMN-22898 cut the primary host's
         share to 0. OMN-25674 declares the 16 runners h051 takes over before
-        the second host's 16 are drained, so the sum is 16 + 16 + 12 = 44 (OMN-25640) until
-        then (28 after) and the primary pool reads 0.
+        the second host's 16 are drained. Only 4 of those 16 carry the general label
+        (OMN-28167), so the sum is 4 + 16 + 12 = 32 and the primary pool reads 0.
         """
         pools = _declared_action_pools()
-        assert sum(pools.values()) == 44, pools
+        assert sum(pools.values()) == 32, pools
         assert pools["omninode-runner"] == 0, pools
         result = _run_canary(_multi_pool_payload(pools))
-        assert "expected=44 registered=44" in result.stdout, result.stdout
+        assert "expected=32 registered=32" in result.stdout, result.stdout
         assert "missing=0" in result.stdout, result.stdout
         assert result.returncode == 0, result.stderr
 
@@ -1767,7 +1769,7 @@ class TestFleetCanaryFunctional:
         pools = _declared_action_pools()
         extra = {**pools, "omnipc2-verify-runner": 1, "omninode-verify-runner": 3}
         result = _run_canary(_multi_pool_payload(extra))
-        assert "registered=44" in result.stdout, result.stdout
+        assert "registered=32" in result.stdout, result.stdout
 
     def test_canary_fails_on_incident_shape_fleet(self) -> None:
         """The exact 2026-07-03 incident shape: 11 online / 37 offline."""

@@ -199,6 +199,9 @@ hosts:
     pools:
       - runner_name_prefix: omnipc2-ci-runner
         expected_count: 16
+        # OMN-28167: how many of them carry the general label (runner_group). The others are registered without it
+        # on purpose. Keep it after expected_count, and raise it in the same change that puts the label back.
+        general_label_count: 4
         # OMN-19998: `omnibase-ci-multiarch` is in this pool's RUNNER_LABELS too.
         # OMN-28129: class and label `lab-kube` -- kubectl and a readable lab-ci-reader kubeconfig. A job that reads the lab cluster
         # asks for it. C12 runs passed only here (6 of 6, 2026-12-21); the compose `KUBECONFIG` line alone does not
