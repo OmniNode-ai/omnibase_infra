@@ -2,6 +2,8 @@
 # 128G high (file cache 71.9 GB, of which shmem 41.2 GB that only swap can evict), swap.current at the 2G swap max, 228030
 # high events, 386 OOM kills, slice memory PSI some avg60 19.8 / avg300 41.3, while the host held 224 GB MemAvailable of 377 GB.
 # The 2026-11-19 sizing assumed a 50 GB peak; the lab lanes and 56 containers now live in this slice. The cap, not the host, was the limit.
+# OMN-28167 (2026-12-28): CPUWeight 25 -> 100 (the systemd default, equal to system.slice and user.slice), so the runner
+# containers no longer yield CPU four to one to the lanes under contention. Way back: 25, by the same host install.
 [Unit]
 Description=OmniNode CI runner pool on h051, the HP DL560 Gen8 (OMN-17232)
 Before=slices.target
@@ -12,4 +14,4 @@ MemoryHigh=200G
 MemoryMax=240G
 MemorySwapMax=4G
 CPUAccounting=yes
-CPUWeight=25
+CPUWeight=100

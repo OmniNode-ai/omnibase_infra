@@ -24,8 +24,8 @@ class ModelRunnerFleetStoreSettings(BaseModel):
         ("INFISICAL_CLIENT_SECRET", "ENV_INFISICAL_CLIENT_SECRET"),
     )
     compose_file: str = "docker-compose.runners.yml"
-    #: The second host's verify pool: its file interpolates only the four identity names, which its hand-placed
-    #: ``docker/.env`` supplied until the store holds that host's keys.
+    #: The second host's verify pool: its file interpolates only the four identity names, read from the host's
+    #: store keys like the fleet file's own.
     identity_compose_file: str = "docker-compose.runners-omnipc2-verify-runner.yml"
     #: A name only that file interpolates, which is how a Compose text is told to be that pool's.
     identity_pool_marker: str = "OMNIPC2_VERIFY_RUNNER_TOKEN"
@@ -87,18 +87,15 @@ class ModelRunnerFleetStoreSettings(BaseModel):
         bootstrap: str,
         folder: str,
         timeout_seconds: int,
-        env_file: str,
     ) -> str:
         """The remote shell fragment that makes a Compose command of a declared file start from the store.
 
         It defines ``docker`` so that only a command naming ``compose_file`` or ``identity_compose_file`` reads, all or
         nothing, that file's names the environment does not set. A read that fails refuses the command, and the reader's
         stderr names each missing name. The probe's identity names default to empty in Compose, so without this a verify
-        runner would be recreated with no store identity and no error. For ``identity_compose_file`` alone, a failed
-        read lets the command run while ``env_file`` still assigns every identity name, because that host's store keys
-        are not all seeded yet; Compose then reads the file as before, and no value is printed. ``reader``,
-        ``bootstrap`` and ``env_file`` are shell words naming the store reader, the host's bootstrap file and the
-        Compose directory's ``.env``. The text holds no single quote: ``deploy-runners.sh`` assigns it inside one.
+        runner would be recreated with no store identity and no error. No host env file is a source for either file.
+        ``reader`` and ``bootstrap`` are shell words naming the store reader and the host's bootstrap file. The text
+        holds no single quote: ``deploy-runners.sh`` assigns it inside one.
         """
         identity = self.identity_names()
 
@@ -114,7 +111,6 @@ class ModelRunnerFleetStoreSettings(BaseModel):
             f'docker() {{ case " $* " in *{self.compose_file}\\ *) {prefix}'
             f'{read(every)} || return 1; eval "$fleet";; '
             f"*{self.identity_compose_file}\\ *) {prefix}"
-            f'if {read(identity)}; then eval "$fleet"; else for onex_n in {" ".join(identity)}; do '
-            f'grep -Eq "^(export )?$onex_n=.*[[:alnum:]]" {env_file} || return 1; done; fi;; '
+            f'{read(identity)} || return 1; eval "$fleet";; '
             f'esac; command docker "$@"; }}; '
         )
