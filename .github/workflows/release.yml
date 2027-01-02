@@ -586,6 +586,15 @@ jobs:
             # regenerated in the same commit (OMN-19998). The same run rewrites
             # the ephemeral pool's image tag, which is staged below.
             PYTHONPATH=scripts/ci python3 scripts/ci/runner_image_identity.py --mode generate
+            # The bump's own evidence (OMN-28607): a test of this release and
+            # the contracts/OMN-13912.yaml item that runs it. The node exits
+            # non-zero on a refusal, which fails this step.
+            printf '{"released_version": "%s", "repo_root": "%s"}\n' \
+              "$RELEASED_VERSION" "$GITHUB_WORKSPACE" > "$RUNNER_TEMP/dev-bump-evidence.json"
+            uv run --frozen python -m omnibase_core.cli.cli_commands node node_post_release_dev_bump_effect \
+              --contract src/omnibase_infra/nodes/node_post_release_dev_bump_effect/contract.yaml \
+              --input "$RUNNER_TEMP/dev-bump-evidence.json" \
+              --backend event_bus=inmemory --state-root "$RUNNER_TEMP/dev-bump-evidence"
           fi
 
       - name: Open the bump PR and arm auto-merge
@@ -609,7 +618,7 @@ jobs:
           git config user.name "onexbot-occ-writer[bot]"
           git config user.email "onexbot-occ-writer[bot]@users.noreply.github.com"
           git checkout -b "$BRANCH"
-          git add pyproject.toml uv.lock docker/runners/runner-image.lock.json docker/docker-compose.runners-hp051-omnibase-ci-runner-ephemeral.yml
+          git add pyproject.toml uv.lock docker/runners/runner-image.lock.json docker/docker-compose.runners-hp051-omnibase-ci-runner-ephemeral.yml contracts/OMN-13912.yaml tests/ci/test_dev_ahead_of_published_omn13912.py
           git commit -m "chore(OMN-13912): post-release dev version bump to ${TARGET}
 
           Disarms the OMN-13412 release-identity gate that publishing
@@ -627,6 +636,8 @@ jobs:
               "Automated post-release disarm step (OMN-13912). Publishing \`${RELEASED_VERSION}\` left dev's \`[project].version\` equal to the highest published tag, which ARMS the OMN-13412 release-identity gate (\`the check-release-identity gate\`) against every subsequent dev PR that touches \`src/**\`." \
               "" \
               "This PR bumps \`[project].version\` to \`${TARGET}\`, re-locks \`uv.lock\` and regenerates \`docker/runners/runner-image.lock.json\`, so the gate is disarmed by the same flow that armed it rather than by whichever unrelated PR trips it first." \
+              "" \
+              "It also writes its own evidence (OMN-28607): \`tests/ci/test_dev_ahead_of_published_omn13912.py\` and the item of \`contracts/OMN-13912.yaml\` that runs it." \
               "" \
               "## Ticket" \
               "" \

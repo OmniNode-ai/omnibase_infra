@@ -1,0 +1,14 @@
+{
+  "_provenance": {
+    "source": "OmniNode-ai/omnibase_infra#7049 (automated post-release dev bump to 0.38.114): the release job's own commit, read with git show --name-only on the canonical clone; the refusal is the pinned evidence gate's rule for a contract whose items are all carried, not a copied log line",
+    "captured_utc": "2026-12-27T09:20:25Z"
+  },
+  "pr": "OmniNode-ai/omnibase_infra#7049",
+  "head_sha": "46c074f28bd1e6c0039f10f167fda73e4a9d15fe",
+  "bump_commit_files": [
+    "docker/docker-compose.runners-hp051-omnibase-ci-runner-ephemeral.yml",
+    "docker/runners/runner-image.lock.json",
+    "pyproject.toml",
+    "uv.lock"
+  ]
+}
