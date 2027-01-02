@@ -1,3 +1,16 @@
+## v0.38.119 (2027-01-02)
+
+### Release
+- Cut omnibase-infra from dev at 0.38.119 by the scheduled release train.
+- 4 release-relevant commit(s) merged since v0.38.118.
+- Opened by the release train, which cuts only when the repo's declared lab-evidence premise holds for the exact candidate commit.
+
+### Included Since v0.38.118
+- fix: a runner roll installs job folders owned by the runner user (#7162)
+- fix: the runner image roll keeps a runner's registration when its label set changes (#7157)
+- fix: keep runner job folders and tool caches in sized volumes (#7101)
+- fix: a runtime that lost Kafka reconnects or ends itself (#7150)
+
 ## v0.38.118 (2027-01-01)
 
 ### Release
