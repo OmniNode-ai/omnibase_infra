@@ -337,6 +337,8 @@ services:
       # (docker/Dockerfile.runtime), same in-image path, same fail-closed
       # consumer in omnimarket's routing reducer.
       DELEGATION_ROUTING_TIERS_PATH: /app/config/delegation/routing_tiers.yaml
+      # OMN-19415: this stack runs no settings store, and states it.
+      ONEX_SETTINGS_STORE_ABSENT: "true"
     ports:
       - "${RUNTIME_PORT:-8085}:8085"
     networks:

@@ -1,0 +1,56 @@
+# SPDX-FileCopyrightText: 2026 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: 1.0.0
+ticket_id: OMN-28606
+title: Every place that starts a kernel states its settings store or its declared absence
+summary: >-
+  Declarations only. The compose stacks, the service catalog and the merge queue's boot state a settings store or its declared absence for every kernel, and a test fails on one that states neither. The declarations are read by the change of OMN-19415. AC2, the read-back from running lab kernels, stays open, and so do the Kubernetes manifests of the other repository.
+delivers: ["AC1"]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+context:
+  ac_binding_provenance:
+    dod-omn28606-kernels-declare:
+      - label: AC1
+        criterion_hash: "ae05f55f4f52ceef8f379a827d0b46a357e0a5619c2ab2baabc560c3db005592"
+        proposed_by: "lane=q-kerneldecl28606-0856"
+        accepted_by: "lane=q-rd7054-1955"
+        accepted_at: "2026-12-28T00:05:00Z"
+requirements:
+  - id: req-omn28606-kernels-declare
+    statement: Every place that starts a kernel states a settings store or its declared absence.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: isolated: every place that starts a kernel states either a settings store or its declared absence, and a test fails when a kernel is declared without either -- falsifier: uv run pytest tests/ci/test_every_kernel_declares_its_settings_store.py -q fails at the merge base and passes on the change'
+evidence_requirements:
+  - kind: tests
+    description: The declaration test passes at the pushed head.
+    command: uv run --frozen pytest tests/ci/test_every_kernel_declares_its_settings_store.py -q -n 0 --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn28606-kernels-declare
+    binds_ac: [AC1]
+    description: >-
+      Each compose stack, catalog kernel and workflow boot states a store or its absence, and a lane with a store states no absence for what it starts. The test file is absent at the merge base.
+    source: manual
+    execution_scope: hosted_and_local
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_every_kernel_declares_its_settings_store.py -q -n 0 --no-cov
+        cwd: .
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/ci/test_rendered_kernels_declare_settings_store_omn28606.py -q -n 0 --no-cov
+        cwd: .
+  - id: dod-omn28606-deploy-declaration
+    description: >-
+      The deployed runtime container carries a store kind or the statement of none. It exits non-zero on a container with neither. It prints nothing and binds no criterion.
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: |-
+          docker exec ${RUNTIME_CONTAINER:-omninode-runtime} sh -c 'test -n "$ONEX_SETTINGS_STORE_KIND" || test "$ONEX_SETTINGS_STORE_ABSENT" = true'
