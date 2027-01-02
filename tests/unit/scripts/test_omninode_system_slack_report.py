@@ -2902,3 +2902,15 @@ def test_retired_copy_still_alerts_until_it_is_declared_retired(
 
     assert f"runtime-{lane}-" in report
     assert "fx-old-copy-svc" in report
+
+
+def test_a_converger_gate_that_could_not_look_is_critical_and_named(
+    tmp_path: Path, lane_ports: dict[str, str]
+) -> None:
+    """OMN-26322: the tick receipts that refusal as PRECONDITION."""
+    line = _verdict_line("PRECONDITION", "never", detail="unknown:proc_scan_failed")
+
+    rows, paged = _runner_tree_rows(tmp_path, lane_ports, line)
+
+    assert "(CRITICAL)" in rows[0], rows
+    assert paged and "unknown:proc_scan_failed" in paged[0], paged

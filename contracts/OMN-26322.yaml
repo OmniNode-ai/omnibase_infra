@@ -3,7 +3,7 @@ ticket_id: OMN-26322
 title: The omnibase_infra runtime kernel startup holds the asyncio loop under one second per call at cpus 1, so the dev runtime serves /health inside its compose start period
 summary: >-
   A lab reproduction of the kernel on one CPU measured two calls that held the event loop for over one second before /health was served on the omnibase_infra#6133 head: boot step 0 (the package inventory read that imports every node entry point and hashes every contract, then the fold of every announcement on the in-memory bus) the topic provisioner's constructor (which reads every installed contract to build the topic specs) and the topic startup validator's contract-topic scan. The inventory read, the provisioner construction and the validator scan now run on a worker thread through asyncio.to_thread, audited as thread safe, and the fold gives the loop one turn per announcement through yield_each. Errors raised in that work reach the caller as the same error object. The health gate, the boot guard, the compose wait and the compose start period are not changed.
-delivers: [AC7]
+delivers: [AC10]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -25,6 +25,8 @@ requirements:
         statement: "AC6: the lane STATUS row names the measured holds before and after, the pushed branch of each PR and the path of its ready PR body -- falsifier: grep of the rolling work ledger for lane=devboot3-1250 shows no STATUS row with the holds before and after and each branch name"
       - id: AC7
         statement: "AC7: isolated: handler sources are compiled when the image is built, so the start-up compile does not hold the event loop past 2 seconds -- falsifier: uv run pytest tests/ci/test_image_compiles_handler_sources_omn26322.py -q fails at the merge base, where neither Dockerfile has a compile step, and passes on the change"
+      - id: AC10
+        statement: "AC10: isolated: the runner clone-tree converger busy gate reads a process sweep whose only errors name exited or unreaped processes as complete, and receipts a gate that cannot look as PRECONDITION with its reason -- falsifier: uv run pytest tests/scripts/test_runner_tree_converge_omn18567.py -q fails at the merge base and passes on the change"
 evidence_requirements:
   - kind: tests
     description: The startup_loop_hold_under_one_second and startup_wiring_error_fails_startup regressions built from the recorded one-CPU reproduction.
@@ -108,4 +110,20 @@ dod_evidence:
       - check_type: command
         check_value: >-
           DOCKER_BUILDKIT=1 docker build -q -f docker/Dockerfile.runtime -t omn26322-bytecode-proof . && docker run --rm --entrypoint sh omn26322-bytecode-proof -c 'find /app/src/omnibase_infra/nodes -path "*handlers/__pycache__/*.pyc" | grep -q pyc'
+        cwd: .
+  - id: dod-omn26322-runner-tree-converger-sweep
+    description: "The runner clone-tree converger reads its process sweep as complete when the only errors are processes that are gone, refuses on any other error or exit status, and sees a process at the tree root. The default sweep is run for real against /proc."
+    source: manual
+    binds_ac: [AC10]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/scripts/test_runner_tree_converge_omn18567.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn26322-runner-tree-refusal-alarm
+    description: "A busy gate that could not look is receipted as PRECONDITION with its reason, which the host report raises as CRITICAL."
+    source: manual
+    binds_ac: [AC10]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/scripts/test_runner_tree_converge_omn18567.py -k "could_not_look or unreadable_worker_probe" -q --no-cov -n 0 -p no:randomly
         cwd: .

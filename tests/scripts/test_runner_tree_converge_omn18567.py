@@ -52,6 +52,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -196,7 +197,7 @@ def _run(
     tmp_path: Path,
     *args: str,
     worker_probe: str = "echo 0",
-    proc_scan: str = "true",
+    proc_scan: str | None = "true",
 ) -> subprocess.CompletedProcess[str]:
     state = tmp_path / "state"
     state.mkdir(exist_ok=True)
@@ -212,10 +213,13 @@ def _run(
             # ships; the host default points at the `.201` deploy clone.
             "OMNINODE_INFRA_REPO_ROOT": str(REPO_ROOT),
             "OMNINODE_RUNNER_TREE_WORKER_PROBE_CMD": worker_probe,
-            "OMNINODE_RUNNER_TREE_PROC_SCAN_CMD": proc_scan,
             "OMNINODE_RUNNER_TREE_SKIP_SCRIPT_REFRESH": "1",
         }
     )
+    # None leaves the seam unset, so the script runs its own default scan.
+    env.pop("OMNINODE_RUNNER_TREE_PROC_SCAN_CMD", None)
+    if proc_scan is not None:
+        env["OMNINODE_RUNNER_TREE_PROC_SCAN_CMD"] = proc_scan
     return subprocess.run(
         ["bash", str(TICK), *args],
         capture_output=True,
@@ -295,7 +299,7 @@ def test_an_unreadable_worker_probe_fails_closed(
     result = _run(tree, converge_stub, tmp_path, "--converge", worker_probe="exit 7")
 
     matched = _verdict(result)
-    assert matched.group("verdict") == "REFUSED"
+    assert matched.group("verdict") == "PRECONDITION"
     assert "unknown" in matched.group("reason")
     for clone in sorted(tree.iterdir()):
         assert _git(clone, "rev-parse", "HEAD") == before[clone.name]
@@ -316,7 +320,7 @@ def test_an_empty_worker_probe_answer_is_unknown_not_idle(
     result = _run(tree, converge_stub, tmp_path, "--converge", worker_probe="true")
 
     matched = _verdict(result)
-    assert matched.group("verdict") == "REFUSED"
+    assert matched.group("verdict") == "PRECONDITION"
     assert "unknown" in matched.group("reason")
     for clone in sorted(tree.iterdir()):
         assert _git(clone, "rev-parse", "HEAD") == before[clone.name]
@@ -354,7 +358,7 @@ def test_an_unreadable_proc_scan_fails_closed(
 ) -> None:
     result = _run(tree, converge_stub, tmp_path, "--converge", proc_scan="exit 3")
     matched = _verdict(result)
-    assert matched.group("verdict") == "REFUSED"
+    assert matched.group("verdict") == "PRECONDITION"
     assert "unknown" in matched.group("reason")
 
 
@@ -545,12 +549,149 @@ def test_default_probes_are_host_local_and_named() -> None:
     )
     assert "omninode-deploy-runner" in source
     assert "-lname" in source, "the procfs scan must match symlink targets"
+    assert "LC_ALL=C find /proc" in source, (
+        "PROC_GONE_RE reads the C-locale wording of find's errors"
+    )
     assert "gh api" not in source, (
         "the GitHub busy flag is deliberately NOT consulted: root on `.201` "
         "holds no credential with that scope (GH_PAT returns 403 on the org "
         "runners endpoint, verified 2026-09-17), so requiring it would make "
         "every tick refuse forever and AC1 unreachable"
     )
+
+
+# --------------------------------------------------------------------------- #
+# OMN-26322 -- what the process sweep says about processes that are going away
+# --------------------------------------------------------------------------- #
+def _scan_saying(tmp_path: Path, lines: list[str], rc: int) -> str:
+    """A stand-in sweep that prints ``lines`` to stderr and exits ``rc``."""
+    said = tmp_path / "scan-says.txt"
+    said.write_text("".join(f"{line}\n" for line in lines), encoding="utf-8")
+    return f"cat '{said}' >&2; exit {rc}"
+
+
+# The two shapes read on the lab host: a process that left during the walk, and
+# an unreaped one, whose cwd is gone and whose net directory cannot be listed.
+GONE_PROCESS_LINES = [
+    "find: '/proc/4242': No such file or directory",
+    "find: '/proc/4242/cwd': No such file or directory",
+    "find: '/proc/4242/fd/7': No such file or directory",
+    "find: '/proc/4242/fd': No such process",
+    "find: '/proc/4242/net': Invalid argument",
+]
+
+
+@pytest.mark.parametrize("line", GONE_PROCESS_LINES)
+def test_a_process_that_is_gone_does_not_stop_the_converge(
+    tree: Path, converge_stub: Path, tmp_path: Path, line: str
+) -> None:
+    result = _run(
+        tree,
+        converge_stub,
+        tmp_path,
+        "--converge",
+        proc_scan=_scan_saying(tmp_path, [line], 1),
+    )
+
+    assert _verdict(result).group("verdict") == "CONVERGED", result.stdout
+    for clone in sorted(tree.iterdir()):
+        assert _behind(clone) == 0
+
+
+@pytest.mark.parametrize(
+    ("lines", "rc"),
+    [
+        (["find: '/proc/4242/cwd': Permission denied"], 1),
+        (["find: '/proc/4242/fd': Invalid argument"], 1),
+        (["find: '/proc': No such file or directory"], 1),
+        (["bash: find: command not found"], 127),
+        (["find: '/proc/4242/cwd': No such file or directory"], 137),
+        ([], 1),
+        (
+            [
+                "find: '/proc/4242/cwd': No such file or directory",
+                "find: '/proc/4243/cwd': Permission denied",
+            ],
+            1,
+        ),
+        (["find: '/proc/4242/cwd': Permission denied"], 0),
+        (["env: find: '/proc/4242/cwd': No such file or directory"], 1),
+        (["find: '/proc/4242/cwd': No such file or directory, and more"], 1),
+    ],
+)
+def test_a_sweep_that_could_not_look_still_refuses(
+    tree: Path, converge_stub: Path, tmp_path: Path, lines: list[str], rc: int
+) -> None:
+    before = {c.name: _git(c, "rev-parse", "HEAD") for c in sorted(tree.iterdir())}
+
+    result = _run(
+        tree,
+        converge_stub,
+        tmp_path,
+        "--converge",
+        proc_scan=_scan_saying(tmp_path, lines, rc),
+    )
+
+    matched = _verdict(result)
+    assert matched.group("verdict") == "PRECONDITION"
+    assert matched.group("reason") == "unknown:proc_scan_failed"
+    assert matched.group("detail") == "unknown:proc_scan_failed", (
+        "the host report prints the detail of a PRECONDITION row"
+    )
+    for clone in sorted(tree.iterdir()):
+        assert _git(clone, "rev-parse", "HEAD") == before[clone.name]
+
+
+def test_a_process_found_beside_gone_ones_still_refuses_as_busy(
+    tree: Path, converge_stub: Path, tmp_path: Path
+) -> None:
+    scan = f"echo '/proc/4243/cwd'; {_scan_saying(tmp_path, GONE_PROCESS_LINES, 1)}"
+
+    result = _run(tree, converge_stub, tmp_path, "--converge", proc_scan=scan)
+
+    assert _verdict(result).group("reason") == "busy:in_tree_process"
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="the default sweep reads /proc")
+@pytest.mark.parametrize("where", [".", "omnibase_infra"])
+def test_the_default_sweep_sees_a_process_at_or_below_the_tree_root(
+    tree: Path, converge_stub: Path, tmp_path: Path, where: str
+) -> None:
+    holder = subprocess.Popen(["sleep", "60"], cwd=tree / where)
+    try:
+        result = _run(tree, converge_stub, tmp_path, "--converge", proc_scan=None)
+    finally:
+        holder.kill()
+        holder.wait()
+
+    assert _verdict(result).group("reason") == "busy:in_tree_process", result.stdout
+
+
+def test_a_job_arriving_mid_run_skips_every_clone_not_yet_touched(
+    tree: Path, converge_stub: Path, tmp_path: Path
+) -> None:
+    """The gate is asked before each clone, and not again once it has left idle."""
+    calls = tmp_path / "probe-calls"
+    # Idle for the selection pass, busy for the first clone, then idle again.
+    probe = f"echo x >>'{calls}'; [ $(wc -l <'{calls}') -eq 2 ] && echo 1 || echo 0"
+
+    result = _run(tree, converge_stub, tmp_path, "--converge", worker_probe=probe)
+
+    matched = _verdict(result)
+    assert matched.group("verdict") == "REFUSED"
+    assert matched.group("reason") == "busy:job_worker_running"
+    assert (matched.group("converged"), matched.group("skipped")) == ("0", "2")
+
+
+def test_check_mode_on_a_converged_tree_reports_in_sync(
+    tree: Path, converge_stub: Path, tmp_path: Path
+) -> None:
+    _run(tree, converge_stub, tmp_path, "--converge")
+
+    matched = _verdict(_run(tree, converge_stub, tmp_path, "--check"))
+
+    assert matched.group("verdict") == "IN_SYNC"
+    assert matched.group("last_success") != "never"
 
 
 # --------------------------------------------------------------------------- #
