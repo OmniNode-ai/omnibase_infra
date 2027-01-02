@@ -283,6 +283,12 @@ class EventBusRecovering(EventBusKafka):
             failed_rejoins=1,
             message=message,
         )
+        # The worker starts before the alarm: the publisher that noticed the
+        # loss may be cancelled while the alarm waits on a broker that is gone.
+        self._recovery_task = asyncio.create_task(
+            self._recover(), name="runtime-event-bus-recovery"
+        )
+        self._recovery_task.add_done_callback(self._log_recovery_task_end)
         # Existing alarm path retains a bounded local record even when the
         # broker-backed health emitter cannot publish its mirror.
         try:
@@ -290,10 +296,6 @@ class EventBusRecovering(EventBusKafka):
                 await self._record_consumer_rejoin_alarm(alarm)
         except (OSError, RuntimeError, TimeoutError):
             logger.warning("Runtime bus alarm mirror failed", exc_info=True)
-        self._recovery_task = asyncio.create_task(
-            self._recover(), name="runtime-event-bus-recovery"
-        )
-        self._recovery_task.add_done_callback(self._log_recovery_task_end)
 
     @staticmethod
     def _log_recovery_task_end(task: asyncio.Task[None]) -> None:

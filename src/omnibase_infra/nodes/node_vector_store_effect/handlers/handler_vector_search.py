@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: MIT
 """Handler that performs similarity search against Qdrant.
 
-This is an EFFECT handler -- it performs I/O (Qdrant search + embedding API).
+This is an EFFECT handler -- it performs Qdrant I/O and embeds through the
+embedding effect (``ProtocolTextEmbedder``).
 
 Ported from archive: ai-dev/containers/vector_store.
 """
@@ -12,12 +13,14 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
     from qdrant_client import QdrantClient
 
-import httpx
+    from omnibase_core.models.container.model_onex_container import (
+        ModelONEXContainer,
+    )
 
 from omnibase_infra.enums import EnumHandlerType, EnumHandlerTypeCategory
 from omnibase_infra.nodes.node_vector_store_effect.contract_descriptor import (
@@ -32,6 +35,7 @@ from omnibase_infra.nodes.node_vector_store_effect.models.model_vector_store_req
 from omnibase_infra.nodes.node_vector_store_effect.models.model_vector_store_result import (
     ModelVectorStoreResult,
 )
+from omnibase_infra.protocols.protocol_text_embedder import ProtocolTextEmbedder
 
 logger = logging.getLogger(__name__)
 
@@ -45,12 +49,11 @@ class HandlerVectorSearch:
 
     def __init__(
         self,
+        container: ModelONEXContainer,
         qdrant_client: QdrantClient | None = None,
-        http_client: httpx.AsyncClient | None = None,
     ) -> None:
+        self._container = container
         self._qdrant_client = qdrant_client
-        self._owns_http = http_client is None
-        self._http_client = http_client or httpx.AsyncClient(timeout=60.0)
 
     @property
     def handler_type(self) -> EnumHandlerType:
@@ -170,22 +173,20 @@ class HandlerVectorSearch:
         return self._qdrant_client
 
     async def _generate_embeddings(self, texts: list[str]) -> list[list[float]]:
-        """Generate embeddings via the configured embedding endpoint."""
+        """Generate embeddings through the embedding effect."""
         embedding_url = os.environ.get(  # ONEX_EXCLUDE: archive port
             "LLM_EMBEDDING_URL", ""
         )
         if not embedding_url:
             raise RuntimeError("LLM_EMBEDDING_URL is not configured")
 
-        response = await self._http_client.post(
-            f"{embedding_url.rstrip('/')}/v1/embeddings",
-            json={"input": texts, "model": "embedding"},
+        # Widened to `type`: mypy refuses a protocol class as `type[T]`, and
+        # calls a cast to its own `type[...]` redundant under --strict.
+        embedder: ProtocolTextEmbedder = (
+            await self._container.service_registry.resolve_service(
+                cast("type", ProtocolTextEmbedder)
+            )
         )
-        response.raise_for_status()
-        data = response.json()
-        return [item["embedding"] for item in data["data"]]
-
-    async def close(self) -> None:
-        """Release HTTP resources if owned by this handler."""
-        if self._owns_http and self._http_client is not None:
-            await self._http_client.aclose()
+        return await embedder.embed_texts(
+            texts, base_url=embedding_url, model="embedding"
+        )

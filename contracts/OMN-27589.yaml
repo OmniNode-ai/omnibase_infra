@@ -1,0 +1,34 @@
+schema_version: 1.0.0
+ticket_id: OMN-27589
+title: The staging boot gate fills the broker address placeholder in its render
+summary: >-
+  The lab overlay's pods carry a hostAliases entry whose address is a placeholder. The boot gate of the staging delivery applied its render without filling it. The render step now fills it from the node-ip the overlay's k3s-server-config.yaml names. This change delivers AC93 of the ticket, bound to its test, and no other criterion.
+delivers: [AC93]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn27589-boot-gate-broker-address
+    statement: The candidate boot gate applies no render that holds the broker address placeholder.
+    acceptance:
+      - id: AC93
+        statement: >-
+          AC93: isolated: the staging delivery's candidate boot gate fills the broker address placeholder in its copy of the lab overlay before it renders, from the overlay's server config, and fails when a manifest holds the placeholder and that config names no IPv4 node-ip -- falsifier: uv run pytest tests/ci/test_boot_gate_broker_address_omn27589.py -q fails at the merge base and passes on the change
+evidence_requirements:
+  - kind: tests
+    description: Runs the render step's own script against a small repository with stand-ins.
+    command: uv run --frozen pytest tests/ci/test_boot_gate_broker_address_omn27589.py -q -p no:cacheprovider
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn27589-boot-gate-broker-address
+    description: Red on the unchanged workflow (the render keeps the placeholder), green on this head.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC93]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/ci/test_boot_gate_broker_address_omn27589.py -q -p no:cacheprovider
+        cwd: .

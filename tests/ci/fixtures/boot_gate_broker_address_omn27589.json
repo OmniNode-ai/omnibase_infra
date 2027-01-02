@@ -1,0 +1,30 @@
+{
+  "_provenance": {
+    "source": "The render step's script, before and after this change, run against the manifests repository at 3adc5d7b33eb190eb60cb3bd6b7e0a98664068d5 with its own renderer, this repository's boot_gate.py and kubectl. No generated value or address is recorded.",
+    "captured_utc": "2027-01-01T04:17:59Z",
+    "kubectl": [
+      "Client Version: v1.31.14+k3s1",
+      "Kustomize Version: v5.5.0"
+    ]
+  },
+  "before_this_change": {
+    "exit_code": 0,
+    "placeholders_left": 3,
+    "deployments_with_an_ip_alias": [],
+    "deployments_with_a_non_ip_alias": [
+      "omninode-runtime",
+      "omninode-runtime-effects",
+      "omninode-runtime-worker"
+    ]
+  },
+  "render_step": {
+    "exit_code": 0,
+    "placeholders_left": 0,
+    "deployments_with_an_ip_alias": [
+      "omninode-runtime",
+      "omninode-runtime-effects",
+      "omninode-runtime-worker"
+    ],
+    "deployments_with_a_non_ip_alias": []
+  }
+}
