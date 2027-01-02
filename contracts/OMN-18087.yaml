@@ -11,45 +11,45 @@ delivers: [AC16]
 interfaces_touched:
   - protocols
 requirements:
-  - id: req-omn18087-concurrent-joins
-    statement: Concurrent subscribes on the runtime bus join the broker concurrently.
+  # The criteria and their text are the ticket's (read 2026-12-29). AC8 is not
+  # restated: its ticket text names a path the public-repository hygiene gate refuses.
+  # The supersedes_ac_binding entries at the end retire each earlier claim on a label
+  # the ticket does not carry, or carries with other text. The older items are unchanged.
+  - id: req-omn18087-ticket-ac1
+    statement: "Ticket criterion AC1."
     acceptance:
       - id: AC1
-        statement: >-
-          AC1: three concurrent EventBusRecovering.subscribe calls are inside the broker join at once, and a join overtaken by the fallback or by close releases its stale consumer
-  - id: req-omn18087-in-use-boot-set
-    statement: The boot interleave joins only contracts whose topics are in use.
+        statement: "AC1: The per-topic consumer-group joins in the runtime's auto-wiring path execute concurrently rather than one at a time, with a bounded concurrency limit rather than unbounded fan-out, and the limit is a declared value rather than a literal buried in the loop."
+  - id: req-omn18087-ticket-ac2
+    statement: "Ticket criterion AC2."
     acceptance:
       - id: AC2
-        statement: >-
-          AC2: with a demand source, a contract whose subscribe topics hold no record is not joined at boot and is reported DEMAND_DEFERRED
+        statement: "AC2: Time-to-Ready for omninode-runtime-effects on an unstarved 8-vCPU node is measurably lower than the 615s baseline recorded above, measured on the same image family, the same topic count and the same probe settings, with the before and after both stated. A target of under half the baseline is the intent; the AC is that the measurement is taken and reported, not that a particular number is hit by luck."
+  - id: req-omn18087-ticket-ac3
+    statement: "Ticket criterion AC3."
+    acceptance:
       - id: AC3
-        statement: >-
-          AC3: the first record on an idle topic attaches its contract, reading from earliest so that record is consumed
-      - id: AC5
-        statement: >-
-          AC5: the reader measures the lane's physical (namespaced) topics, reports contract topic names, keeps a topic it cannot read on the boot path, and joins no consumer group
-  - id: req-omn18087-plugin-consumers-first
-    statement: Plugin consumers start before the auto-wired interleave.
+        statement: "AC3: Time-to-Ready remains sub-linear in topic count after the change: the worker (11 topics), main (~48) and effects (60+) profiles are measured together, and the ratio between the largest and smallest narrows against the 2.1x / 1.7x / 3.1x table above. If it does not narrow, the change did not address the mechanism and that is reported rather than papered over."
+  - id: req-omn18087-ticket-ac4
+    statement: "Ticket criterion AC4."
     acceptance:
       - id: AC4
-        statement: >-
-          AC4: bootstrap starts plugin consumers before it calls subscribe_wired_contract_topics
-  - id: req-omn18087-roster-partition
-    statement: The boot interleave places every contract in the auto-wiring report exactly once.
+        statement: "AC4: Failure semantics are unchanged: a topic whose join genuinely fails still prevents is_running from going true, and ONEX_WIRING_STRICT_MODE=1 still kills boot on an unwireable handler. Parallelising must not convert a fail-closed startup into a partially-wired one that reports ready."
+  - id: req-omn18087-ticket-ac5
+    statement: "Ticket criterion AC5."
+    acceptance:
+      - id: AC5
+        statement: "AC5: A test asserts the concurrency, not just the outcome: it fails on the parent commit where the joins are serial, and it does not depend on wall-clock timing to pass."
+  - id: req-omn18087-ticket-ac6
+    statement: "Ticket criterion AC6."
     acceptance:
       - id: AC6
-        statement: >-
-          AC6: every contract in the auto-wiring report is attempted at boot or reported excluded (DEMAND_DEFERRED among them) exactly once, and a contract dropped from the deferred report, or reported in both sets, is named by the check
-  - id: req-omn18087-bounded-boot
-    statement: The boot-to-ready bound is declared in the runtime policy contract and a boot past it names its blockers.
+        statement: "AC6: Considered and either done or explicitly declined with a reason, in this ticket: reporting /ready on event-bus readiness plus a wiring-progress counter instead of all-or-nothing, so a booting runtime is distinguishable from a wedged one by something other than elapsed time."
+  - id: req-omn18087-ticket-ac7
+    statement: "Ticket criterion AC7."
     acceptance:
       - id: AC7
-        statement: >-
-          AC7: runtime_policy.contract.yaml declares main's boot-to-ready bound, the compose file renders it into the process, and a boot past it logs its blockers at ERROR without lowering the gate; failed probes are logged and retried, and late readiness is recorded with within_bound=False
-      - id: AC8
-        statement: >-
-          AC8: a boot past the bound names each required topic that holds no partition, and a required topic with no partition is never dropped from the required set to make the check pass
+        statement: "AC7: Considered and either done or explicitly declined with a reason: putting the 14,301-byte /ready body behind a verbosity flag, so the default probe response is small."
   - id: req-omn18087-contract-owned-limits
     statement: The join limit, join priority and main's memory limit are declared in the runtime policy contract.
     acceptance:
@@ -59,12 +59,6 @@ requirements:
       - id: AC10
         statement: >-
           AC10: main's join limit and memory limit are rendered from runtime_policy.contract.yaml, and no compose file carries a literal ONEX_MAX_CONCURRENT_CONTRACT_ATTACH or a 1536M memory limit on main
-  - id: req-omn18087-no-shared-kernel-groups
-    statement: A process bound to contracts by node selection does not join the kernel consumer groups of the main runtime.
-    acceptance:
-      - id: AC11
-        statement: >-
-          AC11: a process whose ONEX_RUNTIME_NODE_SELECTION names a contract derives its kernel consumer groups (contract registry, plugins, savings, runtime-error triage and the host process) from a service name that carries the selection, so it shares no group with the main runtime under the same KAFKA_INSTANCE_ID, and an unselected process keeps its existing group names
   - id: req-omn18087-prepr-slot-first-party-audit
     statement: The pre-PR slot build passes the first-party audit for the branch under test, with siblings at dev-merge tags.
     acceptance:
@@ -89,12 +83,11 @@ requirements:
       - id: AC15
         statement: >-
           AC15: with the declared max_concurrent_contract_attach above one, that many contracts are inside the broker join together and no more are, counted without a clock, and the priority contracts are the first wave
-  - id: req-omn18087-stable-kernel-groups
-    statement: A change to a member's node selection does not rename its kernel consumer groups.
+  - id: req-omn18087-ticket-ac16
+    statement: "Ticket criterion AC16."
     acceptance:
       - id: AC16
-        statement: >-
-          AC16: isolated: given a process with a node selection and a declared ONEX_GROUP_ID, adding, removing or reordering a selected contract leaves every kernel consumer group name unchanged, two declared ids share no group, and every selected service in this repository declares its own id -- falsifier: uv run pytest tests/unit/runtime/test_kernel_consumer_group_collision_omn18087.py fails at the merge base and passes on the change
+        statement: "AC16: isolated: given a process with a node selection and a declared ONEX_GROUP_ID, adding, removing or reordering a selected contract leaves every kernel consumer group name unchanged, two declared ids share no group, and every selected service in this repository declares its own id -- falsifier: uv run pytest tests/unit/runtime/test_kernel_consumer_group_collision_omn18087.py fails at the merge base and passes on the change"
 evidence_requirements:
   - kind: tests
     description: "Boot subscription tests pass"
@@ -284,3 +277,82 @@ dod_evidence:
       - check_type: test_passes
         check_value: "uv run pytest tests/integration/runtime/test_omn18087_member_group_id_per_host.py -q --no-cov"
         cwd: "${OMNI_HOME}/omnibase_infra"
+  - id: dod-omn18087-ticket-ac1-declared-join-limit
+    description: >-
+      The boot joins reach the join limit the policy contract declares and never pass it, and main's limit renders from that contract.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: "uv run pytest tests/unit/runtime/auto_wiring/test_omn18087_bounded_contract_attach.py -q --no-cov"
+        cwd: "${OMNI_HOME}/omnibase_infra"
+      - check_type: test_passes
+        check_value: "uv run pytest tests/unit/runtime/test_omn18087_boot_bound_and_policy.py -q --no-cov"
+        cwd: "${OMNI_HOME}/omnibase_infra"
+  - id: dod-omn18087-criteria-match-ticket
+    description: >-
+      The AC16 falsifier, and a read of the committed contract: it declares the ticket's criteria in the ticket's words and no live claim names another label. The second fails at the merge base.
+    source: manual
+    binds_ac: [AC16]
+    checks:
+      - check_type: test_passes
+        check_value: "uv run pytest tests/unit/runtime/test_kernel_consumer_group_collision_omn18087.py -q --no-cov"
+        cwd: "${OMNI_HOME}/omnibase_infra"
+      - check_type: test_passes
+        check_value: "uv run pytest tests/ci/test_contract_omn18087_criteria_match_ticket.py -q --no-cov"
+        cwd: "${OMNI_HOME}/omnibase_infra"
+    supersedes_ac_binding:
+      - item: "dod-omn18087-ac2-ac3-in-use-boot-set"
+        label: "AC2"
+        reason_kind: "no_longer_applicable"
+        reason: "The ticket's criterion under this label says something else; the item is unchanged and still runs."
+        retired_by: "q-contract18087-0548"
+        retired_at: "2026-12-29T06:11:16Z"
+      - item: "dod-omn18087-ac2-ac3-in-use-boot-set"
+        label: "AC3"
+        reason_kind: "no_longer_applicable"
+        reason: "The ticket's criterion under this label says something else; the item is unchanged and still runs."
+        retired_by: "q-contract18087-0548"
+        retired_at: "2026-12-29T06:11:16Z"
+      - item: "dod-omn18087-ac5-demand-reader"
+        label: "AC5"
+        reason_kind: "no_longer_applicable"
+        reason: "The ticket's criterion under this label says something else; the item is unchanged and still runs."
+        retired_by: "q-contract18087-0548"
+        retired_at: "2026-12-29T06:11:16Z"
+      - item: "dod-omn18087-ac4-plugin-consumers-first"
+        label: "AC4"
+        reason_kind: "no_longer_applicable"
+        reason: "The ticket's criterion under this label says something else; the item is unchanged and still runs."
+        retired_by: "q-contract18087-0548"
+        retired_at: "2026-12-29T06:11:16Z"
+      - item: "dod-omn18087-ac6-roster-partition"
+        label: "AC6"
+        reason_kind: "no_longer_applicable"
+        reason: "The ticket's criterion under this label says something else; the item is unchanged and still runs."
+        retired_by: "q-contract18087-0548"
+        retired_at: "2026-12-29T06:11:16Z"
+      - item: "dod-omn18087-ac7-ac8-bounded-boot"
+        label: "AC7"
+        reason_kind: "no_longer_applicable"
+        reason: "The ticket's criterion under this label says something else; the item is unchanged and still runs."
+        retired_by: "q-contract18087-0548"
+        retired_at: "2026-12-29T06:11:16Z"
+      - item: "dod-omn18087-ac7-ac8-bounded-boot"
+        label: "AC8"
+        reason_kind: "no_longer_applicable"
+        reason: "The ticket's criterion under this label says something else; the item is unchanged and still runs."
+        retired_by: "q-contract18087-0548"
+        retired_at: "2026-12-29T06:11:16Z"
+      - item: "dod-omn18087-ac11-no-shared-kernel-groups"
+        label: "AC11"
+        reason_kind: "no_longer_applicable"
+        reason: "The live ticket does not carry this label; the item is unchanged and still runs."
+        retired_by: "q-contract18087-0548"
+        retired_at: "2026-12-29T06:11:16Z"
+      - item: "dod-omn18087-deploy-boot-watch-readback"
+        label: "AC7"
+        reason_kind: "no_longer_applicable"
+        reason: "The ticket's criterion under this label says something else; the item is unchanged and still runs."
+        retired_by: "q-contract18087-0548"
+        retired_at: "2026-12-29T06:11:16Z"
