@@ -202,6 +202,8 @@ event_bus:
     - "onex.cmd.omnimarket.delegate-skill.v1"
     - "onex.cmd.omnibase-infra.delegation-routing-request.v1"
     - "onex.cmd.omnibase-infra.delegation-request.v1"
+    - "onex.cmd.omnibase-infra.build-loop-append.v1"
+    - "onex.dlq.omnibase-infra.commands.v1"
   # Audit consumer - read-only, non-processing consumption for ledger persistence
   consumer_purpose: "audit"
   # Start from earliest offset to capture all historical events
