@@ -11,14 +11,20 @@ value here is synthetic.
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
+import yaml
 
+from omnibase_infra.nodes.node_dev_member_redeploy_effect.runtime_dev_member_redeploy import (
+    redeploy_member,
+)
 from omnibase_infra.nodes.node_setup_local_provision_effect import (
     runtime_host_store_env as host_store,
 )
@@ -273,3 +279,96 @@ def test_the_dev_agent_unit_starts_with_the_store_key_and_starts_nothing_without
     err = capsys.readouterr().err
     assert (rc, fake.calls) == (1, [])
     assert _SIGNING_KEY in err
+
+
+# --------------------------------------------------------------------------
+# OMN-27055: the h202 dev runtime member starts from store keys, no env file.
+# Its definition is the member compose file plus the h202 row of the host table.
+# --------------------------------------------------------------------------
+
+_MEMBER_COMPOSE = _REPO_ROOT / "docker" / "docker-compose.dev-projection-member.yml"
+_MEMBER_TABLE = _REPO_ROOT / "config" / "dev_member_hosts.yaml"
+_ENV_FILE_LINE = re.compile(r"^\s*-?\s*(env_file|EnvironmentFile)\s*[:=]", re.MULTILINE)
+
+
+def _h202_row() -> dict[str, Any]:
+    (row,) = [
+        member
+        for member in yaml.safe_load(_MEMBER_TABLE.read_text("utf-8"))["members"]
+        if member["host"] == "h202"
+    ]
+    return dict(row)
+
+
+def test_the_h202_member_compose_declares_no_env_file() -> None:
+    text = _MEMBER_COMPOSE.read_text("utf-8")
+    assert _ENV_FILE_LINE.findall(text) == []
+    loaded = yaml.safe_load(text)
+    assert "include" not in loaded
+    for name, service in loaded["services"].items():
+        assert "env_file" not in service, name
+        assert "extends" not in service, name
+
+
+def test_the_h202_member_redeploy_passes_compose_only_the_policy_env_file() -> None:
+    commands: list[list[str]] = []
+
+    def run(
+        argv: list[str], timeout: int, env: Mapping[str, str] | None = None
+    ) -> subprocess.CompletedProcess[str]:
+        commands.append(argv)
+        running = argv[:2] == ["docker", "inspect"] and "{{.Image}}" in argv
+        silent = argv[:2] == ["docker", "ps"] or "up" in argv
+        return subprocess.CompletedProcess(
+            argv, 0 if running or silent else 1, "sha256:built" if running else "", ""
+        )
+
+    redeploy_member(
+        SimpleNamespace(runtime_lane="dev", member="h202"),
+        members={"h202": _h202_row()},
+        agent_host="h202",
+        build_image=lambda: "sha256:built",
+        store_env=lambda _row: {},
+        compose_file=_MEMBER_COMPOSE,
+        agent_env={"KAFKA_BOOTSTRAP_SERVERS": "broker.invalid:9092"},
+        run=run,
+    )
+    (up,) = [argv for argv in commands if "up" in argv]
+    env_files = [up[i + 1] for i, word in enumerate(up) if word == "--env-file"]
+    assert env_files == [str(_MEMBER_COMPOSE.parent / "runtime-policy.env")]
+
+
+def test_the_h202_member_bring_up_recipe_asks_for_every_store_key_of_its_row() -> None:
+    header = _MEMBER_COMPOSE.read_text("utf-8").split("\nname:", 1)[0]
+    recipe = header.split("runtime_host_store_env.py \\", 1)[1].split(" -- \\", 1)[0]
+    asked = dict(re.findall(r"\b([A-Z][A-Z0-9_]+)=([A-Z][A-Z0-9_]+)", recipe))
+    assert asked == _h202_row()["store_keys"]
+
+
+def test_the_h202_member_starts_nothing_when_one_store_key_is_unanswered(
+    started: _Exec,
+    identity_file: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    keys = _h202_row()["store_keys"]
+    argv = [
+        str(identity_file),
+        *ARGS,
+        *(f"{name}={key}" for name, key in keys.items()),
+        "--",
+        "true",
+    ]
+    for key in keys.values():
+        monkeypatch.setitem(HELD, key, f"synthetic-{key.lower()}")
+    assert host_store.main(argv, environ={}) == 0
+    ((_command, environ),) = started.calls
+    assert environ == {name: f"synthetic-{key.lower()}" for name, key in keys.items()}
+
+    for key in keys.values():
+        started.calls.clear()
+        with monkeypatch.context() as missing:
+            missing.delitem(HELD, key)
+            rc = host_store.main(argv, environ={})
+        assert (rc, started.calls) == (1, []), key
+        assert key in capsys.readouterr().err
