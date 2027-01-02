@@ -44,6 +44,14 @@ dod_evidence:
       - check_type: test_passes
         check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/unit/scripts/test_deploy_runners_runner_group_private_omn28190.py -q -n 4 --no-cov
         cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn28190-group-read-on-a-deploy-host
+    description: The group refusals and the full secondary deploy that reads the group before registering both pass on a machine that exports its own deploy settings.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: env PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest tests/unit/scripts/test_deploy_runners_runner_group_private_omn28190.py tests/unit/scripts/test_deploy_runners_tmp_dirs_omn19998.py -q -n 4 --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra
   - id: dod-omn28190-hosted-deploy-probe
     description: "Deploy scope: the pushed head's installer calls the group check and its handler refuses a public group, read from GitHub at the checked-out revision so the hosted runner can run it."
     source: manual
