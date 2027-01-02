@@ -317,6 +317,7 @@ migrations:
   forward/nodes/node_projection_delegation/0072_force_rls_delegation_events.sql: forward-only # FORCE ROW LEVEL SECURITY and the tenant isolation policy on delegation_events
   forward/nodes/node_projection_delegation/0073_delegation_quality_weekly_view_length_guard.sql: forward-only # CREATE OR REPLACE (replaces an existing object); ALTER VIEW; GRANT SELECT
   forward/nodes/node_projection_delegation/0074_delegation_events_quality_gate_passed_nullable.sql: forward-only # ALTER TABLE ALTER COLUMN
+  forward/nodes/node_projection_delegation/0076_delegation_views_exclude_experiment.sql: forward-only # CREATE OR REPLACE VIEW: delegation views leave out experiment rows (synthetic runs)
   forward/nodes/node_projection_delegation_capability_map/0000_create_delegation_capability_cells.sql: forward-only
   forward/nodes/node_projection_delegation_capability_map/0001_grant_tenant_projection_writer_delegation_capability_cells.sql: expand-only
   forward/nodes/node_projection_delegation_capability_map/0002_force_rls_delegation_capability_cells.sql: forward-only
@@ -499,6 +500,9 @@ migrations:
   forward/nodes/node_projection_savings/102_delegation_savings_unpriced_matches_refresh.sql: forward-only # Count unpriced runs by the shared metering refresh's rule
   forward/nodes/node_projection_savings/103_delegation_savings_free_runs_zero.sql: forward-only # Price free and local runs at $0 in the savings view
   forward/nodes/node_projection_savings/104_delegation_savings_free_model_zero.sql: forward-only # Price a stored zero on a :free model id at $0 in the savings view
+  forward/nodes/node_projection_savings/105_savings_views_read_one_tenant.sql: forward-only # CREATE OR REPLACE VIEW: a read of either savings view for one tenant computes that tenant's rows only
+  forward/nodes/node_projection_savings/106_savings_views_exclude_experiment.sql: forward-only # CREATE OR REPLACE VIEW: savings views leave out experiment rows (synthetic runs)
+  forward/nodes/node_projection_savings/107_delegation_savings_byok_price.sql: forward-only # CREATE TABLE savings_priced_byok_pairs with grants; CREATE OR REPLACE VIEW prices a customer-key run
   forward/nodes/node_projection_savings/099_savings_series_tenant_bucket.sql: forward-only # Replace tenant/day series view and append tenant key
   forward/nodes/node_projection_session_content/0001_create_session_content.sql: expand-only
   forward/nodes/node_projection_session_content/0002_add_session_barrier_stamps.sql: expand-only

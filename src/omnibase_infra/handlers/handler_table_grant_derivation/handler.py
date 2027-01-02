@@ -26,6 +26,7 @@ PRUNED_RELATIONS: frozenset[tuple[str, str]] = frozenset(
         ("omninode_internal", "gate_store_reservations"),
         ("omninode_internal", "floor_integration_rows"),
         ("public", "savings_priced_models"),
+        ("public", "savings_priced_byok_pairs"),
     }
 )
 
