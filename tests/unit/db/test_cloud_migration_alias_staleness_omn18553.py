@@ -58,6 +58,10 @@ ALIAS_TSV = (
     / "cloud-migration-aliases.tsv"
 )
 FORWARD_RUNNER = REPO_ROOT / "scripts" / "run-forward-migrations.sh"
+# OMN-28271: the cloud export the runner applies lives beside the ledger bootstrap.
+CLOUD_EXPORT_SQL = (
+    REPO_ROOT / "docker/migrations/forward/_ledger/cloud-history-export.sql"
+)
 
 #: The names measured absent from the declaration on the `.201` dev lane at
 #: 2026-09-17T02:1xZ, read live from `public.migrations_log` in `omninode_cloud`.
@@ -140,18 +144,18 @@ def test_the_refusal_names_the_rows_it_refuses() -> None:
     one. So the property that keeps this cheap is not that the declaration is
     complete, but that a gap is self-describing when it is hit.
     """
-    text = FORWARD_RUNNER.read_text(encoding="utf-8")
+    text = CLOUD_EXPORT_SQL.read_text(encoding="utf-8")
     refusal = re.search(
         r"RAISE EXCEPTION\s*\n?\s*'unknown cloud migrations_log alias[^;]*;",
         text,
     )
     assert refusal is not None, (
-        f"{FORWARD_RUNNER.name} no longer raises on an unresolved migrations_log "
+        f"{CLOUD_EXPORT_SQL.name} no longer raises on an unresolved migrations_log "
         "alias; that refusal is what stops an unmappable row entering the ledger"
     )
     raised = refusal.group(0)
     assert "%" in raised, (
-        f"{FORWARD_RUNNER.name}'s unresolved-alias refusal names none of the rows it "
+        f"{CLOUD_EXPORT_SQL.name}'s unresolved-alias refusal names none of the rows it "
         f"refuses: {raised.strip()!r}. Identifying them then needs a live database "
         "probe, which is what this cost the first time"
     )
