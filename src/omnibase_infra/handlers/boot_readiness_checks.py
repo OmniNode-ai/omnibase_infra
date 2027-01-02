@@ -26,6 +26,9 @@ from omnibase_infra.event_bus.model_contract_attach_exclusion import (
 from omnibase_infra.event_bus.model_contract_attach_result import (
     ModelContractAttachResult,
 )
+from omnibase_infra.handlers.lazy_start_projection_deferral import (
+    StoreWiringSkipReasons,
+)
 from omnibase_infra.models.model_boot_roster_partition import ModelBootRosterPartition
 
 if TYPE_CHECKING:
@@ -174,6 +177,7 @@ def record_attach_gate(
     correlation_id: object,
 ) -> None:
     """Fold the interleave's exclusions and results into the readiness gate and log it (OMN-17372)."""
+    StoreWiringSkipReasons.record_attach(attach_results, exclusions)
     gate.exclude(tuple(exclusions))
     gate.record(tuple(attach_results))
     status = gate.status()

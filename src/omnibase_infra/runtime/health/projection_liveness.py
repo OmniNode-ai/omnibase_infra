@@ -160,8 +160,7 @@ def select_projection_contracts(
       that exact contract name (``_raw_event_projection_enabled``), and the
       registry is not visible from a health cycle. Being unattached is their
       documented default, so selecting them would report a permanent fleet-wide
-      outage. Census 2026-08-29: the five contracts in this class (``node_pr_state_projection_compute``,
-      since moved out of the repository, was the fifth)
+      outage. Census 2026-08-29: the contracts in this class
       (``node_build_loop_projection_compute``,
       ``node_gateway_link_health_projection_compute``,
       ``node_ledger_projection_compute``,
