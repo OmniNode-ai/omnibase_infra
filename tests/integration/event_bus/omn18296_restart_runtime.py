@@ -30,6 +30,7 @@ from omnibase_infra.event_bus.models.config import ModelKafkaEventBusConfig
 from omnibase_infra.event_bus.topic_constants import (
     derive_event_type_alias_for_topic,
 )
+from omnibase_infra.models import model_db_connection_limit
 from omnibase_infra.runtime.auto_wiring.handler_wiring import wire_from_manifest
 from omnibase_infra.runtime.auto_wiring.models.model_auto_wiring_manifest import (
     ModelAutoWiringManifest,
@@ -164,6 +165,17 @@ class CodecRestartWorkflow:
         )
 
 
+class _StoredStateIoLimit:
+    """The state_io limit a settings store would hold for this runtime (OMN-19415).
+
+    The suite's stand-in is a fixture of the parent process and does not reach
+    this child, whose state_io pool refuses to open without a stored limit.
+    """
+
+    async def read_current(self, overlay_id: str) -> dict[str, object]:
+        return {"document": {"state_io": {"max_connections": 5}}}
+
+
 def _entry(handler: str, event_model: str, topic: str) -> ModelHandlerRoutingEntry:
     return ModelHandlerRoutingEntry(
         handler=ModelHandlerRef(name=handler, module=MODULE),
@@ -175,6 +187,9 @@ def _entry(handler: str, event_model: str, topic: str) -> ModelHandlerRoutingEnt
 async def main(
     bootstrap: str, contract_path: Path, environment: str, *topics: str
 ) -> None:
+    model_db_connection_limit._open_store = (
+        lambda environ, overlay_id: _StoredStateIoLimit()
+    )
     bus = EventBusKafka(
         config=ModelKafkaEventBusConfig(
             bootstrap_servers=bootstrap,

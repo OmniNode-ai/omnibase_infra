@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: MIT
 """PostgreSQL Database Handler - MVP implementation using asyncpg async client.
 
-Supports query and execute operations with fixed pool size (5).
-Transaction support deferred to Beta. Configurable pool size deferred to Beta.
+Supports query and execute operations; the pool size is the stored limit.
+Transaction support deferred to Beta.
 
 All queries MUST use parameterized statements for SQL injection protection.
 
@@ -59,7 +59,7 @@ For multi-statement operations requiring atomicity, use the ``db.transaction``
 operation (planned for Beta release).
 
 Note:
-    Environment variable configuration (ONEX_DB_POOL_SIZE, ONEX_DB_TIMEOUT,
+    Environment variable configuration (ONEX_DB_TIMEOUT,
     ONEX_DB_CIRCUIT_THRESHOLD, ONEX_DB_CIRCUIT_RESET_TIMEOUT) is parsed at module
     import time, not at handler instantiation. This means:
 
@@ -100,6 +100,7 @@ from omnibase_infra.handlers.models import (
     ModelDbQueryResponse,
 )
 from omnibase_infra.mixins import MixinAsyncCircuitBreaker, MixinEnvelopeExtraction
+from omnibase_infra.models.model_db_connection_limit import ModelDbConnectionLimit
 from omnibase_infra.utils.util_env_parsing import parse_env_float, parse_env_int
 
 logger = logging.getLogger(__name__)
@@ -137,18 +138,6 @@ except (ImportError, ValueError):
     # ValueError: duplicate metric registration in tests (idempotent fallback)
     _UNKNOWN_SQLSTATE_CLASS_COUNTER = None
     _SQLSTATE_CLASSIFICATION_COUNTER = None
-
-# MVP pool size fixed at 5 connections.
-# Note: Recommended range is 10-20 for production workloads.
-# Configurable pool size deferred to Beta release.
-_DEFAULT_POOL_SIZE: int = parse_env_int(
-    "ONEX_DB_POOL_SIZE",
-    5,
-    min_value=1,
-    max_value=100,
-    transport_type=EnumInfraTransportType.DATABASE,
-    service_name="db_handler",
-)
 
 # Handler ID for ModelHandlerOutput
 HANDLER_ID_DB: str = "db-handler"
@@ -289,7 +278,7 @@ class HandlerDb(MixinAsyncCircuitBreaker, MixinEnvelopeExtraction):
         """
         self._container = container
         self._pool: asyncpg.Pool | None = None
-        self._pool_size: int = _DEFAULT_POOL_SIZE
+        self._pool_size: int = 0
         self._timeout: float = _DEFAULT_TIMEOUT_SECONDS
         self._initialized: bool = False
         self._dsn: str = ""
@@ -341,7 +330,7 @@ class HandlerDb(MixinAsyncCircuitBreaker, MixinEnvelopeExtraction):
         return EnumHandlerTypeCategory.EFFECT
 
     async def initialize(self, config: dict[str, object]) -> None:
-        """Initialize database connection pool with fixed size (5).
+        """Initialize the pool with the settings store's connection limit.
 
         Args:
             config: Configuration dict containing:
@@ -379,6 +368,10 @@ class HandlerDb(MixinAsyncCircuitBreaker, MixinEnvelopeExtraction):
         timeout_raw = config.get("timeout", _DEFAULT_TIMEOUT_SECONDS)
         if isinstance(timeout_raw, int | float):
             self._timeout = float(timeout_raw)
+
+        self._pool_size = (
+            await ModelDbConnectionLimit.read("db_handler")
+        ).max_connections
 
         try:
             self._pool = await asyncpg.create_pool(

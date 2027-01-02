@@ -61,8 +61,8 @@ class ModelDbDescribeResponse(BaseModel):
         description="List of supported operation types",
     )
     pool_size: int = Field(
-        ge=1,
-        description="Connection pool size",
+        ge=0,
+        description="Connection pool size; 0 until initialize reads the limit",
     )
     timeout_seconds: float = Field(
         gt=0,

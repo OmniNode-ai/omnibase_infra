@@ -114,6 +114,10 @@ local:
     # A laptop is the dogfood shape (the lab's dogfood lane runs on laptops), a
     # registered non-lab lane: the lab-scoped nodes are excluded without error.
     ONEX_RUNTIME_LANE: dogfood
+    # OMN-19415: a laptop runs no settings store, and says so here. The kernels'
+    # database pools then open at the database driver's own default limit. A
+    # runtime that neither names a store nor states this refuses its pools.
+    ONEX_SETTINGS_STORE_ABSENT: "true"
     # OMN-19988: the laptop's main kernel publishes the runtime tick, so tick
     # subscribers (the local environment observer among them) run here as they
     # do on the dev lane. Every runtime entry receives it; only the main role

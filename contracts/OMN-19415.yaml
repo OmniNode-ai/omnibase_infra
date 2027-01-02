@@ -1,0 +1,73 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: 1.0.0
+ticket_id: OMN-19415
+title: "The main runtime's database pools take their connection limit from the settings store"
+summary: >-
+  The db_handler, state_io, contract_dependency, baselines_compute, savings_correlation, dlq_plugin and the context audit, skill lifecycle and infra routing consumer pools read their limit from the settings store and refuse by key name when none is stored. A profile that states it has no settings store (AC8, the laptop profile) opens them at the database driver's own default limit. A model refuses a sum over rollout copies that does not fit the server limit. This change delivers AC6 and AC8, for the covered pools only. Other pools that open the shared database are not covered and no caller runs the sum check, so AC5 stays open.
+delivers: ["AC6", "AC8"]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+context:
+  ac_binding_provenance:
+    dod-omn19415-main-runtime-limits:
+      - label: AC6
+        criterion_hash: "d2d00888e8b299da40e577b7857da5db184f27d68141c9cfbafcc3419a56b11c"
+        proposed_by: "lane=refusedrepair-2020"
+        accepted_by: "lane=accept6-2230"
+        accepted_at: "2026-12-26T22:59:09Z"
+    dod-omn19415-profile-without-store:
+      - label: AC8
+        criterion_hash: "87115ef2c01908e0232d2f188697016450ad83bc2cbbca764427d7bbf884c933"
+        proposed_by: "lane=limitfix-0550"
+        accepted_by: "lane=reader-0835"
+        accepted_at: "2026-12-27T10:19:05Z"
+requirements:
+  - id: req-omn19415-main-runtime-limits
+    statement: The covered pools take a stored limit and refuse without one.
+    acceptance:
+      - id: AC6
+        statement: 'AC6: isolated: the db_handler, state_io, contract_dependency, baselines_compute, savings_correlation, dlq_plugin, context_audit_consumer, skill_lifecycle_consumer and infra_routing_decisions_consumer pools take their connection limit from the declared settings store key and refuse, naming the key, when none is stored -- falsifier: `uv run pytest tests/unit/infra/test_service_connection_limits_omn19415.py -q -n 0 --no-cov` in omnibase_infra fails at the merge base and passes on the change'
+      - id: AC8
+        statement: 'AC8: isolated: a profile that states it has no settings store opens each pool of AC6 with no limit of ours, so the database driver''s own default applies, and one log line per process names a fixed reason, while a runtime that states nothing, states it wrongly, also names a store, or names a store that does not answer refuses, naming the key -- falsifier: `uv run pytest tests/unit/infra/test_profile_without_settings_store_omn19415.py tests/unit/ci/test_compose_boot_states_no_store_omn19415.py -q -n 0 --no-cov` in omnibase_infra fails at the merge base and passes on the change'
+evidence_requirements:
+  - kind: tests
+    description: The connection limit tests pass at the pushed head.
+    command: uv run --frozen pytest tests/unit/infra/test_service_connection_limits_omn19415.py -q -n 0 --no-cov
+  - kind: tests
+    description: The tests of a profile without a settings store pass at the pushed head.
+    command: uv run --frozen pytest tests/unit/infra/test_profile_without_settings_store_omn19415.py tests/unit/ci/test_compose_boot_states_no_store_omn19415.py -q -n 0 --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn19415-main-runtime-limits
+    binds_ac: [AC6]
+    description: >-
+      The covered pool keys are declared, the db handler pool takes the stored value, refuses by key name with none, and the budget model refuses naming the sum and the server limit. The test file is absent at the merge base.
+    source: manual
+    execution_scope: hosted_and_local
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/infra/test_service_connection_limits_omn19415.py -q -n 0 --no-cov
+        cwd: .
+  - id: dod-omn19415-profile-without-store
+    binds_ac: [AC8]
+    description: >-
+      A profile that states it has no settings store opens its pools with no limit of ours and logs one reason; every other statement refuses by key name and opens no pool. The laptop bundles and the hosted test stacks carry the statement. The test file is absent at the merge base.
+    source: manual
+    execution_scope: hosted_and_local
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/infra/test_profile_without_settings_store_omn19415.py tests/unit/ci/test_compose_boot_states_no_store_omn19415.py -q -n 0 --no-cov
+        cwd: .
+  - id: dod-omn19415-deploy-import
+    description: >-
+      The deployed runtime holds the connection limit model. The import fails on a runtime built without this change. It binds no criterion.
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: "docker exec ${RUNTIME_CONTAINER:-omninode-runtime} python -c 'from omnibase_infra.models.model_db_connection_limit import ModelDbConnectionLimit'"

@@ -47,6 +47,9 @@ if TYPE_CHECKING:
     )
     from omnibase_infra.models.logging import ModelLogContext
     from omnibase_infra.models.model_backend_result import ModelBackendResult
+    from omnibase_infra.models.model_db_connection_limit import (
+        ModelDbConnectionLimit,
+    )
     from omnibase_infra.models.model_node_identity import ModelNodeIdentity
     from omnibase_infra.models.model_retry_error_classification import (
         ModelRetryErrorClassification,
@@ -148,6 +151,7 @@ _LAZY_EXPORTS: dict[str, str] = {
     "ModelLogContext": "omnibase_infra.models.logging",
     "ModelNodeCapabilities": "omnibase_infra.models.registration",
     "ModelNodeHeartbeatEvent": "omnibase_infra.models.registration",
+    "ModelDbConnectionLimit": "omnibase_infra.models.model_db_connection_limit",
     "ModelNodeIdentity": "omnibase_infra.models.model_node_identity",
     "ModelNodeIntrospectionEvent": "omnibase_infra.models.registration",
     "ModelNodeMetadata": "omnibase_infra.models.registration",
@@ -246,6 +250,7 @@ __all__: list[str] = [
     "ModelNodeCapabilities",
     "ModelNodeHeartbeatEvent",
     # Node identity model
+    "ModelDbConnectionLimit",
     "ModelNodeIdentity",
     "ModelNodeIntrospectionEvent",
     "ModelNodeMetadata",
