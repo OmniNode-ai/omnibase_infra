@@ -114,7 +114,6 @@ from omnibase_infra.runtime.models.model_optional_string import ModelOptionalStr
 from omnibase_infra.runtime.models.model_pattern_b_broker_config import (
     ModelPatternBBrokerConfig,
 )
-from omnibase_infra.runtime.models.model_retry_policy import ModelRetryPolicy
 from omnibase_infra.runtime.models.model_runtime_scheduler_config import (
     ModelRuntimeSchedulerConfig,
 )
@@ -156,15 +155,9 @@ UNCOVERED_MODELS: dict[str, str] = {
     # -- Runtime batch/lifecycle models --
     "ModelBatchLifecycleResult": "Strict model with nested ModelLifecycleResult list dependencies",
     # -- Runtime config models (deep dependency chains) --
-    "ModelBindingConfig": "Requires EnumInfraTransportType enum + complex field interactions",
-    "ModelBindingConfigCacheStats": "Low-priority metrics model, simple defaults",
-    "ModelBindingConfigResolverConfig": "Config with nested model dependencies",
     "ModelCachedSecret": "Requires datetime + secret value construction",
     "ModelComputeKey": "Requires EnumInfraTransportType enum dependency",
     "ModelComputeRegistration": "Requires callable/protocol references",
-    "ModelConfigCacheEntry": "Requires nested config model dependencies",
-    "ModelConfigRef": "Requires transport/path parsing logic",
-    "ModelConfigRefParseResult": "Requires ModelConfigRef dependency",
     "ModelContractLoadResult": "Requires contract object references",
     "ModelContractRegistryConfig": "Config with path dependencies",
     "ModelDomainPluginConfig": "Plugin config with complex validation",
@@ -438,15 +431,6 @@ def _make_batch_publisher_metrics() -> ModelBatchPublisherMetrics:
     )
 
 
-def _make_retry_policy() -> ModelRetryPolicy:
-    return ModelRetryPolicy(
-        max_retries=5,
-        backoff_strategy="exponential",
-        base_delay_ms=200,
-        max_delay_ms=10000,
-    )
-
-
 def _make_lifecycle_result() -> ModelLifecycleResult:
     return ModelLifecycleResult.succeeded("kafka")
 
@@ -644,7 +628,6 @@ MODEL_FACTORIES: dict[type[BaseModel], Any] = {
     ModelLocalRuntimeIngressResponse: _make_local_runtime_ingress_response,
     ModelOptionalString: _make_optional_string,
     ModelPatternBBrokerConfig: _make_pattern_b_broker_config,
-    ModelRetryPolicy: _make_retry_policy,
     ModelRuntimeSchedulerConfig: _make_runtime_scheduler_config,
     ModelRuntimeTick: _make_runtime_tick,
     ModelShutdownConfig: _make_shutdown_config,

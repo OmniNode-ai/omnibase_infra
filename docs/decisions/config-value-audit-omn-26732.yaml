@@ -2032,10 +2032,10 @@ kinds:
       - {path: src/omnibase_infra/handlers/mcp/mcp_tool_bus_route.py, rule: R_GRANT_SHAPE, lines: [52]}
       - {path: src/omnibase_infra/models/mcp/model_mcp_principal.py, rule: R_GRANT_SHAPE, lines: [11]}
   per_environment_values:
-    count_lines: 972
-    count_files: 359
+    count_lines: 971
+    count_files: 358
     by_home:
-      contract-shape: 606
+      contract-shape: 605
       overlay: 308
       settings-store: 58
     files:
@@ -2289,7 +2289,6 @@ kinds:
       - {path: src/omnibase_infra/runtime/auto_wiring/handler_wiring.py, rule: R_SRC_SHAPE, lines: [2146]}
       - {path: src/omnibase_infra/runtime/health/projection_liveness.py, rule: R_SRC_SHAPE, lines: [653]}
       - {path: src/omnibase_infra/runtime/health/runtime_health_block.py, rule: R_SRC_SHAPE, lines: [12]}
-      - {path: src/omnibase_infra/runtime/models/model_binding_config_resolver_config.py, rule: R_SRC_SHAPE, lines: [94]}
       - {path: src/omnibase_infra/runtime/observability/projection_apply_counters.py, rule: R_SRC_SHAPE, lines: [279]}
       - {path: src/omnibase_infra/runtime/registry/registry_message_type.py, rule: R_SRC_SHAPE, lines: [159]}
       - {path: src/omnibase_infra/runtime/runtime_profile.py, rule: R_SRC_SHAPE, lines: [214, 218]}

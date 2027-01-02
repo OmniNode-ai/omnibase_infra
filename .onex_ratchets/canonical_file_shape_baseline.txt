@@ -1081,7 +1081,6 @@ src/omnibase_infra/runtime/auto_wiring/standalone_projection_bindings.py
 src/omnibase_infra/runtime/auto_wiring/wiring.py
 src/omnibase_infra/runtime/baseline_subscriptions.py
 src/omnibase_infra/runtime/batch_response_publisher.py
-src/omnibase_infra/runtime/binding_config_resolver.py
 src/omnibase_infra/runtime/binding_resolver.py
 src/omnibase_infra/runtime/boundary_failure_terminal.py
 src/omnibase_infra/runtime/bounded_delegation_routes.py
@@ -1140,7 +1139,6 @@ src/omnibase_infra/runtime/emit_daemon/models/model_emit_daemon_runtime_output.p
 src/omnibase_infra/runtime/emit_daemon/topics.py
 src/omnibase_infra/runtime/entrypoint_preflight.py
 src/omnibase_infra/runtime/enums/__init__.py
-src/omnibase_infra/runtime/enums/enum_config_ref_scheme.py
 src/omnibase_infra/runtime/enums/enum_contract_attach_gate_phase.py
 src/omnibase_infra/runtime/enums/enum_contract_source.py
 src/omnibase_infra/runtime/enums/enum_materialization_rejection.py
@@ -1199,9 +1197,6 @@ src/omnibase_infra/runtime/models/model_bifrost_lane_backend_binding.py
 src/omnibase_infra/runtime/models/model_bifrost_lane_backend_credential.py
 src/omnibase_infra/runtime/models/model_bifrost_lane_backend_placement.py
 src/omnibase_infra/runtime/models/model_bifrost_lane_overlay.py
-src/omnibase_infra/runtime/models/model_binding_config.py
-src/omnibase_infra/runtime/models/model_binding_config_cache_stats.py
-src/omnibase_infra/runtime/models/model_binding_config_resolver_config.py
 src/omnibase_infra/runtime/models/model_bounded_delegation_route.py
 src/omnibase_infra/runtime/models/model_bounded_delegation_route_declaration.py
 src/omnibase_infra/runtime/models/model_bounded_lane_broker_topology.py
@@ -1209,9 +1204,6 @@ src/omnibase_infra/runtime/models/model_cached_secret.py
 src/omnibase_infra/runtime/models/model_component_health.py
 src/omnibase_infra/runtime/models/model_compute_key.py
 src/omnibase_infra/runtime/models/model_compute_registration.py
-src/omnibase_infra/runtime/models/model_config_cache_entry.py
-src/omnibase_infra/runtime/models/model_config_ref.py
-src/omnibase_infra/runtime/models/model_config_ref_parse_result.py
 src/omnibase_infra/runtime/models/model_contract_attach_gate_status.py
 src/omnibase_infra/runtime/models/model_contract_load_result.py
 src/omnibase_infra/runtime/models/model_contract_registry_config.py
@@ -1260,7 +1252,6 @@ src/omnibase_infra/runtime/models/model_projection_result_local.py
 src/omnibase_infra/runtime/models/model_projector_notification_config.py
 src/omnibase_infra/runtime/models/model_projector_plugin_loader_config.py
 src/omnibase_infra/runtime/models/model_protocol_registration_config.py
-src/omnibase_infra/runtime/models/model_retry_policy.py
 src/omnibase_infra/runtime/models/model_rsd_artifact_source_relation.py
 src/omnibase_infra/runtime/models/model_rsd_live_delegation_authority_envelope.py
 src/omnibase_infra/runtime/models/model_rsd_live_delegation_observation.py

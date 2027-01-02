@@ -8,9 +8,6 @@ All models are strongly typed to eliminate Any usage.
 Exports:
     ModelComputeKey: Strongly-typed compute registry key model
     ModelComputeRegistration: Compute plugin registration parameters model
-    ModelConfigRef: Parsed configuration reference (file, env, vault)
-    ModelConfigRefParseResult: Result of parsing a config reference
-    EnumConfigRefScheme: Supported config reference schemes
     ModelDomainPluginConfig: Configuration for domain plugin lifecycle hooks
     ModelDomainPluginResult: Result of domain plugin lifecycle operations
     ModelEventBusConfig: Event bus configuration model
@@ -56,16 +53,11 @@ Exports:
     ModelNodeConfig: Configuration for a single node in the runtime graph (OMN-6306)
     ModelNodeEdge: Directed dependency edge between two nodes (OMN-6306)
     ModelRuntimeNodeGraph: Declarative runtime node graph definition (OMN-6306)
-    ModelRetryPolicy: Retry policy configuration for handler operations
     ModelTransitionNotificationPublisherMetrics: Metrics for transition notification publisher
     ModelTransitionNotificationOutboxMetrics: Metrics for transition notification outbox
     ModelTransitionNotificationOutboxConfig: Configuration for transition notification outbox
     ModelStateTransitionNotification: State transition notification (re-export from omnibase_core)
     ModelProjectorNotificationConfig: Configuration for projector notification publishing
-    ModelBindingConfig: Configuration for binding a handler to the runtime
-    ModelBindingConfigCacheStats: Cache statistics for BindingConfigResolver
-    ModelBindingConfigResolverConfig: Configuration for BindingConfigResolver
-    ModelConfigCacheEntry: Internal cache entry for BindingConfigResolver
     ModelSecurityConfig: Security configuration for handler namespace allowlisting
     ModelPluginDiscoveryEntry: Single entry-point discovery result
     ModelPluginDiscoveryReport: Structured report for plugin discovery pass
@@ -74,27 +66,14 @@ Exports:
 
 # Re-export from omnibase_core for convenience
 from omnibase_core.models.notifications import ModelStateTransitionNotification
-from omnibase_infra.runtime.enums.enum_config_ref_scheme import EnumConfigRefScheme
 from omnibase_infra.runtime.models.model_batch_lifecycle_result import (
     ModelBatchLifecycleResult,
-)
-from omnibase_infra.runtime.models.model_binding_config import ModelBindingConfig
-from omnibase_infra.runtime.models.model_binding_config_cache_stats import (
-    ModelBindingConfigCacheStats,
-)
-from omnibase_infra.runtime.models.model_binding_config_resolver_config import (
-    ModelBindingConfigResolverConfig,
 )
 from omnibase_infra.runtime.models.model_cached_secret import ModelCachedSecret
 from omnibase_infra.runtime.models.model_component_health import ModelComponentHealth
 from omnibase_infra.runtime.models.model_compute_key import ModelComputeKey
 from omnibase_infra.runtime.models.model_compute_registration import (
     ModelComputeRegistration,
-)
-from omnibase_infra.runtime.models.model_config_cache_entry import ModelConfigCacheEntry
-from omnibase_infra.runtime.models.model_config_ref import ModelConfigRef
-from omnibase_infra.runtime.models.model_config_ref_parse_result import (
-    ModelConfigRefParseResult,
 )
 from omnibase_infra.runtime.models.model_contract_load_result import (
     ModelContractLoadResult,
@@ -195,7 +174,6 @@ from omnibase_infra.runtime.models.model_projector_plugin_loader_config import (
 from omnibase_infra.runtime.models.model_protocol_registration_config import (
     ModelProtocolRegistrationConfig,
 )
-from omnibase_infra.runtime.models.model_retry_policy import ModelRetryPolicy
 from omnibase_infra.runtime.models.model_runtime_aggregate_health import (
     ModelRuntimeAggregateHealth,
 )
@@ -245,18 +223,11 @@ from omnibase_infra.runtime.models.model_transition_notification_publisher_metri
 )
 
 __all__: list[str] = [
-    "EnumConfigRefScheme",
     "ModelBatchLifecycleResult",
-    "ModelBindingConfig",
-    "ModelBindingConfigCacheStats",
-    "ModelBindingConfigResolverConfig",
     "ModelCachedSecret",
     "ModelComponentHealth",
     "ModelComputeKey",
     "ModelComputeRegistration",
-    "ModelConfigCacheEntry",
-    "ModelConfigRef",
-    "ModelConfigRefParseResult",
     "ModelDetailedHealthResponse",
     "ModelDomainPluginConfig",
     "ModelDomainPluginResult",
@@ -286,7 +257,6 @@ __all__: list[str] = [
     "ModelProjectorNotificationConfig",
     "ModelProjectorPluginLoaderConfig",
     "ModelProtocolRegistrationConfig",
-    "ModelRetryPolicy",
     "ModelRuntimeConfig",
     "ModelNodeConfig",
     "ModelNodeEdge",

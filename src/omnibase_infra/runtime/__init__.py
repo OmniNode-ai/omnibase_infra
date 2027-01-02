@@ -175,8 +175,6 @@ if TYPE_CHECKING:
         load_handler_contract_config,
     )
 
-    # Binding config resolver (OMN-765)
-    from omnibase_infra.runtime.binding_config_resolver import BindingConfigResolver
     from omnibase_infra.runtime.protocol_handler_plugin_loader import (
         ProtocolHandlerPluginLoader,
     )
@@ -297,7 +295,6 @@ _LAZY_EXPORTS: dict[str, str] = {
     "ALLOW_NAMESPACE_OVERRIDE_ENV_VAR": "omnibase_infra.runtime.constants_security",
     "BASELINE_CONTRACT_TOPICS": "omnibase_infra.runtime.baseline_subscriptions",
     "BASELINE_PLATFORM_TOPICS": "omnibase_infra.runtime.baseline_subscriptions",
-    "BindingConfigResolver": "omnibase_infra.runtime.binding_config_resolver",
     "BindingExpressionParser": "omnibase_infra.runtime.binding_resolver",
     "CONTRACT_YAML_FILENAME": "omnibase_infra.runtime.handler_plugin_loader",
     "ChainAwareDispatcher": "omnibase_infra.runtime.chain_aware_dispatch",
@@ -520,8 +517,6 @@ __all__: list[str] = [
     "MAX_CONTRACT_SIZE_BYTES",
     "extract_handler_config",
     "load_handler_contract_config",
-    # Binding config resolver (OMN-765)
-    "BindingConfigResolver",
     # Binding expression resolver (OMN-1518)
     "BindingExpressionParser",
     "OperationBindingResolver",
