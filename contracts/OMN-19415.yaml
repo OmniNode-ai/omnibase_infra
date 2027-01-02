@@ -1,0 +1,44 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: 1.0.0
+ticket_id: OMN-19415
+title: "Lab compose files and catalog bundles say which settings store they use"
+summary: >-
+  The judge, dogfood and second isolated lab compose files (the simulation lane inherits dogfood) and four catalog bundles state that they name no settings store. These are declarations only. This delivers AC9 and no other criterion.
+delivers: ["AC9"]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn19415-manifest-statements
+    statement: The lab manifests without a settings store state it.
+    acceptance:
+      - id: AC9
+        statement: 'AC9: isolated: the judge, dogfood and second isolated lab compose files (the simulation lane inherits dogfood) and the runtime-core, runtime-observability-projections, runtime-infrastructure and canary catalog bundles state that they have no settings store, and the shared base compose file states nothing -- falsifier: `uv run pytest tests/unit/docker/test_manifests_declare_settings_store_omn19415.py -q -n 0 --no-cov` in omnibase_infra fails at the merge base and passes on the change'
+evidence_requirements:
+  - kind: tests
+    description: The manifest declaration tests pass at the pushed head.
+    command: uv run --frozen pytest tests/unit/docker/test_manifests_declare_settings_store_omn19415.py -q -n 0 --no-cov
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn19415-manifest-statements
+    binds_ac: [AC9]
+    description: >-
+      Each standalone lab lane file and each listed catalog bundle states it has no settings store; the shared base file states nothing. The test file is absent at the merge base.
+    source: manual
+    execution_scope: hosted_and_local
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/docker/test_manifests_declare_settings_store_omn19415.py -q -n 0 --no-cov
+        cwd: .
+  - id: dod-omn19415-deploy-statement
+    description: >-
+      A deployed judge lane effects runtime carries the statement. The command fails on a runtime started without this change. It binds no criterion.
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: "docker exec ${RUNTIME_CONTAINER:-omninode-judge-runtime-effects} printenv ONEX_SETTINGS_STORE_ABSENT | grep -qx true"
