@@ -73,7 +73,7 @@ class ModelRunnerGroupPolicy(BaseModel):
         return tuple(sorted(pairs))
 
     def refusal(self, org: str, group: str, listing: object) -> str | None:
-        """Judge ``gh api --paginate --slurp /orgs/<org>/actions/runner-groups``.
+        """Judge the pages of ``gh api --paginate /orgs/<org>/actions/runner-groups``.
 
         None means the group exists and admits no public repository. Raises
         ValueError on any other shape, which the caller reports as unread.

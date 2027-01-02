@@ -20,6 +20,7 @@ from omnibase_infra.models.model_action_archive_cache_fill_result import (
 )
 from omnibase_infra.models.model_deploy_runners_request import ModelDeployRunnersRequest
 from omnibase_infra.models.model_deploy_runners_result import ModelDeployRunnersResult
+from omnibase_infra.models.model_gh_paged_json_policy import ModelGhPagedJsonPolicy
 from omnibase_infra.models.model_runner_group_policy import ModelRunnerGroupPolicy
 from omnibase_infra.models.model_runner_host_volume_policy import (
     ModelRunnerHostVolumePolicy,
@@ -316,7 +317,6 @@ class HandlerDeployRunners:
             "gh",
             "api",
             "--paginate",
-            "--slurp",
             f"/orgs/{org}/actions/runner-groups?per_page=100",
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
@@ -329,7 +329,7 @@ class HandlerDeployRunners:
             raise
         if process.returncode:
             raise OSError(f"gh exited {process.returncode}")
-        return json.loads(stdout)
+        return ModelGhPagedJsonPolicy().pages(stdout.decode(), "runner_groups")
 
     async def _group_refusal(
         self, request: ModelDeployRunnersRequest, timeout: int

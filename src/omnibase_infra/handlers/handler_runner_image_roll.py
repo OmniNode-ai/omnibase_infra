@@ -19,6 +19,7 @@ from typing import cast
 import yaml
 
 from omnibase_infra.enums import EnumHandlerType, EnumHandlerTypeCategory
+from omnibase_infra.models.model_gh_paged_json_policy import ModelGhPagedJsonPolicy
 from omnibase_infra.models.model_runner_config_drift_policy import (
     ModelRunnerConfigDriftPolicy,
 )
@@ -492,7 +493,6 @@ class HandlerRunnerImageRoll:
                 "gh",
                 "api",
                 "--paginate",
-                "--slurp",
                 "-H",
                 "Cache-Control: no-cache",
                 f"/orgs/{org}/actions/runners?per_page=100",
@@ -505,8 +505,8 @@ class HandlerRunnerImageRoll:
         try:
             return [
                 row
-                for page in json.loads(response)
-                for row in page["runners"]
+                for page in ModelGhPagedJsonPolicy().pages(response, "runners")
+                for row in cast("list[dict[str, object]]", page["runners"])
                 if row["name"] == name
             ]
         except (KeyError, TypeError, ValueError) as exc:
