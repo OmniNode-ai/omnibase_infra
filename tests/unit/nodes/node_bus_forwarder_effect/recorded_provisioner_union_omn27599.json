@@ -1,0 +1,8 @@
+{
+  "_provenance": {
+    "source": "git show f91d69bd44ba609fa1bbcd76974302d2a78f6127:docker/onex-api/topic_constants.py in the cloud provisioner repository (FORWARDER_MIRROR_TOPIC_UNION assignment only)",
+    "captured_utc": "2026-12-25T05:19:49Z",
+    "source_sha256": "f68d763cde407bf17e615db7b7d56106e09961f2f061fcf321d8e5d71a4e694b"
+  },
+  "source_text": "FORWARDER_MIRROR_TOPIC_UNION: frozenset[str] = frozenset(\n    {\n        \"onex.cmd.omnibase-infra.delegation-inference-request.v1\",\n        \"onex.cmd.omnibase-infra.delegation-request.v1\",\n        \"onex.evt.omnibase-infra.gateway-heartbeat.v1\",\n        \"onex.evt.omnibase-infra.inference-response.v1\",\n        \"onex.evt.omnibase-infra.delegation-completed.v1\",\n        \"onex.evt.omnibase-infra.delegation-failed.v1\",\n        \"onex.evt.omniintelligence.llm-call-completed.v1\",\n        \"onex.evt.omnibase-infra.llm-call-completed.v1\",\n        \"onex.evt.omniclaude.session-started.v1\",\n        \"onex.evt.omniclaude.session-ended.v1\",\n        \"onex.evt.omniclaude.tool-executed.v1\",\n        \"onex.evt.omniclaude.prompt-submitted.v1\",\n        \"onex.evt.omniclaude.skill-started.v1\",\n        \"onex.evt.omniclaude.skill-completed.v1\",\n        \"onex.evt.omnimarket.tool-output-captured.v1\",\n        \"onex.evt.omnimarket.delegate-skill-completed.v1\",\n        \"onex.evt.omnimarket.delegate-skill-failed.v1\",\n        \"onex.cmd.github.webhook-delivery.v1\",\n    }\n)\n"
+}
