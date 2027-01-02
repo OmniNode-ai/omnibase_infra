@@ -3,162 +3,78 @@
 """The deploy agent's one-shot self-check of a candidate code ref (OMN-26494).
 
 Run as ``python <this file>`` by ``runtime_dev_agent_adoption.adopts`` with the candidate clone
-on ``PYTHONPATH``: it builds the candidate's ``DeployAgent`` and runs its three idle ticks once
-each, the idle restore, the idle converge and the stability follow, against a fake clock and a
-dry run: no Docker, no git push, no Kafka publish, no host command and no ledger append. The
-recreate window gate in front of every tick is the real one from the candidate's policy with a
-recorder in place of its announcement publisher, so a tick that asks it with a request the
-window model refuses raises here as it raised on the dev host (omnibase_infra#6080).
+on ``PYTHONPATH``: it builds the candidate's ``DeployAgent`` and runs every tick of the poll
+loop's idle branch once each (``TICKS``): the self-update check, the branch-install re-apply, the
+idle converge (with the idle restore it calls, run first), the post-failure converge and the
+forward-migration converge. They run against a fake clock and a dry run: no Docker, no git, no
+Kafka publish, no host command and no ledger append. The recreate window gate in front of a tick
+is the real one from the candidate's policy with a recorder in place of its announcement
+publisher, so a tick that asks it with a request the window model refuses raises here as it
+raised on the dev host (omnibase_infra#6080). The load gate is read and then answers open, so a
+loaded host does not stop a tick short of the window.
+
+``_job_reading`` (the pin check) is the one idle step that is not run: it logs every exception
+itself, so it cannot stop the agent.
 
 Exit 0 when no tick raised; exit 1 and one line per raised tick on stderr otherwise. The
 agent's own seams stand in for what a tick reads (the runtime's presence, the followed refs,
-the dev tags); the converge tick's decision is fixed to CONVERGE, so the tick body that asks
-the gate runs whatever the host's routing says. The verdict rules themselves are pure and have
-their own tests; what this runs is the code that wires them to the window and to the job path.
+the dev tags, the migration fingerprint) and for the step that does its work; the converge and
+post-failure decisions are fixed to CONVERGE, so the tick body that asks the gate runs whatever
+the host's records say. The verdict rules themselves are pure and have their own tests; what
+this runs is the code that wires them to the window and to the job path.
 """
 
 from __future__ import annotations
 
+import importlib.util
 import logging
 import os
 import sys
 import tempfile
-import traceback
-from collections.abc import Callable, Iterator
-from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
-from operator import methodcaller
 from pathlib import Path
+from types import ModuleType
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from omnibase_infra.models.model_dev_agent_self_check_result import (
+        ModelDevAgentSelfCheckResult,
+    )
 
 logger = logging.getLogger(__name__)
 
-#: The fake clock: a window start, so the real policy's verdict is RECREATE and the tick goes on
-#: to its job path. The date is fixed, never today's.
-FAKE_NOW = datetime(2026, 1, 5, 0, 0, 0, tzinfo=UTC)
-_NEW = "3" * 40
-#: One entry per tick: its name and the callable that runs it once.
-TICKS = ("idle_restore", "idle_converge")
+_PACKAGE_ROOT = Path(__file__).resolve().parents[2]
+#: The handler and its models, loaded from this checkout: the agent's installed package is
+#: an older release than the candidate under check.
+_MODULES = (
+    "models/model_dev_agent_self_check_request.py",
+    "models/model_dev_agent_self_check_result.py",
+    "handlers/handler_dev_agent_self_check.py",
+)
 
 
-@dataclass(frozen=True)
-class SelfCheckReport:
-    """What one self-check saw."""
-
-    #: Each tick that raised, with its traceback.
-    failures: dict[str, str]
-    #: The requester of every recreate the dry-run window announced, in order.
-    announced: tuple[str, ...]
-    #: How many jobs the ticks handed to the (dry) job path.
-    dispatched: int
-
-    @property
-    def exit_code(self) -> int:
-        return 1 if self.failures else 0
+def _load(relative: str) -> ModuleType:
+    name = "omnibase_infra." + relative.removesuffix(".py").replace("/", ".")
+    if name in sys.modules:
+        return sys.modules[name]
+    spec = importlib.util.spec_from_file_location(name, _PACKAGE_ROOT / relative)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"Cannot load the self-check: {relative}")
+    module = sys.modules[name] = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
-@contextmanager
-def _swapped(target: object, name: str, value: object) -> Iterator[None]:
-    """``target.name`` is ``value`` inside the block, and what it was after it."""
-    before = getattr(target, name)
-    setattr(target, name, value)
-    try:
-        yield
-    finally:
-        setattr(target, name, before)
+_request, _, _handler = (_load(relative) for relative in _MODULES)
+TICKS = _handler.TICKS
+#: This file is the check's entry point, so it holds the one handler instance.
+_SELF_CHECK = _handler.HandlerDevAgentSelfCheck()
 
 
-def run_self_check(agent: object, repo_root: Path) -> SelfCheckReport:
-    """Run each idle tick of ``agent`` once, dry; no failures is a pass.
-
-    Everything the ticks could touch is replaced for the call and
-    restored after it. ``repo_root`` is the candidate checkout, whose window policy the gate reads.
-    """
-    from deploy_agent import agent as agent_mod
-    from deploy_agent.events import EnumRuntimeLane
-    from deploy_agent.executor import load_dev_boot_guard
-    from deploy_agent.idle_converge import (
-        EnumIdleConvergeVerdict,
-        EnumRuntimePresence,
-        ModelDevTag,
-        ModelIdleConvergeDecision,
-    )
-    from deploy_agent.lane_policy import parse_allowed_lanes
-    from deploy_agent.routing import ModelLaneFlags
-
-    roll = load_dev_boot_guard(agent_mod.DEV_ROLL_EVENTS)
-    announced: list[str] = []
-
-    def announce(event: object) -> bool:
-        announced.append(str(getattr(event, "requested_by", "")))
-        return True
-
-    def fresh_gate() -> object:
-        # One gate per tick: a tick that recreates spends the window, and the next tick's
-        # ask would then be held without reaching the request the window model validates.
-        return roll.recreate_gate_at(
-            repo_root, None, announce=announce, clock=lambda: FAKE_NOW
-        )
-
-    commands: list[object] = []
-    tag = ModelDevTag(name="dev-20260105000000-" + _NEW[:12], sha=_NEW, cut_at=FAKE_NOW)
-    presence = {"value": (EnumRuntimePresence.DOWN, "self-check: runtime down")}
-    failures: dict[str, str] = {}
-
-    store = vars(agent)["job_store"]
-    decision = ModelIdleConvergeDecision(
-        verdict=EnumIdleConvergeVerdict.CONVERGE, head_ref=_NEW, detail="self-check"
-    )
-    overrides: list[tuple[object, str, object]] = [
-        (agent_mod, "publish_result", lambda payload, cfg: False),
-        (agent_mod, "publish_dev_tag_heartbeat", lambda payload, cfg: True),
-        (agent, "_execute_command", commands.append),
-        (agent, "_job_reading", lambda *args: None),
-        (agent, "_idle_converge_now", lambda: FAKE_NOW),
-        (agent, "_idle_converge_started_at", FAKE_NOW - timedelta(days=1)),
-        (agent, "_lane_flags", ModelLaneFlags()),
-        (
-            agent,
-            "_allowed_lanes",
-            # The dev lane alone: a fence that also holds the integration lane pins
-            # the dev lane (OMN-27238), and a pinned agent runs no converge to check.
-            parse_allowed_lanes(EnumRuntimeLane.DEV.value),
-        ),
-        (agent, "_idle_read_runtime_presence", lambda: presence["value"]),
-        (agent, "_idle_probe_blocker", lambda now: None),
-        (agent, "_idle_read_running_ref", lambda repo: _NEW),
-        (agent, "_idle_read_head_ref", lambda repo: _NEW),
-        (agent, "_idle_read_dev_tags", lambda repo: [tag]),
-        (agent, "_idle_running_contains", lambda *args: False),
-        # A tick's accepted job stays accepted (nothing runs it), so none counts as in flight.
-        (store, "has_active_job", lambda: False),
-        (agent, "_decide_idle_converge", lambda repository, now: decision),
-    ]
-
-    def restore() -> None:
-        presence["value"] = (EnumRuntimePresence.DOWN, "self-check: runtime down")
-        methodcaller("_maybe_idle_restore", FAKE_NOW)(agent)
-
-    def converge() -> None:
-        presence["value"] = (EnumRuntimePresence.RUNNING, "self-check: running")
-        methodcaller("_maybe_idle_converge")(agent)
-
-    ticks: dict[str, Callable[[], None]] = {
-        "idle_restore": restore,
-        "idle_converge": converge,
-    }
-    with ExitStack() as stack:
-        for target, name, value in overrides:
-            stack.enter_context(_swapped(target, name, value))
-        for name in TICKS:
-            vars(agent)["_recreate_gate"] = fresh_gate()
-            try:
-                ticks[name]()
-            except Exception:
-                logger.exception("self-check: tick %s raised", name)
-                failures[name] = traceback.format_exc()
-        vars(agent).pop("_recreate_gate", None)
-    return SelfCheckReport(failures, tuple(announced), len(commands))
+def run_self_check(agent: object, repo_root: Path) -> ModelDevAgentSelfCheckResult:
+    """``HandlerDevAgentSelfCheck`` on ``agent`` and the checkout at ``repo_root``."""
+    request = _request.ModelDevAgentSelfCheckRequest(agent=agent, repo_root=repo_root)
+    result: ModelDevAgentSelfCheckResult = _SELF_CHECK.handle(request)
+    return result
 
 
 def main() -> int:
@@ -169,7 +85,7 @@ def main() -> int:
     from deploy_agent import agent as agent_mod
 
     root = Path(__file__).resolve().parents[4]
-    with _swapped(agent_mod, "STATE_DIR", Path(scratch) / "jobs"):
+    with _handler._swapped(agent_mod, "STATE_DIR", Path(scratch) / "jobs"):
         agent = agent_mod.DeployAgent(skip_self_update=True)
     try:
         report = run_self_check(agent, root)

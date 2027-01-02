@@ -137,7 +137,18 @@ handler_routing:
       event_model:
         name: ModelRecreateStopDrainRequest
         module: omnibase_infra.models.model_recreate_stop_drain_request
+    # OMN-26494: called in process by the self-check entry of a candidate deploy agent; no
+    # bus message carries it, because the check runs before that agent is adopted.
+    - operation: dev_roll.agent_self_check
+      handler:
+        name: HandlerDevAgentSelfCheck
+        module: omnibase_infra.handlers.handler_dev_agent_self_check
+      event_model:
+        name: ModelDevAgentSelfCheckRequest
+        module: omnibase_infra.models.model_dev_agent_self_check_request
 capabilities:
+  - name: dev_roll.agent_self_check
+    description: Run every idle tick of a candidate deploy agent once, dry, and report each tick that raised.
   - name: dev_roll.recreate_stop_drain
     description: Give a dev recreate the stored shutdown drain bound on top of each service's declared stop grace, so compose does not kill a runtime that is draining.
   - name: dev_roll.build_health
