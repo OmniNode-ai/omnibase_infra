@@ -53,6 +53,6 @@ dod_evidence:
     source: "manual"
     checks:
       - check_type: "test_passes"
-        check_value: "uv run --frozen pytest tests/ci/test_delegation_health_reads_live_run.py -q --no-cov -n 0 -p no:randomly -k 'source_list or unnamed or only_as_a_secret'"
+        check_value: "uv run --frozen pytest tests/ci/test_delegation_health_reads_live_run.py -q --no-cov -n 0 -p no:randomly -k 'source_list or unnamed or only_as_secrets'"
         cwd: "."
     binds_ac: ["AC3"]

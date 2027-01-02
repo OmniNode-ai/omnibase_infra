@@ -4,8 +4,8 @@
 
 The reusable's own read step fills the lab regression run's repository and
 workflow into the source list; the check turns red when the newest reading is
-bad or older than its declared age. The repository name arrives as a secret, so
-the public job log masks it.
+bad or older than its declared age. Both names arrive as secrets and the printed
+verdict says ``lab regression run``, so the public job log names neither.
 """
 
 from __future__ import annotations
@@ -35,6 +35,7 @@ CALLER = Path(".github/workflows/delegation-health-check.yml")
 CONFIG = Path("config/delegation_health_check.yaml")
 OVERLAY = "overlay-under-test"
 SECRET = "${{ secrets.LAB_REGRESSION_REPO }}"
+WORKFLOW_SECRET = "${{ secrets.LAB_REGRESSION_WORKFLOW }}"
 
 
 def _steps() -> list[dict[str, Any]]:
@@ -54,6 +55,7 @@ def _run_read_step(
     *,
     workflow: str = LIVE,
     stub_body: str = "exit 0\n",
+    printed: list[str] | None = None,
 ) -> tuple[int, Path]:
     """Run the step's own script with a stub ``uv``; by default it does nothing."""
     stub = tmp_path / "bin" / "uv"
@@ -76,6 +78,8 @@ def _run_read_step(
         check=False,
         timeout=30,
     )
+    if printed is not None:
+        printed.append((done.stdout + done.stderr).decode())
     return done.returncode, tmp_path / "delegation-health-sources.yaml"
 
 
@@ -205,19 +209,78 @@ def test_an_unnamed_workflow_fails_the_step(tmp_path: Path, workflow: str) -> No
     assert not config.exists()
 
 
-def test_the_repository_name_reaches_token_and_reader_only_as_a_secret() -> None:
-    """A secret is masked in the job log; a variable expanded in a step is not."""
+def test_both_names_reach_token_and_reader_only_as_secrets() -> None:
+    """A secret is masked in the job log; a variable in a step's env is printed."""
     (token,) = [s for s in _steps() if s.get("id") == "token"]
     assert SECRET in token["with"]["repositories"].split("\n")
     assert token["with"]["permission-actions"] == "read"
     assert _reader()["env"]["LAB_REGRESSION_REPO"] == SECRET
-    assert _reader()["env"]["LAB_REGRESSION_WORKFLOW"] == (
-        "${{ vars.OMNI_LAB_REGRESSION_WORKFLOW }}"
-    )
-    assert "OMNI_CI_OVERLAY_REPO" not in REUSABLE.read_text(encoding="utf-8")
+    assert _reader()["env"]["LAB_REGRESSION_WORKFLOW"] == WORKFLOW_SECRET
+    text = REUSABLE.read_text(encoding="utf-8")
+    assert "OMNI_CI_OVERLAY_REPO" not in text
+    assert "vars.OMNI_LAB_REGRESSION_WORKFLOW" not in text
     caller = yaml.safe_load(CALLER.read_text(encoding="utf-8"))
     secrets = caller["jobs"]["delegation-health-check"]["secrets"]
     assert secrets["LAB_REGRESSION_REPO"] == "${{ vars.OMNI_CI_OVERLAY_REPO }}"
+    assert secrets["LAB_REGRESSION_WORKFLOW"] == (
+        "${{ vars.OMNI_LAB_REGRESSION_WORKFLOW }}"
+    )
+
+
+@pytest.mark.parametrize("reading", ["success", "failure", "unreadable"])
+def test_the_printed_verdict_names_neither_private_value(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, reading: str
+) -> None:
+    """The reader's recorded log lines: the verdict line, the url and the errors."""
+    config = _rendered(tmp_path)
+
+    def fake(path: str) -> bytes:
+        if f"/workflows/{LIVE}/" not in path:
+            rows = [_row(300, "success", 0.5, "dev")]
+        elif reading == "unreadable":
+            msg = f"`gh api {path}` exited 1: HTTP 404"
+            raise RuntimeError(msg)
+        else:
+            url = f"https://github.com/OmniNode-ai/{OVERLAY}/actions/runs/200"
+            title = f"{LIVE.removesuffix('.yml')} rerun"
+            row = _row(200, reading, 9.0, "main")
+            rows = [row | {"html_url": url, "display_title": title}]
+        return json.dumps({"workflow_runs": rows}).encode()
+
+    monkeypatch.setattr("scripts.ci.lab_pass_receipt._gh_api", fake)
+    out = io.StringIO()
+    code = dh.evaluate_delegation_health(
+        dh.load_config(config).sources,
+        runtime_affecting=True,
+        labels=(),
+        out=out,
+        now=NOW,
+        record={},
+    )
+    recorded = tmp_path / "recorded.log"
+    recorded.write_text(out.getvalue(), encoding="utf-8")
+    assert OVERLAY in out.getvalue()
+    printed: list[str] = []
+    step_code, _ = _run_read_step(
+        tmp_path,
+        OVERLAY,
+        stub_body=f"cat '{recorded}'\nexit {code}\n",
+        printed=printed,
+    )
+    (output,) = printed
+    assert step_code == code, output
+    summary = (tmp_path / "summary.md").read_text(encoding="utf-8")
+    assert "lab regression run" in summary, summary
+    assert OVERLAY not in summary, summary
+    assert LIVE.removesuffix(".yml") not in summary, summary
+    assert OVERLAY not in output, output
+    assert LIVE.removesuffix(".yml") not in output, output
+    if reading == "success":
+        assert "workflow verdict PASSED for lab regression run: run 200" in output
+    else:
+        assert "workflow verdict FAILED for lab regression run: " in output
+    if reading != "unreadable":
+        assert "url         : https://github.com/***/actions/runs/200" in output
 
 
 def test_the_shipped_source_list_names_neither_repository_nor_workflow() -> None:

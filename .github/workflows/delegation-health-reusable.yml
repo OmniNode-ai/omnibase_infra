@@ -15,9 +15,10 @@
 #
 # OMN-28632: the regression source is the daily lab regression run. Its
 # repository arrives as the secret LAB_REGRESSION_REPO, which the caller fills
-# from an Actions variable so the job log shows it masked. Its workflow file is
-# the Actions variable OMNI_LAB_REGRESSION_WORKFLOW. The read step fills both
-# into a copy of the source list and fails when either is unset or malformed.
+# from an Actions variable so the job log shows it masked. The workflow file
+# name also arrives as a secret, filled by the caller from the Actions variable
+# OMNI_LAB_REGRESSION_WORKFLOW, so the job log masks it. The read step fills
+# both into a copy of the source list and fails when either is unset or malformed.
 #
 # THE READER IS THE EXISTING ONE. Each source is read through
 # `lab_pass_receipt.py`'s workflow-verdict reader (OMN-18866), the same state-keyed,
@@ -47,6 +48,9 @@ on:
         required: true
       LAB_REGRESSION_REPO:
         description: "Bare name of the repository that runs the lab regression run."
+        required: true
+      LAB_REGRESSION_WORKFLOW:
+        description: "Workflow file name of the lab regression run."
         required: true
 
 permissions:
@@ -171,7 +175,7 @@ jobs:
           PR_LABELS: ${{ steps.event.outputs.labels }}
           REPO_KEY: ${{ inputs.repo_key }}
           LAB_REGRESSION_REPO: ${{ secrets.LAB_REGRESSION_REPO }}
-          LAB_REGRESSION_WORKFLOW: ${{ vars.OMNI_LAB_REGRESSION_WORKFLOW }}
+          LAB_REGRESSION_WORKFLOW: ${{ secrets.LAB_REGRESSION_WORKFLOW }}
         run: |
           set -euo pipefail
           if [[ ! "${LAB_REGRESSION_REPO}" =~ ^[A-Za-z0-9._-]+$ ]]; then
@@ -185,6 +189,11 @@ jobs:
           sed -e "s/{lab_regression_repo}/${LAB_REGRESSION_REPO}/g" \
             -e "s/{lab_regression_workflow}/${LAB_REGRESSION_WORKFLOW}/g" \
             config/delegation_health_check.yaml > "$RUNNER_TEMP/delegation-health-sources.yaml"
+          # The printed verdict names neither private value.
+          stem="${LAB_REGRESSION_WORKFLOW%.*}"
+          repo_esc="${LAB_REGRESSION_REPO//./\\.}"
+          workflow_esc="${LAB_REGRESSION_WORKFLOW//./\\.}"
+          stem_esc="${stem//./\\.}"
           uv run --no-project --with pydantic --with pyyaml \
             python3 scripts/ci/delegation_health_check.py \
             --config "$RUNNER_TEMP/delegation-health-sources.yaml" \
@@ -192,7 +201,12 @@ jobs:
             --changed-files "$PR_CHANGED_FILES" \
             --labels "$PR_LABELS" \
             --runtime-validator ".deploy-gate-source/.github/actions/deploy-gate/validate_pr_deploy_required.py" \
-            --record-out "$RUNNER_TEMP/delegation-health-record.json" \
+            --record-out "$RUNNER_TEMP/delegation-health-record.json" 2>&1 \
+            | sed -e "s|OmniNode-ai/${repo_esc} ${workflow_esc} on main|lab regression run|" \
+              -e "s|OmniNode-ai/${repo_esc}|***|gI" \
+              -e "s|${repo_esc}|***|gI" \
+              -e "s|${workflow_esc}|***|gI" \
+              -e "s|${stem_esc}|***|gI" \
             | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the admission record
