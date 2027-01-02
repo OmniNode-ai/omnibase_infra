@@ -71,7 +71,8 @@ service left to the lane's own compose file. Never a hand ``docker run``.
 Command line::
 
     python -m omnibase_infra.handlers.handler_dev_lane_branch_install register \\
-        [--state-dir D, only the deploy agent's own] --lane dev [--id ID] --repo omnimarket [--pr 4312] --branch B \\
+        [--state-dir D, only the deploy agent's own] [--agent-unit-file F, read when \\
+        DEPLOY_AGENT_STATE_DIR is unset] --lane dev [--id ID] --repo omnimarket [--pr 4312] --branch B \\
         --head SHA --ticket OMN-n --registered-by LANE --service omninode-runtime \\
         --expires-in-hours 48 --file /app/.../handler.py=/local/copy/handler.py
     python -m omnibase_infra.handlers.handler_dev_lane_branch_install register-service \\
@@ -153,7 +154,6 @@ from omnibase_infra.handlers.store_dev_lane_install import (
     sha256_of,
 )
 from omnibase_infra.handlers.util_dev_lane_branch_install_args import (
-    DEV_AGENT_UNIT,
     ENV_AGENT_STATE_DIR,
     build_parser,
     register_state_dir,
@@ -675,7 +675,6 @@ def main(
     clock: Callable[[], datetime] | None = None,
     sleep: Sleeper | None = None,
     env: Mapping[str, str] | None = None,
-    unit_file: Path = DEV_AGENT_UNIT,
 ) -> int:
     """Run one subcommand. Logs go to stderr; the result is one stdout line.
 
@@ -689,7 +688,7 @@ def main(
     )
     args = build_parser().parse_args(argv)
     try:
-        store = StoreDevLaneBranchInstall(register_state_dir(args, env, unit_file))
+        store = StoreDevLaneBranchInstall(register_state_dir(args, env))
         if args.command == "register":
             install = register(
                 store,

@@ -105,7 +105,7 @@ def test_declared_dir_is_read_from_the_installed_unit_when_env_names_none(
         f"Environment=DEPLOY_AGENT_STATE_DIR={agent_dir}\n"
     )
 
-    code = bi.main(_argv(src, None), env={}, unit_file=unit)
+    code = bi.main([*_argv(src, None), f"--agent-unit-file={unit}"], env={})
 
     assert code == bi.EXIT_OK
     assert len(StoreDevLaneBranchInstall(agent_dir).load().installs) == 1
@@ -115,9 +115,11 @@ def test_register_refuses_when_no_declared_state_dir_resolves(
     tmp_path: Path, src: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     code = bi.main(
-        _argv(src, tmp_path / "state" / "jobs-dev"),
+        [
+            *_argv(src, tmp_path / "state" / "jobs-dev"),
+            f"--agent-unit-file={tmp_path / 'absent.service'}",
+        ],
         env={},
-        unit_file=tmp_path / "absent.service",
     )
 
     assert code == bi.EXIT_REFUSED
