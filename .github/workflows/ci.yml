@@ -303,8 +303,50 @@ jobs:
     timeout-minutes: 30
 
     steps:
+      # OMN-28732: local actions are unavailable before checkout. Share the
+      # same two-minute attempt across hosted jobs. Each try reads this public
+      # repository into a fresh tree, so a timeout cannot leave a stale lock.
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        id: checkout
+        shell: bash
+        run: &checkout_with_retry |
+          set -euo pipefail
+          dest="$GITHUB_WORKSPACE/${CHECKOUT_PATH:-.}"
+          mkdir -p "$dest"
+          shopt -s dotglob nullglob
+          existing=("$dest"/*)
+          if (( ${#existing[@]} )); then
+            echo "::error::Checkout destination must be empty."
+            exit 1
+          fi
+          for attempt in 1 2; do
+            tree=$(mktemp -d "$RUNNER_TEMP/checkout.XXXXXXXX")
+            echo "Checkout attempt $attempt of 2"
+            if timeout --verbose --kill-after=5s 120s bash -euo pipefail -s -- "$tree" <<'CHECKOUT'
+              cd "$1"
+              git init -q
+              git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+              target="$GITHUB_SHA"
+              if [[ ${CHECKOUT_DEPTH:-1} == 0 ]]; then
+                git fetch --tags origin '+refs/heads/*:refs/remotes/origin/*' "$target"
+              else
+                git fetch --no-tags --depth="${CHECKOUT_DEPTH:-1}" origin "${CHECKOUT_REF:-$target}"
+                if [[ -n ${CHECKOUT_REF:-} ]]; then target=FETCH_HEAD; fi
+              fi
+              if [[ -n ${CHECKOUT_SPARSE:-} ]]; then
+                git sparse-checkout set --no-cone --stdin <<< "$CHECKOUT_SPARSE"
+              fi
+              git checkout --detach "$target"
+          CHECKOUT
+            then
+              mv -- "$tree"/* "$dest/"
+              exit 0
+            else
+              status=$?
+              echo "::warning::Checkout attempt $attempt failed with status $status."
+            fi
+          done
+          exit "$status"
 
       - name: Setup Python and uv
         uses: ./.github/actions/setup-python-uv
@@ -348,6 +390,9 @@ jobs:
 
       - name: Host unit retire (OMN-24239)
         run: uv run --frozen pytest tests/unit/handlers/test_handler_host_unit_retire_omn24239.py -q -n 0 --no-cov
+
+      - name: Checkout time limit and retry (OMN-28732)
+        run: uv run --frozen pytest tests/ci/test_checkout_step_time_limit_and_retry.py -q
 
       - name: Caller-owned imperative guard regression (OMN-21004)
         run: uv run --frozen pytest tests/ci/test_imperative_contract_guard_caller_omn21004.py -q -n 0
@@ -715,9 +760,11 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          fetch-depth: 0
+        id: checkout
+        shell: bash
+        env:
+          CHECKOUT_DEPTH: "0"
+        run: *checkout_with_retry
 
       - name: Setup Python and uv
         uses: ./.github/actions/setup-python-uv
@@ -783,9 +830,11 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          fetch-depth: 2
+        id: checkout
+        shell: bash
+        env:
+          CHECKOUT_DEPTH: "2"
+        run: *checkout_with_retry
 
       - name: Setup Python and uv
         uses: ./.github/actions/setup-python-uv
@@ -818,7 +867,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        id: checkout
+        shell: bash
+        run: *checkout_with_retry
 
       - name: Install uv
         uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
@@ -868,7 +919,9 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        id: checkout
+        shell: bash
+        run: *checkout_with_retry
 
       - name: Detect deploy-trigger / effect-assertion changes
         id: changed
@@ -910,7 +963,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        id: checkout
+        shell: bash
+        run: *checkout_with_retry
 
       # The architecture-layer validator accepts only an attested Core source
       # checkout. Pin the input so this Infra PR has a deterministic gate
@@ -1125,7 +1180,9 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        id: checkout
+        shell: bash
+        run: *checkout_with_retry
 
       - name: Reject unallowlisted infra node handlers
         run: bash scripts/ci/reject-node-implementations.sh --all
@@ -1141,7 +1198,9 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        id: checkout
+        shell: bash
+        run: *checkout_with_retry
 
       - name: Setup Python and uv
         uses: ./.github/actions/setup-python-uv
@@ -1185,7 +1244,9 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        id: checkout
+        shell: bash
+        run: *checkout_with_retry
 
       - name: Setup Python and uv
         uses: ./.github/actions/setup-python-uv
@@ -1217,10 +1278,11 @@ jobs:
     steps:
       - name: Checkout code
         timeout-minutes: 10
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          fetch-depth: 2
-          fetch-tags: false
+        id: checkout
+        shell: bash
+        env:
+          CHECKOUT_DEPTH: "2"
+        run: *checkout_with_retry
 
       - name: Setup Python and uv
         uses: ./.github/actions/setup-python-uv
@@ -1256,7 +1318,9 @@ jobs:
     steps:
       - name: Checkout code
         if: ${{ !cancelled() }}
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        id: checkout
+        shell: bash
+        run: *checkout_with_retry
 
       - name: Setup Python and uv
         if: ${{ !cancelled() }}
@@ -1327,7 +1391,9 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        id: checkout
+        shell: bash
+        run: *checkout_with_retry
 
       - name: Install uv
         uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
@@ -1394,7 +1460,9 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        id: checkout
+        shell: bash
+        run: *checkout_with_retry
 
       - name: Setup Python and uv
         uses: ./.github/actions/setup-python-uv
@@ -1438,7 +1506,9 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        id: checkout
+        shell: bash
+        run: *checkout_with_retry
 
       - name: Validate .trivyignore expiry
         run: python3 scripts/ci/check_trivyignore_expiry.py .trivyignore
@@ -1489,9 +1559,11 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          fetch-depth: 0
+        id: checkout
+        shell: bash
+        env:
+          CHECKOUT_DEPTH: "0"
+        run: *checkout_with_retry
 
       - name: Setup Python and uv
         uses: ./.github/actions/setup-python-uv
@@ -1607,7 +1679,9 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        id: checkout
+        shell: bash
+        run: *checkout_with_retry
 
       - name: Setup Python and uv
         uses: ./.github/actions/setup-python-uv
@@ -1652,7 +1726,9 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        id: checkout
+        shell: bash
+        run: *checkout_with_retry
 
       - name: Setup Python and uv
         uses: ./.github/actions/setup-python-uv
@@ -1742,7 +1818,9 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        id: checkout
+        shell: bash
+        run: *checkout_with_retry
 
       - name: Setup Python and uv
         uses: ./.github/actions/setup-python-uv
@@ -1812,9 +1890,11 @@ jobs:
 
     steps:
       - name: Checkout omnibase_infra
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          path: omnibase_infra
+        id: checkout
+        shell: bash
+        env:
+          CHECKOUT_PATH: "omnibase_infra"
+        run: *checkout_with_retry
 
       - name: Checkout omniintelligence (sibling contracts)
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -1903,10 +1983,12 @@ jobs:
 
     steps:
       - name: Checkout omnibase_infra
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          fetch-depth: 0
-          path: omnibase_infra
+        id: checkout
+        shell: bash
+        env:
+          CHECKOUT_DEPTH: "0"
+          CHECKOUT_PATH: omnibase_infra
+        run: *checkout_with_retry
 
       - name: Checkout omniintelligence (sibling)
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -2006,7 +2088,9 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        id: checkout
+        shell: bash
+        run: *checkout_with_retry
 
       - name: Setup Python and uv
         uses: ./.github/actions/setup-python-uv
@@ -2053,7 +2137,9 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        id: checkout
+        shell: bash
+        run: *checkout_with_retry
 
       - name: Setup Python and uv
         uses: ./.github/actions/setup-python-uv
@@ -2080,7 +2166,9 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        id: checkout
+        shell: bash
+        run: *checkout_with_retry
 
       - name: Setup Python and uv
         uses: ./.github/actions/setup-python-uv
@@ -2134,7 +2222,9 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        id: checkout
+        shell: bash
+        run: *checkout_with_retry
 
       - name: Setup Python and uv
         uses: ./.github/actions/setup-python-uv
@@ -2219,7 +2309,10 @@ jobs:
     name: Contract Path Pre-Flight
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Checkout code
+        id: checkout
+        shell: bash
+        run: *checkout_with_retry
 
       - name: Verify all referenced contract paths exist
         run: |
@@ -2279,7 +2372,10 @@ jobs:
     # governs how the POLLER reads the job, and it cannot undo a `needs:`
     # cascade, which GitHub evaluates before the poller ever sees the run.
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Checkout code
+        id: checkout
+        shell: bash
+        run: *checkout_with_retry
 
       - name: Install gh CLI
         run: |
@@ -2338,9 +2434,11 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          fetch-depth: 0
+        id: checkout
+        shell: bash
+        env:
+          CHECKOUT_DEPTH: "0"
+        run: *checkout_with_retry
 
       - name: Setup Python and uv
         uses: ./.github/actions/setup-python-uv
@@ -2506,9 +2604,11 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          fetch-depth: 0
+        id: checkout
+        shell: bash
+        env:
+          CHECKOUT_DEPTH: "0"
+        run: *checkout_with_retry
 
       - name: Setup Python and uv
         uses: ./.github/actions/setup-python-uv
@@ -2803,7 +2903,9 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        id: checkout
+        shell: bash
+        run: *checkout_with_retry
 
       - name: Setup Python and uv
         uses: ./.github/actions/setup-python-uv
@@ -2842,7 +2944,9 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        id: checkout
+        shell: bash
+        run: *checkout_with_retry
 
       - name: Setup Python and uv
         uses: ./.github/actions/setup-python-uv
@@ -2952,7 +3056,9 @@ jobs:
 
       - name: Checkout code
         if: steps.decide.outputs.ratchet == 'true'
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        id: checkout
+        shell: bash
+        run: *checkout_with_retry
 
       - name: Setup Python and uv
         if: steps.decide.outputs.ratchet == 'true'
@@ -3138,22 +3244,23 @@ jobs:
 
     steps:
       - name: Checkout code (dev branch baseline)
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          ref: dev
-          sparse-checkout: |
+        id: checkout
+        shell: bash
+        env:
+          CHECKOUT_REF: refs/heads/dev
+          CHECKOUT_SPARSE: |-
             config/validation/test-failure-baseline.yaml
             scripts/check_test_failure_ratchet.py
-          sparse-checkout-cone-mode: false
+        run: *checkout_with_retry
 
       - name: Checkout PR HEAD (for scripts)
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          clean: false
-          path: pr-head
-          sparse-checkout: |
+        id: checkout_2
+        shell: bash
+        env:
+          CHECKOUT_PATH: pr-head
+          CHECKOUT_SPARSE: |-
             scripts/check_test_failure_ratchet.py
-          sparse-checkout-cone-mode: false
+        run: *checkout_with_retry
 
       - name: Install uv
         uses: astral-sh/setup-uv@v7
@@ -3405,9 +3512,11 @@ jobs:
       changed: ${{ steps.paths.outputs.changed }}
     steps:
       - name: Checkout omnibase_infra
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          fetch-depth: 0
+        id: checkout
+        shell: bash
+        env:
+          CHECKOUT_DEPTH: "0"
+        run: *checkout_with_retry
 
       - name: Diff against the base
         id: paths
@@ -3487,7 +3596,9 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Checkout repo
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        id: checkout
+        shell: bash
+        run: *checkout_with_retry
 
       - name: Every reconciler proves movement by reading the surface back
         run: python3 scripts/check_reconciler_movement_proof.py
@@ -3519,7 +3630,9 @@ jobs:
 
     steps:
       - name: Checkout repo
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        id: checkout
+        shell: bash
+        run: *checkout_with_retry
 
       - name: Checkout omnibase_core
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -3564,7 +3677,9 @@ jobs:
 
     steps:
       - name: Checkout omnibase_infra
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        id: checkout
+        shell: bash
+        run: *checkout_with_retry
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -3627,7 +3742,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        id: checkout
+        shell: bash
+        run: *checkout_with_retry
       - name: Set up Python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
@@ -3674,9 +3791,11 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          fetch-depth: 0
+        id: checkout
+        shell: bash
+        env:
+          CHECKOUT_DEPTH: "0"
+        run: *checkout_with_retry
       - name: Set up Python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
@@ -3854,10 +3973,11 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: Checkout enforcement source
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          fetch-depth: 0
-          persist-credentials: false
+        id: checkout
+        shell: bash
+        env:
+          CHECKOUT_DEPTH: "0"
+        run: *checkout_with_retry
 
       # OMN-16373: CROSS_REPO_PAT retirement. continue-on-error because
       # fork-triggered pull_request runs receive no org secrets (App id/key
@@ -4276,7 +4396,9 @@ jobs:
       LLM_ENDPOINT_CIDR_ALLOWLIST: "10.0.0.0/8"
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        id: checkout
+        shell: bash
+        run: *checkout_with_retry
 
       - name: Setup Python and uv
         uses: ./.github/actions/setup-python-uv
@@ -4308,9 +4430,11 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          fetch-depth: 0
+        id: checkout
+        shell: bash
+        env:
+          CHECKOUT_DEPTH: "0"
+        run: *checkout_with_retry
       - name: Set up Python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
@@ -4420,9 +4544,11 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          fetch-depth: 0
+        id: checkout
+        shell: bash
+        env:
+          CHECKOUT_DEPTH: "0"
+        run: *checkout_with_retry
       - name: Set up Python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
@@ -4458,9 +4584,9 @@ jobs:
       OVERLAY_HOME_CHECKOUT: .overlay-home-main
     steps:
       - name: Checkout this pull request
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          persist-credentials: false
+        id: checkout
+        shell: bash
+        run: *checkout_with_retry
       - name: Refuse an unset or malformed overlay home name
         run: |
           set -euo pipefail
@@ -4514,9 +4640,11 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          fetch-depth: 0
+        id: checkout
+        shell: bash
+        env:
+          CHECKOUT_DEPTH: "0"
+        run: *checkout_with_retry
       - name: Set up Python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
@@ -4590,9 +4718,11 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          fetch-depth: 0
+        id: checkout
+        shell: bash
+        env:
+          CHECKOUT_DEPTH: "0"
+        run: *checkout_with_retry
       - name: Set up Python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
@@ -4684,9 +4814,11 @@ jobs:
     timeout-minutes: 45
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          fetch-depth: 0
+        id: checkout
+        shell: bash
+        env:
+          CHECKOUT_DEPTH: "0"
+        run: *checkout_with_retry
       - name: Set up Python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
@@ -4847,7 +4979,9 @@ jobs:
           exit 1
 
       - name: Checkout (gate script)
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        id: checkout
+        shell: bash
+        run: *checkout_with_retry
       - name: Poll run jobs and compute fail-closed CI Summary verdict
         working-directory: ${{ github.workspace }}
         env:
@@ -5060,7 +5194,9 @@ jobs:
       contents: read
     steps:
       - name: Checkout (gate script)
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        id: checkout
+        shell: bash
+        run: *checkout_with_retry
 
       # OMN-14909 (CI-01, plan §3.C5) — REPORT-ONLY cascade reason-graph.
       # It now runs as its own job after the CI Summary verdict, so it cannot
@@ -5135,9 +5271,11 @@ jobs:
 
     steps:
       - name: Checkout omnibase_infra
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          path: omnibase_infra
+        id: checkout
+        shell: bash
+        env:
+          CHECKOUT_PATH: omnibase_infra
+        run: *checkout_with_retry
 
       - name: Checkout omniintelligence (sibling)
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -5268,7 +5406,9 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        id: checkout
+        shell: bash
+        run: *checkout_with_retry
 
       - name: Setup Python and uv
         uses: ./.github/actions/setup-python-uv
@@ -5335,7 +5475,9 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        id: checkout
+        shell: bash
+        run: *checkout_with_retry
 
       - name: Setup Python and uv
         uses: ./.github/actions/setup-python-uv
@@ -5436,7 +5578,9 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        id: checkout
+        shell: bash
+        run: *checkout_with_retry
 
       - name: Setup Python and uv
         uses: ./.github/actions/setup-python-uv
@@ -5511,7 +5655,9 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        id: checkout
+        shell: bash
+        run: *checkout_with_retry
 
       - name: Setup Python and uv
         uses: ./.github/actions/setup-python-uv
@@ -5543,9 +5689,12 @@ jobs:
     name: Writer-Migration Coupling Check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          fetch-depth: 0
+      - name: Checkout code
+        id: checkout
+        shell: bash
+        env:
+          CHECKOUT_DEPTH: "0"
+        run: *checkout_with_retry
 
       - name: Setup Python and uv
         uses: ./.github/actions/setup-python-uv
@@ -5577,9 +5726,12 @@ jobs:
     name: Node Migration Declaration Check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          fetch-depth: 0
+      - name: Checkout code
+        id: checkout
+        shell: bash
+        env:
+          CHECKOUT_DEPTH: "0"
+        run: *checkout_with_retry
 
       - name: Setup Python and uv
         uses: ./.github/actions/setup-python-uv
@@ -5708,7 +5860,10 @@ jobs:
           --health-retries 10
 
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Checkout code
+        id: checkout
+        shell: bash
+        run: *checkout_with_retry
 
       - name: Setup Python and uv
         uses: ./.github/actions/setup-python-uv
@@ -6154,7 +6309,10 @@ jobs:
           echo "port=${port}" >> "$GITHUB_OUTPUT"
           echo "Postgres healthy on published host port ${port}."
 
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Checkout code
+        id: checkout
+        shell: bash
+        run: *checkout_with_retry
 
       - name: Setup Python and uv
         uses: ./.github/actions/setup-python-uv
@@ -6402,7 +6560,10 @@ jobs:
           echo "Postgres ready on host port ${port}."
 
       # OMN-20543: checked out here so the local action below exists.
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Checkout code
+        id: checkout
+        shell: bash
+        run: *checkout_with_retry
 
       - name: Resolve the interface this runner reaches published ports on
         id: service_host
@@ -6610,9 +6771,12 @@ jobs:
     # OMNI_RUNNER_SELECTOR_V1 — trusted CI defaults to ubuntu-latest; public forks default to ubuntu-latest
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          fetch-depth: 0
+      - name: Checkout code
+        id: checkout
+        shell: bash
+        env:
+          CHECKOUT_DEPTH: "0"
+        run: *checkout_with_retry
       - name: Setup Python and uv
         uses: ./.github/actions/setup-python-uv
         with:

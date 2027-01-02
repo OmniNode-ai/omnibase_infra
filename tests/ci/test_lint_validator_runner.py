@@ -516,8 +516,10 @@ def test_plugin_daemon_ci_yml_step_uses_the_scope_and_a_depth_two_checkout() -> 
     )
     steps = job["steps"]
     checkout = steps[0]
-    assert str(checkout.get("uses", "")).startswith("actions/checkout@")
-    assert checkout.get("with", {}).get("fetch-depth") == 2
+    assert checkout["id"] == "checkout"
+    assert checkout["run"] == workflow["jobs"]["lockfile-cve-scan"]["steps"][0]["run"]
+    assert checkout["env"] == {"CHECKOUT_DEPTH": "2"}
+    assert "if" not in checkout and "continue-on-error" not in checkout
     guard = [s for s in steps if "no-plugin-daemon-classes" in str(s.get("run", ""))]
     assert len(guard) == 1, (
         "the Plugin* guard step must exist exactly once and always run"
