@@ -40,7 +40,6 @@ from omnibase_core.models.nodes.package_announce.model_node_announce_policy impo
 from omnibase_core.validation.validator_fsm_analysis import analyze_fsm
 from omnibase_infra.handlers.handler_package_announcer import (
     HandlerPackageAnnouncer,
-    announcer_identity,
     build_catalog_direct,
     load_boot_runtime_config,
     read_package_inventory,
@@ -51,6 +50,7 @@ from omnibase_infra.models.node_announce.model_node_announcement_topic import (
 )
 from omnibase_infra.models.node_announce.model_package_announce_request import (
     ModelPackageAnnounceRequest,
+    announcer_identity,
 )
 from omnibase_infra.models.node_announce.model_package_announce_result import (
     ModelPackageAnnounceResult,

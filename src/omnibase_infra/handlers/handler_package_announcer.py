@@ -19,7 +19,6 @@ same on the in-memory bus, on a recording bus and on a real broker (plan 3.11.3)
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import importlib.resources
 import inspect
 import logging
@@ -68,6 +67,7 @@ from omnibase_infra.models.node_announce.model_node_announcement_topic import (
 )
 from omnibase_infra.models.node_announce.model_package_announce_request import (
     ModelPackageAnnounceRequest,
+    workload_announcer_id,
 )
 from omnibase_infra.models.node_announce.model_package_announce_result import (
     ModelPackageAnnounceResult,
@@ -332,12 +332,6 @@ def read_package_inventory(
     )
 
 
-def announcer_identity(namespace: str) -> UUID:
-    """A stable announcer id for a named announcer, so a restart keeps its identity."""
-    digest = hashlib.sha256(namespace.encode("utf-8")).digest()
-    return UUID(bytes=digest[:16], version=5)
-
-
 def build_announcements(
     inventory: ModelPackageInventory, request: ModelPackageAnnounceRequest
 ) -> tuple[ModelNodeAnnouncement, ...]:
@@ -421,7 +415,7 @@ def local_announce_request(
     """The request of a caller that binds no overlay: Tier 0, this process, generation 1."""
     return ModelPackageAnnounceRequest(
         topic=ModelNodeAnnouncementTopic.suffix_for(workload),
-        announcer_id=announcer_identity(f"omnibase_infra.package_announcer.{workload}"),
+        announcer_id=workload_announcer_id(workload),
         generation=1,
         announced_at=datetime.now(UTC),
         active_packages=active_packages,
@@ -604,7 +598,6 @@ async def run_boot_step0(
 __all__ = [
     "ENTRY_POINT_GROUP",
     "HandlerPackageAnnouncer",
-    "announcer_identity",
     "apply_announcement",
     "build_announcements",
     "build_catalog_direct",

@@ -14,9 +14,9 @@ class ModelPrebuiltManifestStamp(BaseModel):
     ``(entry point, distribution, version)``, active or not. ``contract_hashes`` is
     ``(contract path, canonical content hash)`` for every contract the build read.
     ``active_packages`` and ``gateway_cloud_mirroring`` are the two environment
-    switches the discovery skip predicates read, and ``workload`` names the announcer
-    identity the catalog carries, so a manifest built under one setting is never
-    served under another.
+    switches the discovery skip predicates read, so a manifest built under one setting is
+    never served under another. ``workload`` names the announcer identity the catalog
+    carries; a runtime of another workload reads the file under its own identity.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")

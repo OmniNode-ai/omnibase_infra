@@ -24,6 +24,8 @@ requirements:
         statement: "AC6: the lab measurement of boot step 0 plus discovery time before and after is in the PR body under a section headed Measured boot, with the host, the source refs, the parse counts and a UTC read time -- falsifier: onex scm pr-view of the PR shows no section headed Measured boot holding before and after seconds, before and after yaml parse counts and a UTC read time"
       - id: AC7
         statement: "AC7: the health gate, the boot guard, the compose wait and the compose start period are unchanged, and no baselined file grows -- falsifier: git diff origin/dev --stat on the branch lists no health gate setting, no boot guard file and no compose file, and uv run pytest tests -q -k file_shape passes"
+      - id: AC8
+        statement: "AC8: a runtime of any profile, not only main, serves the image's one prebuilt file under its own announcer id, parses no contract, and still falls back when a distribution or a contract differs -- falsifier: uv run pytest tests/unit/runtime/test_prebuilt_manifest_omn26361.py -q -k every_workload fails at origin/dev and passes on the branch"
 evidence_requirements:
   - kind: tests
     description: The prebuilt manifest regressions in tests/unit/runtime/test_prebuilt_manifest_omn26361.py.
@@ -91,6 +93,14 @@ dod_evidence:
         cwd: .
       - check_type: test_passes
         check_value: uv run --frozen pytest tests/ci/test_canonical_file_shape_ratchet_omn21523.py -q --no-cov -n 0 -p no:randomly
+        cwd: .
+  - id: dod-omn26361-ac8-every-workload
+    description: The file built as main gives effects, workers and tenant-projection the catalog and manifest each would have built itself, with zero contract YAML reads; an edited contract still makes effects fall back.
+    source: manual
+    binds_ac: [AC8]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/test_prebuilt_manifest_omn26361.py -k "every_workload or another_workload" -q --no-cov -n 0 -p no:randomly
         cwd: .
   - id: dod-omn26361-deploy-prebuilt-file-in-image
     description: >-

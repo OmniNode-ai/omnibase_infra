@@ -34,7 +34,6 @@ from omnibase_core.protocols.services.protocol_announce_bus import ProtocolAnnou
 from omnibase_infra.handlers.handler_package_announcer import (
     ENTRY_POINT_GROUP,
     HandlerPackageAnnouncer,
-    announcer_identity,
     load_boot_runtime_config,
 )
 from omnibase_infra.models.node_announce.model_node_announcement_topic import (
@@ -42,6 +41,7 @@ from omnibase_infra.models.node_announce.model_node_announcement_topic import (
 )
 from omnibase_infra.models.node_announce.model_package_announce_request import (
     ModelPackageAnnounceRequest,
+    announcer_identity,
 )
 from omnibase_infra.runtime.auto_wiring.discovery import discover_contracts
 from omnibase_infra.utils.util_runtime_packages import (

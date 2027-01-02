@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from datetime import datetime
 from uuid import UUID
 
@@ -12,6 +13,17 @@ from pydantic import BaseModel, ConfigDict, Field
 from omnibase_core.models.nodes.package_announce.model_node_announce_policy import (
     ModelNodeAnnouncePolicy,
 )
+
+
+def announcer_identity(namespace: str) -> UUID:
+    """A stable announcer id for a named announcer, so a restart keeps its identity."""
+    digest = hashlib.sha256(namespace.encode("utf-8")).digest()
+    return UUID(bytes=digest[:16], version=5)
+
+
+def workload_announcer_id(workload: str) -> UUID:
+    """The announcer id of one workload's own boot step 0."""
+    return announcer_identity(f"omnibase_infra.package_announcer.{workload}")
 
 
 class ModelPackageAnnounceRequest(BaseModel):

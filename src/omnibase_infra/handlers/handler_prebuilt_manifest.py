@@ -15,6 +15,11 @@ the caller falls back to the announce-and-discover path.
 A package that is not baked into the image is not in the file. It announces at
 runtime and :func:`merge_runtime_announcements` folds those announcements into the
 loaded catalog with the catalog's own ``apply``, the fold the boot step uses.
+
+One file serves every workload of the image. What a workload puts into it is one
+value, its announcer id, so a runtime of another workload than the build's reads the
+file under its own id; before that only main's boot used the file, and the effects
+runtime built the same catalog again on every start (188 s on 2026-12-26).
 """
 
 from __future__ import annotations
@@ -36,6 +41,9 @@ from omnibase_infra.enums import EnumHandlerType, EnumHandlerTypeCategory
 from omnibase_infra.models.node_announce.model_boot_clock import ModelBootClock
 from omnibase_infra.models.node_announce.model_boot_node_catalog import (
     ModelBootNodeCatalog,
+)
+from omnibase_infra.models.node_announce.model_package_announce_request import (
+    workload_announcer_id,
 )
 from omnibase_infra.models.node_announce.model_package_announce_result import (
     ModelPackageAnnounceResult,
@@ -152,6 +160,23 @@ def stamp_of(
     )
 
 
+def _read_for_workload(path: Path, workload: str) -> ModelPrebuiltNodeManifest:
+    """The file's content as the image build would have written it for ``workload``."""
+    raw = path.read_text(encoding="utf-8")
+    prebuilt = ModelPrebuiltNodeManifest.model_validate_json(raw)
+    built_for = prebuilt.stamp.workload
+    if built_for == workload:
+        return prebuilt
+    prebuilt = ModelPrebuiltNodeManifest.model_validate_json(
+        raw.replace(
+            str(workload_announcer_id(built_for)), str(workload_announcer_id(workload))
+        )
+    )
+    return prebuilt.model_copy(
+        update={"stamp": prebuilt.stamp.model_copy(update={"workload": workload})}
+    )
+
+
 class HandlerPrebuiltManifest:
     """Read the prebuilt node manifest and say whether its stamp still holds."""
 
@@ -169,9 +194,7 @@ class HandlerPrebuiltManifest:
         if not request.path.is_file():
             return ModelPrebuiltManifestResult(reason="absent")
         try:
-            prebuilt = ModelPrebuiltNodeManifest.model_validate_json(
-                request.path.read_bytes()
-            )
+            prebuilt = _read_for_workload(request.path, request.workload)
         except (OSError, ValidationError, ValueError) as exc:
             return ModelPrebuiltManifestResult(
                 reason=f"unreadable:{type(exc).__name__}"
