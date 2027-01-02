@@ -62,17 +62,20 @@ def _db_rows(rows: list[dict[str, object]]) -> MagicMock:
 
 
 @pytest.mark.parametrize(
-    ("held_by_another", "errors"),
-    [([{"held_by_another": 1}], 1), ([], 0)],
+    ("stored_at_position", "errors"),
+    [
+        ([{"at_position": 1, "same_record": False}], 1),
+        ([{"at_position": 1, "same_record": True}], 0),
+    ],
     ids=["another-record-holds-the-position", "the-same-record-again"],
 )
 @pytest.mark.asyncio
 async def test_only_a_lost_record_is_a_handler_error(
-    held_by_another: list[dict[str, object]], errors: int
+    stored_at_position: list[dict[str, object]], errors: int
 ) -> None:
     append = HandlerLedgerAppend(ModelONEXContainer(), "postgresql://unused")
     append._db_handler = MagicMock(
-        execute=AsyncMock(side_effect=[_db_rows([]), _db_rows(held_by_another)])
+        execute=AsyncMock(side_effect=[_db_rows([]), _db_rows(stored_at_position)])
     )
     append._initialized = True
     callback = _make_raw_event_projection_callback(

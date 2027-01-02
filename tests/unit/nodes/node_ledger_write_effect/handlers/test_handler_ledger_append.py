@@ -233,8 +233,13 @@ class TestHandlerLedgerAppendDuplicateDetection:
     async def test_duplicate_event_returns_no_entry_id(self) -> None:
         """When RETURNING produces no rows (ON CONFLICT), result has duplicate=True."""
         handler, db_handler = make_handler_with_mock_db()
-        # Empty rows = ON CONFLICT DO NOTHING was triggered
-        db_handler.execute = AsyncMock(return_value=make_db_result(rows=[]))
+        # Empty rows = ON CONFLICT DO NOTHING was triggered; proof confirms same record
+        db_handler.execute = AsyncMock(
+            side_effect=[
+                make_db_result(rows=[]),
+                make_db_result(rows=[{"at_position": 1, "same_record": True}]),
+            ]
+        )
 
         payload = make_minimal_payload()
         result = await handler.append(payload)
@@ -248,7 +253,12 @@ class TestHandlerLedgerAppendDuplicateDetection:
     async def test_duplicate_preserves_topic_partition_offset(self) -> None:
         """Duplicate result carries original topic/partition/offset for tracing."""
         handler, db_handler = make_handler_with_mock_db()
-        db_handler.execute = AsyncMock(return_value=make_db_result(rows=[]))
+        db_handler.execute = AsyncMock(
+            side_effect=[
+                make_db_result(rows=[]),
+                make_db_result(rows=[{"at_position": 1, "same_record": True}]),
+            ]
+        )
 
         payload = make_minimal_payload(
             topic="prod.orders.v2", partition=3, kafka_offset=999
@@ -456,7 +466,12 @@ class TestHandlerLedgerAppendHandle:
     async def test_handle_coerces_dict_payload(self) -> None:
         """handle() validates a raw dict payload into ModelPayloadLedgerAppend."""
         handler, db_handler = make_handler_with_mock_db()
-        db_handler.execute = AsyncMock(return_value=make_db_result(rows=[]))
+        db_handler.execute = AsyncMock(
+            side_effect=[
+                make_db_result(rows=[]),
+                make_db_result(rows=[{"at_position": 1, "same_record": True}]),
+            ]
+        )
 
         envelope = MagicMock()
         envelope.payload = {
@@ -478,7 +493,12 @@ class TestHandlerLedgerAppendHandle:
     async def test_handle_propagates_envelope_correlation_id(self) -> None:
         """handle() copies correlation_id from the envelope onto the output."""
         handler, db_handler = make_handler_with_mock_db()
-        db_handler.execute = AsyncMock(return_value=make_db_result(rows=[]))
+        db_handler.execute = AsyncMock(
+            side_effect=[
+                make_db_result(rows=[]),
+                make_db_result(rows=[{"at_position": 1, "same_record": True}]),
+            ]
+        )
 
         correlation_id = uuid4()
         envelope = MagicMock()
@@ -496,7 +516,9 @@ class TestHandlerLedgerAppendHandle:
     ) -> None:
         """handle() never leaves correlation_id unset — it defaults to a fresh UUID."""
         handler, db_handler = make_handler_with_mock_db()
-        db_handler.execute = AsyncMock(return_value=make_db_result(rows=[]))
+        db_handler.execute = AsyncMock(
+            return_value=make_db_result(rows=[{"ledger_entry_id": str(uuid4())}])
+        )
 
         envelope = MagicMock()
         envelope.payload = make_minimal_payload(correlation_id=None)
@@ -587,6 +609,155 @@ class TestHandlerLedgerAppendHandle:
 
 
 # =============================================================================
+# Duplicate Needs Proof Tests
+# =============================================================================
+
+
+class TestHandlerLedgerAppendDuplicateNeedsProof:
+    """An empty insert is a duplicate only when the proof query proves it."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.unit
+    async def test_duplicate_needs_proof_no_result(self) -> None:
+        handler, db_handler = make_handler_with_mock_db()
+        none_wrapper = MagicMock()
+        none_wrapper.result = None
+        db_handler.execute = AsyncMock(
+            side_effect=[make_db_result(rows=[]), none_wrapper]
+        )
+        with pytest.raises(
+            RuntimeHostError, match="whether it is a duplicate could not be read"
+        ):
+            await handler.append(make_minimal_payload())
+
+    @pytest.mark.asyncio
+    @pytest.mark.unit
+    async def test_duplicate_needs_proof_no_row(self) -> None:
+        handler, db_handler = make_handler_with_mock_db()
+        db_handler.execute = AsyncMock(
+            side_effect=[make_db_result(rows=[]), make_db_result(rows=[])]
+        )
+        with pytest.raises(
+            RuntimeHostError, match="whether it is a duplicate could not be read"
+        ):
+            await handler.append(make_minimal_payload())
+
+    @pytest.mark.asyncio
+    @pytest.mark.unit
+    async def test_duplicate_needs_proof_two_rows(self) -> None:
+        handler, db_handler = make_handler_with_mock_db()
+        db_handler.execute = AsyncMock(
+            side_effect=[
+                make_db_result(rows=[]),
+                make_db_result(
+                    rows=[
+                        {"at_position": 1, "same_record": True},
+                        {"at_position": 1, "same_record": True},
+                    ]
+                ),
+            ]
+        )
+        with pytest.raises(
+            RuntimeHostError, match="whether it is a duplicate could not be read"
+        ):
+            await handler.append(make_minimal_payload())
+
+    @pytest.mark.asyncio
+    @pytest.mark.unit
+    async def test_duplicate_needs_proof_same_record_is_duplicate(self) -> None:
+        handler, db_handler = make_handler_with_mock_db()
+        db_handler.execute = AsyncMock(
+            side_effect=[
+                make_db_result(rows=[]),
+                make_db_result(rows=[{"at_position": 1, "same_record": True}]),
+            ]
+        )
+        result = await handler.append(make_minimal_payload())
+        assert result.duplicate is True
+        assert result.ledger_entry_id is None
+
+    @pytest.mark.asyncio
+    @pytest.mark.unit
+    async def test_duplicate_needs_proof_other_record_at_position_is_error(
+        self,
+    ) -> None:
+        handler, db_handler = make_handler_with_mock_db()
+        db_handler.execute = AsyncMock(
+            side_effect=[
+                make_db_result(rows=[]),
+                make_db_result(rows=[{"at_position": 1, "same_record": False}]),
+            ]
+        )
+        with pytest.raises(
+            RuntimeHostError, match="another record holds its broker position"
+        ):
+            await handler.append(make_minimal_payload())
+
+    @pytest.mark.asyncio
+    @pytest.mark.unit
+    async def test_duplicate_needs_proof_no_record_at_position_is_error(self) -> None:
+        handler, db_handler = make_handler_with_mock_db()
+        db_handler.execute = AsyncMock(
+            side_effect=[
+                make_db_result(rows=[]),
+                make_db_result(rows=[{"at_position": 0, "same_record": False}]),
+            ]
+        )
+        with pytest.raises(
+            RuntimeHostError, match="no record holds its broker position"
+        ):
+            await handler.append(make_minimal_payload())
+
+    @pytest.mark.asyncio
+    @pytest.mark.unit
+    async def test_duplicate_needs_proof_error_names_position(self) -> None:
+        handler, db_handler = make_handler_with_mock_db()
+        db_handler.execute = AsyncMock(
+            side_effect=[
+                make_db_result(rows=[]),
+                make_db_result(rows=[{"at_position": 0, "same_record": False}]),
+            ]
+        )
+        with pytest.raises(RuntimeHostError) as excinfo:
+            await handler.append(
+                make_minimal_payload(topic="t.v1", partition=2, kafka_offset=7)
+            )
+        message = str(excinfo.value)
+        assert "topic=t.v1" in message
+        assert "partition=2" in message
+        assert "offset=7" in message
+
+    @pytest.mark.asyncio
+    @pytest.mark.unit
+    async def test_duplicate_needs_proof_stored_event_asks_database_once(self) -> None:
+        handler, db_handler = make_handler_with_mock_db()
+        db_handler.execute = AsyncMock(
+            return_value=make_db_result(rows=[{"ledger_entry_id": str(uuid4())}])
+        )
+        result = await handler.append(make_minimal_payload())
+        assert result.duplicate is False
+        assert db_handler.execute.await_count == 1
+
+    @pytest.mark.asyncio
+    @pytest.mark.unit
+    async def test_duplicate_needs_proof_second_question_carries_position_and_bytes(
+        self,
+    ) -> None:
+        handler, db_handler = make_handler_with_mock_db()
+        db_handler.execute = AsyncMock(
+            side_effect=[
+                make_db_result(rows=[]),
+                make_db_result(rows=[{"at_position": 1, "same_record": True}]),
+            ]
+        )
+        await handler.append(
+            make_minimal_payload(topic="t.v1", partition=2, kafka_offset=7)
+        )
+        params = db_handler.execute.await_args_list[1].args[0]["payload"]["parameters"]
+        assert params == ["t.v1", 2, 7, b"Hello World"]
+
+
+# =============================================================================
 # DB Result Guard Tests
 # =============================================================================
 
@@ -620,4 +791,5 @@ __all__ = [
     "TestHandlerLedgerAppendProtocolCompliance",
     "TestHandlerLedgerAppendHandle",
     "TestHandlerLedgerAppendDbResultGuard",
+    "TestHandlerLedgerAppendDuplicateNeedsProof",
 ]

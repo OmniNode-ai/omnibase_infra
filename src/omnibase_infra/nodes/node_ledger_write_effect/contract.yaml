@@ -136,8 +136,10 @@ io_operations:
       - topic: "str"
       - partition: "int"
       - kafka_offset: "int"
-    # Idempotent: ON CONFLICT DO NOTHING with no named target. The same bytes at
-    # the same position return duplicate=True; other bytes there are an error.
+    # Idempotent: ON CONFLICT DO NOTHING with no named target. An insert that
+    # wrote nothing returns duplicate=True only when a follow-up query finds the
+    # same bytes stored at (topic, partition, kafka_offset). Other bytes there,
+    # no record there, or a query without exactly one answer row are errors.
     idempotent: true
   - operation: "ledger.query"
     description: "Query events from the audit ledger by various criteria"
@@ -234,7 +236,7 @@ error_handling:
       recoverable: false
       retry_strategy: "none"
     - name: "RuntimeHostError"
-      description: "Another record holds the broker position, so this one was not stored: the broker lost its log and issues offsets again"
+      description: "An insert wrote nothing and the same record is not proven stored, so the event is not counted as a duplicate: another record holds the broker position (the broker lost its log and issues offsets again), no record holds it, or the proof query gave no answer. The message names topic, partition and offset"
       recoverable: false
       retry_strategy: "none"
 # Health check configuration

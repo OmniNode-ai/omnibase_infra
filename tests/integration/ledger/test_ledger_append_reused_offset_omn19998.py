@@ -97,3 +97,42 @@ async def test_a_runtime_built_before_the_change_still_writes(
     assert keys == 2
     assert written is not None
     assert repeat is None
+
+
+@pytest.mark.asyncio
+async def test_duplicate_needs_proof(
+    ledger_append_handler: HandlerLedgerAppend,
+    make_ledger_payload: Callable[..., Any],
+    cleanup_event_ledger: list[UUID | None],
+    postgres_pool: asyncpg.Pool,
+) -> None:
+    """A blocked insert with nothing at its position is not a duplicate."""
+    index = "duplicate_needs_proof_event_type_idx"
+    async with postgres_pool.acquire() as conn:
+        await conn.execute(f"CREATE UNIQUE INDEX {index} ON event_ledger (event_type)")
+    try:
+        first_offset = int(uuid4().int % (2**62))
+        second_offset = int(uuid4().int % (2**62))
+        first = make_ledger_payload(
+            kafka_offset=first_offset, event_value=_value(b"first"), event_type="x"
+        )
+        second = make_ledger_payload(
+            kafka_offset=second_offset, event_value=_value(b"second"), event_type="x"
+        )
+        stored = await ledger_append_handler.append(first)
+        cleanup_event_ledger.append(stored.ledger_entry_id)
+        assert stored.duplicate is False
+        with pytest.raises(
+            RuntimeHostError, match="no record holds its broker position"
+        ):
+            await ledger_append_handler.append(second)
+        async with postgres_pool.acquire() as conn:
+            count = await conn.fetchval(
+                "SELECT count(*) FROM event_ledger WHERE event_type = $1", "x"
+            )
+        assert count == 1
+        repeat = await ledger_append_handler.append(first)
+        assert repeat.duplicate is True
+    finally:
+        async with postgres_pool.acquire() as conn:
+            await conn.execute(f"DROP INDEX IF EXISTS {index}")
