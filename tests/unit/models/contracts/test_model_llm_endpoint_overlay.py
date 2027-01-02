@@ -427,3 +427,46 @@ def test_overlay_home_ref_equals_the_node_contract_ref() -> None:
     overlay_home = contract["config"]["overlay_home_lane_env"]
     assert overlay_home["ref"] == OVERLAY_HOME_REF
     assert overlay_home["overlay_path"] == "overlays/runtime_lane_env/overlay.yaml"
+
+
+# ---------------------------------------------------------------------------
+# endpoint_models
+# ---------------------------------------------------------------------------
+
+
+def _overlay(**kwargs: object) -> ModelLlmEndpointOverlay:
+    data: dict[str, object] = {
+        "schema_version": 1,
+        "endpoint_urls": {"embeddings-201": _SYNTHETIC_ADDRESS},
+    }
+    data.update(kwargs)
+    return ModelLlmEndpointOverlay.model_validate(data)
+
+
+def test_endpoint_models_absent_defaults_to_empty_dict() -> None:
+    assert _overlay().endpoint_models == {}
+
+
+def test_endpoint_models_valid() -> None:
+    overlay = _overlay(endpoint_models={"embeddings-201": "vendor/embed-model"})
+    assert overlay.endpoint_models == {"embeddings-201": "vendor/embed-model"}
+
+
+def test_endpoint_models_unknown_slot_refused() -> None:
+    with pytest.raises(Exception, match="'unknown-slot' is not a key of endpoint_urls"):
+        _overlay(endpoint_models={"unknown-slot": "vendor/embed-model"})
+
+
+def test_endpoint_models_empty_value_refused() -> None:
+    with pytest.raises(Exception, match="'embeddings-201' must be a non-empty"):
+        _overlay(endpoint_models={"embeddings-201": ""})
+
+
+def test_endpoint_models_value_with_whitespace_refused() -> None:
+    with pytest.raises(Exception, match="'embeddings-201' must be a non-empty"):
+        _overlay(endpoint_models={"embeddings-201": "vendor/embed model"})
+
+
+def test_unknown_top_level_key_still_refused() -> None:
+    with pytest.raises(Exception, match="unknown_top_level"):
+        _overlay(unknown_top_level="x")

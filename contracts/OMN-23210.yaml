@@ -1,0 +1,44 @@
+# SPDX-FileCopyrightText: 2026 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: 1.0.0
+ticket_id: OMN-23210
+title: The llm_endpoints settings document can name the model each slot serves
+summary: >-
+  ModelLlmEndpointOverlay accepts an optional endpoint_models map of slot id to model id. A document without it stays valid, and a slot that has no address, or an empty or spaced model id, is refused by name. This change delivers AC12 only. The daily job that installs the package and reads the field (AC11) is a separate change in another repository.
+delivers: [AC12]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn23210-endpoint-model-field
+    statement: The llm_endpoints overlay reader accepts and checks a model id per slot.
+    acceptance:
+      - id: AC12
+        statement: >-
+          AC12: isolated: the llm_endpoints overlay reader accepts a declared endpoint_models map and refuses an endpoint model entry it cannot read, by name -- falsifier: `uv run pytest tests/unit/models/contracts/test_model_llm_endpoint_overlay.py -q` fails at the merge base and passes on the change
+evidence_requirements:
+  - kind: tests
+    description: The overlay reader tests pass at the pushed head.
+    command: uv run --frozen pytest tests/unit/models/contracts/test_model_llm_endpoint_overlay.py -q --no-cov
+context:
+  ac_binding_provenance:
+    dod-omn23210-endpoint-model-field:
+      - label: AC12
+        criterion_hash: a9d8c30621b84fc0a7b4dce79cdcf210daf201fc520208a560437f3a8757597f
+        proposed_by: lane=q-fix7084-1455
+        accepted_by: lane=q-rd7084-0803
+        accepted_at: "2026-12-29T14:00:13Z"
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+dod_evidence:
+  - id: dod-omn23210-endpoint-model-field
+    description: >-
+      AC12: the llm_endpoints overlay reader accepts a declared endpoint_models map and refuses an entry it cannot read, naming the slot. The reader tests pass at the head, and the endpoint_models cases fail at the merge base.
+    source: manual
+    binds_ac: [AC12]
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/models/contracts/test_model_llm_endpoint_overlay.py -q --no-cov
+        cwd: ${OMNI_HOME}/omnibase_infra

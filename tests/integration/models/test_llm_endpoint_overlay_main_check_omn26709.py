@@ -26,8 +26,10 @@ import yaml
 from omnibase_core.validators.no_unguarded_git_subprocess import scrub_git_location_env
 from omnibase_infra.models.contracts.model_llm_endpoint_env_file import load_endpoints
 from omnibase_infra.models.contracts.model_llm_endpoint_overlay import (
+    OVERLAY_HOME_REF,
     OVERLAY_HOME_RELPATH,
     ModelLlmEndpointOverlay,
+    resolve_overlay_endpoints,
 )
 
 pytestmark = pytest.mark.integration
@@ -67,14 +69,18 @@ def _git(*args: str, cwd: Path) -> None:
     )
 
 
-def _overlay_main(tmp_path: Path, urls: dict[str, str]) -> Path:
+def _overlay_main(
+    tmp_path: Path,
+    urls: dict[str, str],
+    models: dict[str, str] | None = None,
+) -> Path:
+    document: dict[str, object] = {"schema_version": 1, "endpoint_urls": urls}
+    if models is not None:
+        document["endpoint_models"] = models
     repo = tmp_path / "overlay-home"
     overlay_file = repo / OVERLAY_HOME_RELPATH
     overlay_file.parent.mkdir(parents=True)
-    overlay_file.write_text(
-        yaml.safe_dump({"schema_version": 1, "endpoint_urls": urls}),
-        encoding="utf-8",
-    )
+    overlay_file.write_text(yaml.safe_dump(document), encoding="utf-8")
     _git("init", "-b", "main", cwd=repo)
     _git("config", "user.name", "test", cwd=repo)
     _git("config", "user.email", "test@example.com", cwd=repo)
@@ -140,3 +146,36 @@ def test_unreadable_clone_is_refused_not_clean(tmp_path: Path) -> None:
         overlay_main_missing_slots(
             load_endpoints(_CONTRACT), tmp_path / "absent", "main"
         )
+
+
+def _home_clone_environ(repo: Path) -> dict[str, str]:
+    """The environment that points the reader at ``repo`` as the overlay home."""
+    _git("update-ref", f"refs/remotes/{OVERLAY_HOME_REF}", "HEAD", cwd=repo)
+    return {"DEPLOY_AGENT_OVERLAY_HOME_CLONE": str(repo)}
+
+
+def test_endpoint_models_are_read_from_the_overlay_home_clone(tmp_path: Path) -> None:
+    models = {"coder-5090": "vendor/coder-model"}
+    repo = _overlay_main(
+        tmp_path, dict.fromkeys(_FLAGGED, "http://192.0.2.10:8100"), models
+    )
+    environ = _home_clone_environ(repo)
+
+    overlay = ModelLlmEndpointOverlay.read(environ)
+    resolved = resolve_overlay_endpoints(load_endpoints(_CONTRACT), environ)
+
+    assert overlay is not None
+    assert overlay.endpoint_models == models
+    assert {e["endpoint_url"] for e in resolved if e.get("endpoint_from_overlay")} == {
+        "http://192.0.2.10:8100"
+    }
+
+
+def test_bad_endpoint_model_in_the_overlay_home_clone_is_refused(
+    tmp_path: Path,
+) -> None:
+    repo = _overlay_main(
+        tmp_path, _EMBEDDINGS_ONLY, {"coder-5090": "vendor/coder-model"}
+    )
+    with pytest.raises(ValueError, match="'coder-5090' is not a key of endpoint_urls"):
+        ModelLlmEndpointOverlay.read(_home_clone_environ(repo))
