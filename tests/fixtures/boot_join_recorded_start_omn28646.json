@@ -1,0 +1,77 @@
+{
+  "policy": "gate_required",
+  "boot_count": 5,
+  "deferred_count": 7,
+  "topics_in_use_count": 6,
+  "topic_count": 21,
+  "watched_topics": [
+    "onex.cmd.omnimarket.repo-health-repair-start.v1",
+    "onex.evt.github.pr-merged.v1",
+    "onex.evt.omnimarket.pr-landing-github-completed.v1",
+    "onex.evt.omnimarket.pr-landing-github-failed.v1",
+    "onex.evt.omnimarket.repo-merged.v1",
+    "onex.evt.omnimarket.ticket-contract-written.v1",
+    "onex.evt.platform.node-heartbeat.v1",
+    "onex.intent.platform.runtime-tick.v1"
+  ],
+  "joined": [
+    "branch_claim_check_effect",
+    "node_branch_deploy_orchestrator",
+    "node_e2e_bridge_effect",
+    "node_slack_publish_effect",
+    "node_branch_deploy_command_effect"
+  ],
+  "topics": {
+    "alert_channel_liveness_effect": [
+      "onex.evt.platform.node-heartbeat.v1"
+    ],
+    "node_slack_publish_effect": [
+      "onex.cmd.omnimarket.slack-publish.v1"
+    ],
+    "node_merge_override_alarm_effect": [
+      "onex.evt.github.pr-merged.v1",
+      "onex.evt.omnimarket.pr-landing-github-completed.v1",
+      "onex.evt.omnimarket.pr-landing-github-failed.v1",
+      "onex.evt.omnimarket.repo-merged.v1",
+      "onex.evt.platform.node-heartbeat.v1"
+    ],
+    "node_work_progress_alert_effect": [
+      "onex.evt.platform.node-heartbeat.v1"
+    ],
+    "projection_freshness_alert_effect": [
+      "onex.evt.platform.node-heartbeat.v1"
+    ],
+    "branch_claim_check_effect": [
+      "onex.cmd.omnimarket.branch-claim-check-requested.v1",
+      "onex.evt.github.pr-status.v1"
+    ],
+    "node_github_pr_poller_effect": [
+      "onex.intent.platform.runtime-tick.v1"
+    ],
+    "node_e2e_bridge_effect": [
+      "onex.cmd.omnimarket.build-bridge-ci-read-requested.v1",
+      "onex.cmd.omnimarket.build-bridge-evidence-write-requested.v1"
+    ],
+    "node_ticket_hand_edit_alarm_effect": [
+      "onex.evt.omnimarket.ticket-contract-written.v1",
+      "onex.evt.platform.node-heartbeat.v1"
+    ],
+    "node_repo_health_repair_effect": [
+      "onex.cmd.omnimarket.repo-health-repair-start.v1"
+    ],
+    "node_branch_deploy_command_effect": [
+      "onex.cmd.omnimarket.branch-deploy-command-requested.v1"
+    ],
+    "node_branch_deploy_orchestrator": [
+      "onex.cmd.omnimarket.branch-deploy-requested.v1",
+      "onex.evt.deploy.rebuild-completed.v1",
+      "onex.evt.deploy.rebuild-rejected.v1",
+      "onex.evt.omnimarket.branch-deploy-command-completed.v1",
+      "onex.evt.omnimarket.branch-deploy-probe-completed.v1",
+      "onex.evt.omnimarket.branch-deploy-slot-completed.v1",
+      "onex.evt.omnimarket.host-install-state-updated.v1"
+    ]
+  },
+  "recorded_at": "2026-12-27 23:42:57",
+  "priority_contracts": []
+}

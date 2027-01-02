@@ -10316,19 +10316,8 @@ async def subscribe_wired_contract_topics(
                 f"outcome={result.outcome.value} reason={result.reason}",
             )
             continue
-        contract = contract_by_name.get(result.contract_name)
-        if contract is None:
-            logger.info(
-                "Auto-wiring (deferred): skipping Kafka subscription for "
-                "contract '%s' because it is absent from the manifest being "
-                "subscribed (OMN-17372)",
-                result.contract_name,
-            )
-            _exclude(
-                result.contract_name,
-                EnumContractAttachExclusionReason.ABSENT_FROM_MANIFEST,
-            )
-            continue
+        # The identity check above refuses a report name the manifest lacks.
+        contract = contract_by_name[result.contract_name]
         if not result.dispatchers_registered:
             # Resolver-owned skips and quarantines intentionally register no
             # local dispatcher. They therefore own no consume callback. The

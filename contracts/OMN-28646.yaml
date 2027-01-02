@@ -1,0 +1,91 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: "1.0.0"
+ticket_id: OMN-28646
+title: Which contracts join at boot, written down as one set of checks against the current code
+summary: A shared check class takes the boot join decision as a parameter, so that a node can later be put behind the same checks. Each check has a planted fault and each named difference has its own check. The one change under src deletes a branch that the identity check before it makes unreachable. One start of a lab runtime, read from its start-up log, is given to the same class.
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+delivers:
+  - AC1
+  - AC2
+  - AC3
+  - AC4
+requirements:
+  - id: req-omn28646-shared-checks
+    statement: One shared check class states the boot join behaviour and passes on the current code.
+    acceptance:
+      - id: AC1
+        statement: 'AC1: one shared check class, with the decision passed in as a parameter, states that every contract gets exactly one outcome, that each exclusion reason is given in its order, that the priority order is kept, that a priority contract joins on an empty topic and that the same input gives the same answer, and it passes on the old code -- falsifier: uv run pytest tests/unit/runtime/auto_wiring/test_boot_join_plan_checks.py -q -k old_code fails'
+      - id: AC2
+        statement: 'AC2: each check goes red on a planted fault: a dropped contract, two swapped reasons, a broken priority order, an unreadable topic treated as empty -- falsifier: uv run pytest tests/unit/runtime/auto_wiring/test_boot_join_plan_checks.py -q -k planted_fault fails'
+      - id: AC3
+        statement: 'AC3: integrated: on a lab host, one recorded start of a running runtime (its contracts, topics in use and priority list) is given to the shared checks and the old code gives the outcome that start recorded for every contract -- falsifier: on the lab host, read back, one contract has another outcome than the start-up report of that runtime'
+      - id: AC4
+        statement: 'AC4: each named difference from the old code has its own check, which names the criterion it follows and one boundary case, is red on the old code for the named reason, green on an independent reference and red on a planted fault -- falsifier: uv run pytest tests/unit/runtime/auto_wiring/test_boot_join_plan_checks.py -q -k named_difference fails'
+evidence_requirements:
+  - kind: tests
+    description: The shared checks pass over wiring followed by boot subscription.
+    command: uv run --frozen pytest tests/integration/runtime/test_boot_join_plan_checks_integration.py -q -n 0 --no-cov -p no:cacheprovider
+dod_evidence:
+  - id: dod-omn28646-old-code
+    description: The shared checks pass on the current code. The test file does not exist at the merge base, so the same command fails there.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac:
+      - AC1
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/auto_wiring/test_boot_join_plan_checks.py -q -k old_code -n 0 --no-cov -p no:cacheprovider
+        cwd: .
+  - id: dod-omn28646-planted-fault
+    description: Each shared check goes red on its planted fault. The test file does not exist at the merge base, so the same command fails there.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac:
+      - AC2
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/auto_wiring/test_boot_join_plan_checks.py -q -k planted_fault -n 0 --no-cov -p no:cacheprovider
+        cwd: .
+  - id: dod-omn28646-recorded-start
+    description: >-
+      One start of a lab runtime (12 contracts, 5 joined at boot, 7 deferred, no contract of it on the declared priority list) is given to the shared checks and the current code gives each contract the outcome its start-up log recorded; a planted fault turns the same comparison red. The log counts the topics in use without naming them, so every topic outside its idle list is given as holding a record. The test file does not exist at the merge base, so the same command fails there.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac:
+      - AC3
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/integration/runtime/test_boot_join_plan_checks_integration.py -q -k recorded_start -n 0 --no-cov -p no:cacheprovider
+        cwd: .
+  - id: dod-omn28646-named-difference
+    description: Each named difference is red on the current code for its named reason, green on the independent reference and red on a planted fault.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac:
+      - AC4
+    checks:
+      - check_type: test_passes
+        check_value: uv run --frozen pytest tests/unit/runtime/auto_wiring/test_boot_join_plan_checks.py -q -k named_difference -n 0 --no-cov -p no:cacheprovider
+        cwd: .
+  - id: dod-omn28646-deploy-boot-subscribe
+    description: >-
+      The tool probe runs and the checkout's runtime imports, with a boot subscription that no longer holds the unreachable exclusion; it is present at the merge base, so the same command fails there. No live runtime is read.
+    source: manual
+    execution_scope: hosted_and_local
+    checks:
+      - check_type: command
+        check_value: "bash -o pipefail -c 'curl --version >/dev/null && uv run --frozen python -c \"import omnibase_infra.runtime.auto_wiring.handler_wiring\" && ! grep -q EnumContractAttachExclusionReason.ABSENT_FROM_MANIFEST src/omnibase_infra/runtime/auto_wiring/handler_wiring.py'"
+        cwd: .
+  - id: dod-omn28646-integration-proof-boot
+    description: >-
+      A command served over the bus by a booted lab runtime is answered, so that runtime joined its command topic at boot or on the first request. It counts for this change only once that runtime runs a revision that holds it; until then this proof is open.
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: >-
+          onex scm runner-list OmniNode-ai/omnibase_infra --lane "${ONEX_LANE:?}" | grep -c runner
+        cwd: .
