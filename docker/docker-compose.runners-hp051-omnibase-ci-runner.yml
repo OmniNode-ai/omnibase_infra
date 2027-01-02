@@ -78,6 +78,11 @@ x-runner-lab-credentials: &runner-lab-credentials
   read_only: true
   bind:
     create_host_path: true
+# OMN-28167: each runner's job folder is a named volume of its own, backed by a folder on the fast drive
+# (/mnt/h051-nvme). The deploy preparation and the roll create a missing backing folder. The size limit, in MiB, is
+# carried as a label and read by the job-completed hook. The tool cache stays in the container layer: sixteen tool cache
+# volumes do not fit under the fast drive's 85 percent mark (tests/ci/test_runner_volumes_on_second_drive_omn28167.py).
+x-work-volume-max-mb: &work-volume-max-mb "2560"
 x-runner-base: &runner-base
   image: omninode-runner:latest
   restart: unless-stopped
@@ -100,6 +105,9 @@ x-runner-base: &runner-base
     RUNNER_TOKEN: ${RUNNER_TOKEN}
     RUNNER_GROUP: omnibase-ci
     ACTIONS_RUNNER_HOOK_JOB_STARTED: /opt/onex-runner-hooks/runner-job-started.sh
+    RUNNER_DIAG_LOG_MAX_AGE_DAYS: "3"
+    RUNNER_TERRAFORM_PLUGIN_CACHE_MAX_MB: "8192"
+    RUNNER_WORK_VOLUME_MAX_MB: *work-volume-max-mb
     UV_CONCURRENT_DOWNLOADS: "1"
     UV_CONCURRENT_BUILDS: "1"
     UV_CONCURRENT_INSTALLS: "1"
@@ -113,6 +121,7 @@ x-runner-base: &runner-base
     UV_LINK_MODE: copy
     ACTIONS_RUNNER_HOOK_JOB_COMPLETED: /usr/local/bin/runner-job-completed.sh
     TMPDIR: ${RUNNER_USER_HOME:-/home/runner}/tmp
+    RUNNER_JOB_TMP_DIR: ${RUNNER_USER_HOME:-/home/runner}/tmp
     # OMN-24299: the runner reads this cache first and downloads an action
     # archive from GitHub only when it is absent here (fail-open).
     ACTIONS_RUNNER_ACTION_ARCHIVE_CACHE: /opt/onex-action-archives
@@ -123,6 +132,8 @@ x-runner-base: &runner-base
   volumes:
     - /var/run/docker.sock:/var/run/docker.sock
     - ./runners:/opt/onex-runner-hooks:ro
+    # OMN-24054: the pool's one terraform plugin cache; the job-completed hook links CI's TF_PLUGIN_CACHE_DIR to it.
+    - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/terraform-plugins:${RUNNER_USER_HOME:-/home/runner}/.cache/terraform-plugins
     - *runner-disk-admission-pause
     - *runner-lab-credentials
     - *lab-host-table
@@ -156,6 +167,8 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; the job-completed hook links CI's TF_PLUGIN_CACHE_DIR to it.
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/terraform-plugins:${RUNNER_USER_HOME:-/home/runner}/.cache/terraform-plugins
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
@@ -169,7 +182,7 @@ services:
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/1/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-1-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/1/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-1-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp051-omnibase-ci-runner-2:
@@ -182,6 +195,8 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; the job-completed hook links CI's TF_PLUGIN_CACHE_DIR to it.
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/terraform-plugins:${RUNNER_USER_HOME:-/home/runner}/.cache/terraform-plugins
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
@@ -195,7 +210,7 @@ services:
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/2/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-2-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/2/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-2-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp051-omnibase-ci-runner-3:
@@ -208,6 +223,8 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; the job-completed hook links CI's TF_PLUGIN_CACHE_DIR to it.
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/terraform-plugins:${RUNNER_USER_HOME:-/home/runner}/.cache/terraform-plugins
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
@@ -221,7 +238,7 @@ services:
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/3/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-3-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/3/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-3-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp051-omnibase-ci-runner-4:
@@ -234,6 +251,8 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; the job-completed hook links CI's TF_PLUGIN_CACHE_DIR to it.
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/terraform-plugins:${RUNNER_USER_HOME:-/home/runner}/.cache/terraform-plugins
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
@@ -247,7 +266,7 @@ services:
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/4/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-4-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/4/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-4-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp051-omnibase-ci-runner-5:
@@ -260,6 +279,8 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; the job-completed hook links CI's TF_PLUGIN_CACHE_DIR to it.
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/terraform-plugins:${RUNNER_USER_HOME:-/home/runner}/.cache/terraform-plugins
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
@@ -273,7 +294,7 @@ services:
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/5/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-5-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/5/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-5-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp051-omnibase-ci-runner-6:
@@ -286,6 +307,8 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; the job-completed hook links CI's TF_PLUGIN_CACHE_DIR to it.
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/terraform-plugins:${RUNNER_USER_HOME:-/home/runner}/.cache/terraform-plugins
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
@@ -299,7 +322,7 @@ services:
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/6/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-6-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/6/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-6-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp051-omnibase-ci-runner-7:
@@ -312,6 +335,8 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; the job-completed hook links CI's TF_PLUGIN_CACHE_DIR to it.
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/terraform-plugins:${RUNNER_USER_HOME:-/home/runner}/.cache/terraform-plugins
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
@@ -325,7 +350,7 @@ services:
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/7/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-7-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/7/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-7-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp051-omnibase-ci-runner-8:
@@ -338,6 +363,8 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; the job-completed hook links CI's TF_PLUGIN_CACHE_DIR to it.
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/terraform-plugins:${RUNNER_USER_HOME:-/home/runner}/.cache/terraform-plugins
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
@@ -351,7 +378,7 @@ services:
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/8/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-8-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/8/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-8-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp051-omnibase-ci-runner-9:
@@ -364,6 +391,8 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; the job-completed hook links CI's TF_PLUGIN_CACHE_DIR to it.
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/terraform-plugins:${RUNNER_USER_HOME:-/home/runner}/.cache/terraform-plugins
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
@@ -377,7 +406,7 @@ services:
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/9/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-9-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/9/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-9-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp051-omnibase-ci-runner-10:
@@ -390,6 +419,8 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; the job-completed hook links CI's TF_PLUGIN_CACHE_DIR to it.
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/terraform-plugins:${RUNNER_USER_HOME:-/home/runner}/.cache/terraform-plugins
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
@@ -403,7 +434,7 @@ services:
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/10/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-10-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/10/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-10-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp051-omnibase-ci-runner-11:
@@ -416,6 +447,8 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; the job-completed hook links CI's TF_PLUGIN_CACHE_DIR to it.
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/terraform-plugins:${RUNNER_USER_HOME:-/home/runner}/.cache/terraform-plugins
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
@@ -429,7 +462,7 @@ services:
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/11/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-11-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/11/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-11-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp051-omnibase-ci-runner-12:
@@ -442,6 +475,8 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; the job-completed hook links CI's TF_PLUGIN_CACHE_DIR to it.
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/terraform-plugins:${RUNNER_USER_HOME:-/home/runner}/.cache/terraform-plugins
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
@@ -455,7 +490,7 @@ services:
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/12/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-12-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/12/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-12-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp051-omnibase-ci-runner-13:
@@ -468,6 +503,8 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; the job-completed hook links CI's TF_PLUGIN_CACHE_DIR to it.
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/terraform-plugins:${RUNNER_USER_HOME:-/home/runner}/.cache/terraform-plugins
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
@@ -481,7 +518,7 @@ services:
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/13/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-13-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/13/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-13-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp051-omnibase-ci-runner-14:
@@ -494,6 +531,8 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; the job-completed hook links CI's TF_PLUGIN_CACHE_DIR to it.
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/terraform-plugins:${RUNNER_USER_HOME:-/home/runner}/.cache/terraform-plugins
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
@@ -507,7 +546,7 @@ services:
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/14/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-14-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/14/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-14-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp051-omnibase-ci-runner-15:
@@ -520,6 +559,8 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; the job-completed hook links CI's TF_PLUGIN_CACHE_DIR to it.
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/terraform-plugins:${RUNNER_USER_HOME:-/home/runner}/.cache/terraform-plugins
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
@@ -533,7 +574,7 @@ services:
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/15/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-15-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/15/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-15-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
   hp051-omnibase-ci-runner-16:
@@ -546,6 +587,8 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; the job-completed hook links CI's TF_PLUGIN_CACHE_DIR to it.
+      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/terraform-plugins:${RUNNER_USER_HOME:-/home/runner}/.cache/terraform-plugins
       - *runner-disk-admission-pause
       - *runner-lab-credentials
       - *lab-host-table
@@ -559,7 +602,7 @@ services:
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/ci-envs:${RUNNER_USER_HOME:-/home/runner}/.cache/omni/ci-envs
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/npm:${RUNNER_USER_HOME:-/home/runner}/.npm
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/shared-cache/uv:${RUNNER_USER_HOME:-/home/runner}/.cache/uv
-      - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/16/work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
+      - hp051-omnibase-ci-runner-16-work:${RUNNER_USER_HOME:-/home/runner}/actions-runner/_work
       - /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/16/tmp:${RUNNER_USER_HOME:-/home/runner}/tmp
       - hp051-omnibase-ci-runner-16-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
 volumes:
@@ -595,6 +638,134 @@ volumes:
     name: hp051-omnibase-ci-runner-15-creds
   hp051-omnibase-ci-runner-16-creds:
     name: hp051-omnibase-ci-runner-16-creds
+  hp051-omnibase-ci-runner-1-work:
+    name: hp051-omnibase-ci-runner-1-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/1/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp051-omnibase-ci-runner-2-work:
+    name: hp051-omnibase-ci-runner-2-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/2/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp051-omnibase-ci-runner-3-work:
+    name: hp051-omnibase-ci-runner-3-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/3/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp051-omnibase-ci-runner-4-work:
+    name: hp051-omnibase-ci-runner-4-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/4/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp051-omnibase-ci-runner-5-work:
+    name: hp051-omnibase-ci-runner-5-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/5/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp051-omnibase-ci-runner-6-work:
+    name: hp051-omnibase-ci-runner-6-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/6/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp051-omnibase-ci-runner-7-work:
+    name: hp051-omnibase-ci-runner-7-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/7/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp051-omnibase-ci-runner-8-work:
+    name: hp051-omnibase-ci-runner-8-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/8/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp051-omnibase-ci-runner-9-work:
+    name: hp051-omnibase-ci-runner-9-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/9/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp051-omnibase-ci-runner-10-work:
+    name: hp051-omnibase-ci-runner-10-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/10/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp051-omnibase-ci-runner-11-work:
+    name: hp051-omnibase-ci-runner-11-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/11/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp051-omnibase-ci-runner-12-work:
+    name: hp051-omnibase-ci-runner-12-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/12/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp051-omnibase-ci-runner-13-work:
+    name: hp051-omnibase-ci-runner-13-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/13/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp051-omnibase-ci-runner-14-work:
+    name: hp051-omnibase-ci-runner-14-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/14/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp051-omnibase-ci-runner-15-work:
+    name: hp051-omnibase-ci-runner-15-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/15/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
+  hp051-omnibase-ci-runner-16-work:
+    name: hp051-omnibase-ci-runner-16-work
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/h051-nvme/runners/hp051-omnibase-ci-runner/16/work
+    labels:
+      ai.omninode.size-limit-mb: *work-volume-max-mb
 configs:
   # OMN-27865: the runner runs this when a job's steps are done (ACTIONS_RUNNER_HOOK_JOB_COMPLETED) and it removes every checkout the job
   # left in the work folder, so a runner's _work holds nothing between jobs. runner-job-started.sh has always reset the job's own
@@ -610,6 +781,74 @@ configs:
       home="$${RUNNER_HOME:-}"
       [ -n "$${home}" ] || home="$${HOME:-}/actions-runner"
       home="$$(realpath -m -- "$${home}")"
+      # OMN-24054: runner log files older than the declared limit go. A log still being written has a new modification time.
+      days="$${RUNNER_DIAG_LOG_MAX_AGE_DAYS:-}"
+      case "$${days}" in
+        ''|*[!0-9]*) ;;
+        *)
+          if [ -d "$${home}/_diag" ] && ! find "$${home}/_diag" -type f -name '*.log' -mmin "+$$((days * 1440))" -delete 2>/dev/null; then
+            echo "[runner-job-completed] could not remove every old log under $${home}/_diag" >&2
+          fi
+          ;;
+      esac
+      # OMN-24054: CI sets TF_PLUGIN_CACHE_DIR to `<tool cache>/terraform-plugin-cache`. That path becomes a link to the pool's one
+      # shared cache mount, so a per-runner copy left there goes. No mount, or one this user cannot write, changes nothing.
+      shared="$${RUNNER_TERRAFORM_PLUGIN_CACHE_DIR:-}"
+      [ -n "$${shared}" ] || shared="$${HOME:-/home/runner}/.cache/terraform-plugins"
+      tools="$${RUNNER_TOOL_CACHE:-}"
+      [ -n "$${tools}" ] || tools="$${AGENT_TOOLSDIRECTORY:-}"
+      [ -n "$${tools}" ] || tools="$${home}/$${RUNNER_WORK_DIR:-_work}/_tool"
+      link="$${tools}/terraform-plugin-cache"
+      if [ -d "$${shared}" ] && [ -w "$${shared}" ] && ! { [ -L "$${link}" ] && [ "$$(readlink -- "$${link}")" = "$${shared}" ]; }; then
+        mkdir -p -- "$${tools}" && rm -rf -- "$${link}" && ln -s -- "$${shared}" "$${link}" ||
+          echo "[runner-job-completed] could not link $${link} to $${shared}" >&2
+      fi
+      # OMN-24054: the cache has its own size cap. CI's cap runs `du -sm` on the tool cache link, which reads 0, so the target
+      # is measured here. Oldest provider versions go first; a cache still over the cap is emptied.
+      cap="$${RUNNER_TERRAFORM_PLUGIN_CACHE_MAX_MB:-}"
+      case "$${cap}" in
+        ''|*[!0-9]*) ;;
+        *)
+          if [ -d "$${shared}" ] && [ "$$(du -sm -- "$${shared}/" | cut -f1)" -gt "$${cap}" ]; then
+            # OMN-24054: one trim at a time across the pool, and none while a `flock -s` on the cache lock is held.
+            (
+              flock -n 9 || { echo "[runner-job-completed] terraform plugin cache is locked by another runner; not trimmed"; exit 0; }
+              find "$${shared}/" -mindepth 5 -maxdepth 5 -type d -printf '%T@ %p\n' | sort -n | cut -d' ' -f2- |
+                while IFS= read -r old; do
+                  [ "$$(du -sm -- "$${shared}/" | cut -f1)" -gt "$${cap}" ] || break
+                  rm -rf -- "$${old}"
+                done
+              [ "$$(du -sm -- "$${shared}/" | cut -f1)" -le "$${cap}" ] || find "$${shared}/" -mindepth 1 -maxdepth 1 ! -name .lock -exec rm -rf -- {} +
+              echo "[runner-job-completed] terraform plugin cache was over its $${cap} MB cap; trimmed"
+            ) 9>>"$${shared}/.lock" || echo "[runner-job-completed] could not lock the terraform plugin cache; not trimmed" >&2
+          fi
+          ;;
+      esac
+      # OMN-28167: the job's temporary folder, declared in RUNNER_JOB_TMP_DIR, is emptied when the job ends.
+      job_tmp="$${RUNNER_JOB_TMP_DIR:-}"
+      if [ -n "$${job_tmp}" ] && [ -d "$${job_tmp}" ]; then
+        user_home="$$(realpath -m -- "$${HOME:-/}")"
+        job_tmp="$$(realpath -m -- "$${job_tmp}")"
+        case "$${job_tmp}" in
+          "$${user_home}"/?*) ;;
+          *) echo "[runner-job-completed] refusing $${job_tmp}: not strictly below the user home" >&2; job_tmp="" ;;
+        esac
+        if [ -n "$${job_tmp}" ]; then
+          case "$${home}" in
+            "$${job_tmp}"|"$${job_tmp}"/?*) echo "[runner-job-completed] refusing $${job_tmp}: holds the runner home" >&2; job_tmp="" ;;
+          esac
+          case "$${job_tmp}" in
+            "$${home}"|"$${home}"/?*) echo "[runner-job-completed] refusing $${job_tmp}: inside the runner home" >&2; job_tmp="" ;;
+          esac
+        fi
+        if [ -n "$${job_tmp}" ]; then
+          if find "$${job_tmp}" -mindepth 1 -maxdepth 1 -exec rm -rf --one-file-system -- {} + 2>/dev/null; then
+            echo "[runner-job-completed] emptied $${job_tmp}"
+          else
+            echo "[runner-job-completed] could not remove everything under $${job_tmp}" >&2
+          fi
+        fi
+      fi
       work="$$(realpath -m -- "$${home}/$${RUNNER_WORK_DIR:-_work}")"
       case "$${work}" in "$${home}"/?*) ;; *) echo "[runner-job-completed] refusing $${work}: not under the runner home" >&2; exit 0 ;; esac
       [ -d "$${work}" ] || exit 0
@@ -620,4 +859,22 @@ configs:
       else
         echo "[runner-job-completed] could not remove everything under $${work}" >&2
       fi
+      # OMN-28167: the job folder volume and the tool cache volume have a size limit each, checked when a job ends. Over it, the
+      # oldest entries go until it is under: a tool's version folders in the tool cache, the kept state in the work folder. The
+      # runner's _temp and _PipelineMapping are in use while this hook runs and stay. All of it is downloaded again on demand.
+      # It is not a filesystem quota: a job can pass the limit while it runs.
+      trim() {
+        dir="$$1" max="$$2" depth="$$3"
+        case "$${max}" in ''|*[!0-9]*) return 0 ;; esac
+        [ -d "$${dir}" ] || return 0
+        [ "$$(du -sm -- "$${dir}/" 2>/dev/null | cut -f1)" -gt "$${max}" ] || return 0
+        find "$${dir}/" -mindepth "$${depth}" -maxdepth "$${depth}" ! -name _temp ! -name _PipelineMapping -printf '%T@ %p\n' | sort -n | cut -d' ' -f2- |
+          while IFS= read -r old; do
+            [ "$$(du -sm -- "$${dir}/" 2>/dev/null | cut -f1)" -gt "$${max}" ] || break
+            rm -rf -- "$${old}" 2>/dev/null || sudo -n /bin/rm -rf -- "$${old}" || echo "[runner-job-completed] could not remove $${old}" >&2
+          done
+        echo "[runner-job-completed] $${dir} was over its $${max} MB limit; trimmed"
+      }
+      trim "$${tools}" "$${RUNNER_TOOL_CACHE_VOLUME_MAX_MB:-}" 2
+      trim "$${work}" "$${RUNNER_WORK_VOLUME_MAX_MB:-}" 1
       exit 0

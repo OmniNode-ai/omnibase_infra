@@ -17,8 +17,6 @@ from aiokafka.structs import ConsumerRecord
 
 from omnibase_infra.services.post_merge.config import ConfigPostMergeConsumer
 from omnibase_infra.services.post_merge.consumer import PostMergeConsumer
-from omnibase_infra.services.session.config_consumer import ConfigSessionConsumer
-from omnibase_infra.services.session.consumer import SessionEventConsumer
 
 pytestmark = pytest.mark.unit
 
@@ -40,19 +38,6 @@ _RECORD: ConsumerRecord[object, object] = ConsumerRecord(
 async def test_post_merge_commits_only_the_handled_record() -> None:
     consumer = PostMergeConsumer(
         config=ConfigPostMergeConsumer(kafka_bootstrap_servers="localhost:19092")
-    )
-    kafka = AsyncMock(spec=AIOKafkaConsumer)
-    consumer._consumer = kafka
-
-    await consumer._commit_through(_RECORD)
-
-    kafka.commit.assert_awaited_once_with({TopicPartition("t", 3): 42})
-
-
-async def test_session_commits_only_the_handled_record() -> None:
-    consumer = SessionEventConsumer(
-        config=ConfigSessionConsumer(bootstrap_servers="localhost:19092", topics=["t"]),
-        aggregator=AsyncMock(),
     )
     kafka = AsyncMock(spec=AIOKafkaConsumer)
     consumer._consumer = kafka

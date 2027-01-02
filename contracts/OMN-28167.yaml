@@ -3,7 +3,7 @@ ticket_id: OMN-28167
 title: The h202 runner pools install Python packages by hardlink from a cache no other runner can write
 summary: >-
   On h202 uv copied every package out of a pool-wide cache on another mount, ext4 flushed each copied file when it closed, one environment took 10 to 26 minutes and installs that long ended exit 141. Each h202 runner now keeps its uv cache on its own work mount, so uv hardlinks, and the job-completed hook checks the cache against each wheel's RECORD before the next job reads it.
-delivers: [AC1, AC2, AC20, AC38]
+delivers: [AC906]
 is_seam_ticket: false
 interface_change: false
 interfaces_touched: []
@@ -38,7 +38,52 @@ requirements:
     acceptance:
       - id: "AC38"
         statement: "AC38: isolated: the declared verify runner keeps its temp files in a memory folder with a 4 GB limit and no other runner changes -- falsifier: uv run pytest tests/ci -q on the runner declaration test of this change fails at the merge base and passes on the change"
+  - id: "req-omn28167-mq-second-disk"
+    statement: "The merge-queue runners of a two-disk machine keep their job and temp folders on its second disk."
+    acceptance:
+      - id: "AC903"
+        statement: "AC903: all four runners of the merge-queue pool of the two-disk machine mount work and temp from the second disk, their shared caches stay where they were and no folder aliases the general pool -- falsifier: uv run pytest tests/ci/test_h202_ci_mq_pool_omn19998.py in omnibase_infra fails at the merge base and passes on the change"
+  - id: "req-omn28167-runner-volumes"
+    statement: "The job folders and tool caches of the h053 runners are declared volumes with a size limit each."
+    acceptance:
+      - id: "AC153"
+        statement: "AC153: isolated: the runner volumes of h053 are declared on its first fast drive and the change shows the sum per drive today, after and at the limit -- falsifier: a test of the declared fleet places a volume of h053 on another drive"
+  - id: "req-omn28167-job-temp"
+    statement: "A runner empties its declared job temporary folder when a job ends."
+    acceptance:
+      - id: "AC179"
+        statement: "AC179: isolated: at the end of a job the job-completed hook of each runner pool that declares a job temporary folder empties that folder, leaves alone a folder that is outside the runner user's home or that holds the runner, and changes nothing for a pool that declares none -- falsifier: `uv run pytest tests/scripts/test_runner_job_completed_clean_omn27865.py -q -k job_temp_folder` fails at the merge base and passes on the change"
+  - id: "req-omn28167-test-stack-step"
+    statement: "The broker of the end-to-end test stack preallocates partition files in small steps."
+    acceptance:
+      - id: "AC904"
+        statement: "AC904: the broker of docker/docker-compose.e2e.yml declares a 1 MiB segment_fallocation_step, so a fresh stack allocates at most 4 MiB per one-record partition -- falsifier: uv run pytest tests/unit/docker/test_e2e_redpanda_fallocation_step_omn28167.py in omnibase_infra fails at the merge base and passes on the change"
+  - id: "req-omn28167-label-change-keeps-registration"
+    statement: "A change of a runner's declared label set keeps its cached registration."
+    acceptance:
+      - id: "AC905"
+        statement: "AC905: isolated: after a change of a runner's declared label set, a roll with no token file recreates it from the registration cached under the earlier set, leaves no copy of it behind, names the declared labels GitHub does not list, and still refuses a runner with no registration of its own -- falsifier: uv run pytest tests/integration/handlers/test_runner_label_change_keeps_registration_omn28167.py -q in omnibase_infra fails at the merge base and passes on the change"
+  - id: "req-omn28167-job-folder-owner"
+    statement: "A rolling recreate leaves each job folder of the runner owned by the runner user."
+    acceptance:
+      - id: "AC906"
+        statement: "AC906: isolated: before the roll stops a runner it installs the folders behind the runner's volumes and its temporary folder owned by the runner user, the temporary folder with mode 1777 -- falsifier: uv run pytest tests/unit/handlers/test_handler_runner_image_roll_job_folder_owner_omn28167.py in omnibase_infra fails at the merge base and passes on the change"
 evidence_requirements:
+  - kind: "tests"
+    description: "The roll prepares each job folder owned by the runner user."
+    command: "uv run --frozen pytest tests/unit/handlers/test_handler_runner_image_roll_job_folder_owner_omn28167.py -q --no-cov -n 0"
+  - kind: "tests"
+    description: "The job-completed hook of every pool and the job temporary folder it empties."
+    command: "uv run --frozen pytest tests/scripts/test_runner_job_completed_clean_omn27865.py -q --no-cov -n 0"
+  - kind: "tests"
+    description: "The small preallocation step of the end-to-end test broker."
+    command: "uv run --frozen pytest tests/unit/docker/test_e2e_redpanda_fallocation_step_omn28167.py -q --no-cov -n 0"
+  - kind: "tests"
+    description: "The merge-queue runner folders on the second disk."
+    command: "uv run --frozen pytest tests/ci/test_h202_ci_mq_pool_omn19998.py -q --no-cov -n 0"
+  - kind: "tests"
+    description: "The job folder and tool cache volumes, their size limits and the post-job trim; the one-at-a-time roll and the drive its build floor is read on."
+    command: "uv run --frozen pytest tests/ci/test_runner_volumes_on_second_drive_omn28167.py tests/unit/scripts/test_deploy_runners_secondary_rolling.py tests/integration/handlers/test_runner_image_roll_layer_drive_omn28167.py -q --no-cov -n 0"
   - kind: "tests"
     description: "The verify runner's temp folder and memory limits as declared."
     command: "uv run --frozen pytest tests/ci/test_omnipc2_verify_runner_omn19507.py -q --no-cov -n 0"
@@ -156,6 +201,126 @@ dod_evidence:
       - check_type: command
         check_value: >-
           ssh "$RUNNER_HOST" "docker exec \$(docker ps -q --filter name=verify-runner-1) sh -c 'df -k -t tmpfs \"\$TMPDIR\"'" | grep -qE '^tmpfs +4194304 '
+  - id: "dod-omn28167-mq-second-disk"
+    description: "AC903: work and temp of the four merge-queue runners on the second disk. Fails at the merge base."
+    source: manual
+    binds_ac: [AC903]
+    checks:
+      - check_type: test_passes
+        check_value: "uv run --frozen pytest tests/ci/test_h202_ci_mq_pool_omn19998.py -q --no-cov -n 0"
+        cwd: .
+  - id: "dod-omn28167-hosted-deploy-probe-mq-second-disk"
+    description: "Deploy scope: the pool Compose at the checked-out revision puts all four work folders on the second disk, read from GitHub so the hosted runner can run it. The live runners are read by hand after the roll."
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/docker/docker-compose.runners-h202-ci-mq-runner.yml?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -c -E \"^ +- /scratch/runners/merge-queue/[1-4]/work:\" | grep -qx 4'"
+        cwd: "."
+  - id: "dod-omn28167-integration-proof-mq-second-disk"
+    description: "The four live merge-queue runners work on the second disk. Read over ssh from the host named by RUNNER_HOST; red until those runners are recreated with the new Compose."
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: >-
+          ssh "$RUNNER_HOST" "docker ps -q --filter name=ci-mq-runner | xargs docker inspect --format '{{range .Mounts}}{{println .Source}}{{end}}'" | grep -c '^/scratch/runners/merge-queue/[1-4]/work$' | grep -qx 4
+  - id: "dod-omn28167-runner-first-drive"
+    description: "AC153: the h053 job folders and tool caches are on the first fast drive, each drive's use today, after and at the limits is computed from the Compose files, the h051 fast drive stays under 85 percent at the limits, and the roll recreates idle runners one at a time. The size limit is checked at job end and is not a filesystem quota. Fails at the merge base."
+    source: manual
+    binds_ac: [AC153]
+    checks:
+      - check_type: test_passes
+        check_value: "uv run --frozen pytest tests/ci/test_runner_volumes_on_second_drive_omn28167.py tests/integration/handlers/test_runner_image_roll_layer_drive_omn28167.py -q --no-cov -n 0"
+        cwd: .
+  - id: "dod-omn28167-runner-volumes-deploy-probe"
+    description: "Deploy scope: the runner Compose file the roll installs declares the last runner's tool cache volume, read from GitHub at the checked-out revision so the hosted runner can run it. The live runners are read by hand after a roll."
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/docker/docker-compose.runners-hp053-ci-runner.yml?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"hp053-ci-runner-12-toolcache:/opt/hostedtoolcache\" >/dev/null'"
+        cwd: "."
+  - id: "dod-omn28167-job-temp"
+    description: "AC179: the hook of every pool, run against a scratch runner home. Fails at the merge base."
+    source: manual
+    binds_ac: [AC179]
+    checks:
+      - check_type: test_passes
+        check_value: "uv run --frozen pytest tests/scripts/test_runner_job_completed_clean_omn27865.py -q --no-cov -n 0"
+        cwd: .
+  - id: "dod-omn28167-hosted-deploy-probe-job-temp"
+    description: "Deploy scope: the pool Compose at the checked-out revision declares the job temporary folder and the hook reads it, read from GitHub so the hosted runner can run it. The live runners are read by hand after they are recreated."
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/docker/docker-compose.runners-hp051-ci-runner.yml?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -c -E \"RUNNER_JOB_TMP_DIR\" | grep -qx 3'"
+        cwd: "."
+  - id: "dod-omn28167-integration-proof-job-temp"
+    description: "A live runner carries the hook that empties the job temporary folder. Read over ssh from the host named by RUNNER_HOST for the runner named by RUNNER_CONTAINER; red until that runner is recreated with the new Compose."
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: >-
+          ssh "$RUNNER_HOST" "docker exec $RUNNER_CONTAINER cat /usr/local/bin/runner-job-completed.sh" | grep -q RUNNER_JOB_TMP_DIR
+  - id: "dod-omn28167-test-stack-step"
+    description: "AC904: the end-to-end test broker declares the small step. Fails at the merge base."
+    source: manual
+    binds_ac: [AC904]
+    checks:
+      - check_type: test_passes
+        check_value: "uv run --frozen pytest tests/unit/docker/test_e2e_redpanda_fallocation_step_omn28167.py -q --no-cov -n 0"
+        cwd: .
+  - id: "dod-omn28167-integration-proof-test-stack-size"
+    description: "A fresh broker of the compose file, read on disk. Needs a Docker daemon."
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: "uv run --frozen pytest tests/integration/docker/test_e2e_redpanda_allocated_size_omn28167.py -q --no-cov -n 0"
+        cwd: .
+  - id: "dod-omn28167-label-change-keeps-registration"
+    description: "AC905: known good and known bad credential volumes, through the roll and the entrypoint's restore in a real shell. Fails at the merge base."
+    source: manual
+    binds_ac: [AC905]
+    checks:
+      - check_type: test_passes
+        check_value: "uv run --frozen pytest tests/integration/handlers/test_runner_label_change_keeps_registration_omn28167.py -q --no-cov -n 0"
+        cwd: .
+  - id: "dod-omn28167-hosted-deploy-probe-label-change"
+    description: "Deploy scope: the roll handler at the checked-out revision declares the registration lookup, read from GitHub so the hosted runner can run it."
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/handler_runner_image_roll.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -c \"^_REGISTRATION_LOOKUP = \" | grep -qx 1'"
+        cwd: "."
+  - id: "dod-omn28167-integration-proof-label-change"
+    description: "The dry run of the roll against a live pool reads the cached registration of one runner whose labels changed and changes nothing. Read over ssh from the host the operator runs the roll from; red until a pool declares a changed label set and this change is installed."
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: >-
+          bash scripts/deploy-runners.sh --rolling --dry-run --host="$RUNNER_HOST" --pool="$RUNNER_POOL"
+  - id: "dod-omn28167-job-folder-owner"
+    description: "AC906: the roll installs each job folder for the runner user before the stop. Fails at the merge base."
+    source: manual
+    binds_ac: [AC906]
+    checks:
+      - check_type: test_passes
+        check_value: "uv run --frozen pytest tests/unit/handlers/test_handler_runner_image_roll_job_folder_owner_omn28167.py -q --no-cov -n 0"
+        cwd: .
+  - id: "dod-omn28167-hosted-deploy-probe-job-folder-owner"
+    description: "Deploy scope: the roll handler at the checked-out revision installs job folders with an owner, read from GitHub so the hosted runner can run it. The live runners are read by hand after they are recreated."
+    source: manual
+    binds_ac: []
+    checks:
+      - check_type: command
+        check_value: "bash -o pipefail -c 'gh api \"repos/OmniNode-ai/omnibase_infra/contents/src/omnibase_infra/handlers/handler_runner_image_roll.py?ref=$(git rev-parse HEAD)\" --jq .content | base64 -d | grep -F \"sudo -n install -d -o\" >/dev/null'"
+        cwd: "."
 emergency_bypass:
   enabled: false
   justification: ""

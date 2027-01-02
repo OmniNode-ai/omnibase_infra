@@ -32,6 +32,7 @@ import pytest
 from omnibase_core.validators.no_unguarded_git_subprocess import (
     scrub_git_location_env,
 )
+from tests.helpers.retired_work_record import PATH_VARIABLE, RECORD_NAME
 from tests.scripts.ledger_reader_stub import LedgerReaderStub
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -572,12 +573,14 @@ def test_the_ledger_file_is_never_read(box: Sandbox) -> None:
     """A file at ONEX_LEDGER_PATH that names the ticket is not a ledger any more:
     the reader's answer (no open claim) decides, so the worktree is removed."""
     worktree = box.add_worktree("OMN-FILEONLY")
-    stale_copy = box.tmp / "ROLLING_WORK_LEDGER.md"
+    stale_copy = box.tmp / f"{RECORD_NAME}.md"
     stale_copy.write_text(
         "2026-09-24T10:00:00Z | CLAIM | lane=file-lane | ticket=OMN-FILEONLY | x\n",
         encoding="utf-8",
     )
-    result = box.run("--execute", "--prune-worktrees", ONEX_LEDGER_PATH=str(stale_copy))
+    result = box.run(
+        "--execute", "--prune-worktrees", **{PATH_VARIABLE: str(stale_copy)}
+    )
     assert result.returncode == 0, result.stderr
     assert not worktree.exists(), result.stdout
     assert "open ledger CLAIM" not in result.stdout, result.stdout

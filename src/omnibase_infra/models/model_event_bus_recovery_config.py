@@ -52,6 +52,16 @@ class ModelEventBusRecoveryConfig(BaseModel):
         ),
     )
 
+    lost_broker_exit_after_seconds: float | None = Field(
+        default=None,
+        gt=0,
+        description=(
+            "refuse_ready only: how long Kafka may stay lost before the process "
+            "exits non-zero so the container restart policy heals it. Unset, the "
+            "shipped recovery contract's value applies."
+        ),
+    )
+
     @model_validator(mode="after")
     def validate_bounds(self) -> ModelEventBusRecoveryConfig:
         """Reject a cap smaller than the initial delay."""

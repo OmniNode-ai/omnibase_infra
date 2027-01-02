@@ -454,3 +454,110 @@ class TestTheTrackerCannotGrowWithoutBound:
                     "boom",
                 )
             assert len(event_bus._projection_withholds) <= 3
+
+
+class TestTheStackIsEmittedOncePerRefusalNotPerRedelivery:
+    """OMN-28747: the withhold's traceback was the cost, not the withhold.
+
+    MEASURED, NOT HYPOTHESISED. onex-prod, read 2026-12-29T16:03Z. The
+    ConsumerFlowProjectionWriter refused every
+    ``onex.evt.platform.node-heartbeat.v1`` record because
+    ``omninode_internal.topic_produce_windows`` did not exist on that lane, and
+    the bound above was working exactly as designed -- the log carries
+    ``projection_wedge_released ... withheld=6 bound=5`` and the offset advanced
+    206719 -> 206778 -> 206779. Nothing was stalled. What it cost was the
+    ``logger.exception`` on this arm firing once per redelivery and rendering
+    the whole stack each time: roughly 136 log lines per second from one pod,
+    994 MB of the 1.1 GB that namespace ingested in a two-hour sample, about
+    13 GB/day against a 2.09 GB/day baseline, near $200/month of CloudWatch
+    ingestion, and an AWS cost anomaly on the production member account.
+
+    Every stack after a coordinate's first carries the SAME frames for the same
+    record failing the same way, so it buys nothing. The paired negative control
+    below is the point: a CHANGED failure is a different fingerprint and still
+    gets its own stack, because a write path repaired in stages reports a
+    different error as it goes and suppressing those would hide the repair.
+    """
+
+    @pytest.mark.asyncio
+    async def test_repeated_identical_refusals_emit_one_traceback(
+        self,
+        kafka_config: ModelKafkaEventBusConfig,
+        mock_producer: AsyncMock,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """Four identical refusals of one coordinate: one stack, three restatements."""
+        caplog.set_level("ERROR", logger="omnibase_infra.event_bus.event_bus_kafka")
+        await _redeliver(kafka_config, mock_producer, [_not_null() for _ in range(4)])
+
+        withheld = [
+            r
+            for r in caplog.records
+            if "projection_not_materialized_offset_withheld" in r.getMessage()
+        ]
+        assert len(withheld) == 4, [r.getMessage()[:80] for r in withheld]
+        with_stack = [r for r in withheld if r.exc_info]
+        assert len(with_stack) == 1, (
+            "the stack belongs to the first refusal of a coordinate; "
+            f"{len(with_stack)} of {len(withheld)} carried one"
+        )
+        assert withheld[0].exc_info
+        for repeat in withheld[1:]:
+            assert not repeat.exc_info
+            assert "stack suppressed per OMN-28747" in repeat.getMessage()
+            assert "fingerprint=" in repeat.getMessage()
+
+    @pytest.mark.asyncio
+    async def test_a_changed_refusal_gets_its_own_traceback(
+        self,
+        kafka_config: ModelKafkaEventBusConfig,
+        mock_producer: AsyncMock,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """Negative control: a new fingerprint is a new failure and keeps its stack."""
+        caplog.set_level("ERROR", logger="omnibase_infra.event_bus.event_bus_kafka")
+        changed = ProjectionNotMaterializedError(
+            f"projection handler HandlerProjectionDelegation consumed an event "
+            f"from {TEST_TOPIC} and wrote no row because its write path failed "
+            f"(TenantRegistryResolutionError: {LIVE_TENANT_REFUSAL}); the "
+            "offset must not advance (OMN-17379)",
+            projection_type="HandlerProjectionDelegation",
+        )
+        await _redeliver(
+            kafka_config, mock_producer, [_not_null(), _not_null(), changed]
+        )
+
+        withheld = [
+            r
+            for r in caplog.records
+            if "projection_not_materialized_offset_withheld" in r.getMessage()
+        ]
+        with_stack = [r for r in withheld if r.exc_info]
+        assert len(with_stack) == 2, (
+            "the first refusal and the changed one each own a stack; got "
+            f"{len(with_stack)} of {len(withheld)}"
+        )
+
+    @pytest.mark.asyncio
+    async def test_the_bound_still_fires_on_the_same_delivery(
+        self,
+        kafka_config: ModelKafkaEventBusConfig,
+        mock_producer: AsyncMock,
+    ) -> None:
+        """Negative control: recording the withhold earlier must not double it.
+
+        The count is now taken once, before the log, and reused by the bound
+        block. Recording it in both places would halve the effective bound, so
+        this asserts the quarantine still lands on the delivery past the bound
+        and not before it.
+        """
+        bound = _bound(kafka_config)
+        _, dlq_calls = await _redeliver(
+            kafka_config, mock_producer, [_not_null() for _ in range(bound + 1)]
+        )
+        wedges = [
+            c
+            for c in dlq_calls
+            if c.get("failure_class") == EnumDlqFailureClass.PROJECTION_WEDGE_EXHAUSTED
+        ]
+        assert len(wedges) == 1, f"one quarantine at bound {bound}, not {len(wedges)}"

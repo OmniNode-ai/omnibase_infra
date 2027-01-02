@@ -3,8 +3,8 @@
 """OMN-27865: a job's work folder is removed when the job ends.
 
 runner-job-started.sh has always reset the workspace BEFORE a job. Nothing removed it AFTER, so every runner kept its last job's
-checkouts (and every sibling checkout) on disk: 5 to 26 GiB of `_work` per runner on h053 and h051, read 2026-12-18. The two general
-pools now declare a ``runner-job-completed`` Compose config (its content is the hook, so no new script file exists) and point
+checkouts (and every sibling checkout) on disk: 5 to 26 GiB of `_work` per runner on h053 and h051, read 2026-12-18. Every runner
+pool declares a ``runner-job-completed`` Compose config (its content is the hook, so no new script file exists) and point
 ACTIONS_RUNNER_HOOK_JOB_COMPLETED at it. These tests take the hook text out of each pool's compose file, undo Compose's ``$$``
 escape and run it against a scratch runner home.
 
@@ -14,18 +14,86 @@ A job that finished is never failed by its own tidy-up, so every case below ends
 from __future__ import annotations
 
 import os
+import re
 import stat
 import subprocess
+import time
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 import yaml
 
+from omnibase_infra.models.model_runner_tmp_policy import ModelRunnerTmpPolicy
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
-COMPOSES = (
-    "docker-compose.runners-hp053-ci-runner.yml",
-    "docker-compose.runners-hp051-omnibase-ci-runner.yml",
+# OMN-24054: every runner pool of every runner host. A new pool file is picked up by the glob and fails until it is declared.
+COMPOSES = tuple(
+    sorted(p.name for p in (REPO_ROOT / "docker").glob("docker-compose.runners*.yml"))
 )
+# The compose text spells the runner home as a `${...}` default, which `_mount` reads as `VAR`.
+TF_TARGET = "VAR/.cache/terraform-plugins"
+HOOK_TARGET = "/usr/local/bin/runner-job-completed.sh"
+TF_VOLUME = "onex-terraform-plugin-cache"
+
+
+# The shared directory each pool declares, off its host's system disk (the OMN-27865 `shared-cache/` layout). A host that declares no
+# second disk (`TF_VOLUME`) has one named volume, out of every container layer; where Docker keeps it is that host's data root.
+def _shared(disk: str, pool: str) -> str:
+    return f"{disk}/runners/{pool}/shared-cache/terraform-plugins"
+
+
+_H051 = "/mnt/h051-nvme"
+_H053 = "/mnt/h053-nvme"
+_H202 = "/scratch"
+# The pool files of the third disk host carry that host's name, so their directory follows from the role the file name ends in.
+_H202_ROLES = (
+    ("-customer-plane-runner.yml", "customer-plane"),
+    ("-verify-runner.yml", "verify"),
+    ("-ci-mq-runner.yml", "merge-queue"),
+    ("-ci-runner.yml", "general"),
+)
+_DECLARED = {
+    f"docker-compose.runners-{stem}.yml": source
+    for stem, source in {
+        "hp051-ci-mq-runner": _shared(_H051, "hp051-ci-mq-runner"),
+        "hp051-ci-runner": _shared(_H051, "hp051-ci-runner"),
+        "hp051-omnibase-ci-runner": _shared(_H051, "hp051-omnibase-ci-runner"),
+        "hp051-omnibase-ci-runner-ephemeral": _shared(
+            _H051, "hp051-omnibase-ci-runner"
+        ),
+        "hp053-ci-runner": _shared(_H053, "hp053-ci-runner"),
+        "hp053-ci-mq-runner": _shared(_H053, "hp053-ci-mq-runner"),
+        "ephemeral-proof": TF_VOLUME,
+        "omninode-air-runner": TF_VOLUME,
+        "omninode-mini-runner": TF_VOLUME,
+        "omninode-studio-runner": TF_VOLUME,
+        "omninode-studio-ci-runner": TF_VOLUME,
+    }.items()
+} | {"docker-compose.runners.yml": TF_VOLUME}
+
+
+def _expected_source(compose: str) -> str:
+    if compose in _DECLARED:
+        return _DECLARED[compose]
+    return next(
+        _shared(_H202, pool) for suffix, pool in _H202_ROLES if compose.endswith(suffix)
+    )
+
+
+def _document(compose: str) -> dict[str, Any]:
+    return cast(
+        "dict[str, Any]",
+        yaml.safe_load((REPO_ROOT / "docker" / compose).read_text(encoding="utf-8")),
+    )
+
+
+def _mount(volume: object) -> tuple[str, str]:
+    if isinstance(volume, dict):
+        return str(volume.get("source", "")), str(volume["target"])
+    text = re.sub(r"\$\{[^}]*\}", "VAR", str(volume))
+    source, target = [*text.split(":"), ""][:2]
+    return source, target
 
 
 def _has_gnu_realpath_m() -> bool:
@@ -51,12 +119,10 @@ pytestmark = pytest.mark.unit
 
 
 def _hook_text(compose: str) -> str:
-    document = yaml.safe_load(
-        (REPO_ROOT / "docker" / compose).read_text(encoding="utf-8")
-    )
-    return str(document["configs"]["runner-job-completed"]["content"]).replace(
-        "$$", "$"
-    )
+    """The pool's hook, or nothing for a pool that declares none, so that pool's tests fail one by one."""
+    configs = _document(compose).get("configs", {})
+    content = configs.get("runner-job-completed", {}).get("content", "")
+    return str(content).replace("$$", "$")
 
 
 @pytest.fixture(params=COMPOSES)
@@ -74,8 +140,31 @@ def _run_completed(
     *,
     work_dir: str | None = None,
     refuse_sudo_in: Path | None = None,
+    diag_days: str | None = None,
+    shared: Path | None = None,
+    cap_mb: str | None = None,
+    job_tmp: Path | None = None,
+    user_home: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
     env = dict(os.environ)
+    env.pop("RUNNER_JOB_TMP_DIR", None)
+    if job_tmp is not None:
+        env["RUNNER_JOB_TMP_DIR"] = str(job_tmp)
+    if user_home is not None:
+        env["HOME"] = str(user_home)
+    env.pop("RUNNER_DIAG_LOG_MAX_AGE_DAYS", None)
+    env.pop("RUNNER_WORK_DIR", None)
+    env.pop("RUNNER_TERRAFORM_PLUGIN_CACHE_MAX_MB", None)
+    if cap_mb is not None:
+        env["RUNNER_TERRAFORM_PLUGIN_CACHE_MAX_MB"] = cap_mb
+    # A CI runner sets these; the hook must only ever act on the scratch runner home here.
+    env.pop("RUNNER_TOOL_CACHE", None)
+    env.pop("AGENT_TOOLSDIRECTORY", None)
+    env["RUNNER_TERRAFORM_PLUGIN_CACHE_DIR"] = str(
+        shared if shared is not None else runner_home / "no-shared-cache"
+    )
+    if diag_days is not None:
+        env["RUNNER_DIAG_LOG_MAX_AGE_DAYS"] = diag_days
     env["RUNNER_HOME"] = str(runner_home)
     if refuse_sudo_in is not None:
         # a lab host lets its user sudo, a runner image lets the runner user sudo one rm only: the scoped fallback is not under test
@@ -236,3 +325,331 @@ def test_the_pre_job_reset_also_removes_the_checkouts_an_earlier_job_left(
     ]
     assert workspace.is_dir()
     assert not (workspace / "build.log").exists()
+
+
+@pytest.mark.parametrize("compose", COMPOSES)
+def test_every_runner_runs_the_hook_with_a_declared_log_age_limit(compose: str) -> None:
+    for name, service in _document(compose)["services"].items():
+        env = service["environment"]
+        assert env["ACTIONS_RUNNER_HOOK_JOB_COMPLETED"] == HOOK_TARGET, name
+        assert int(env["RUNNER_DIAG_LOG_MAX_AGE_DAYS"]) > 0, name
+        assert {"source": "runner-job-completed", "target": HOOK_TARGET} in service[
+            "configs"
+        ], name
+
+
+@pytest.mark.parametrize("compose", COMPOSES)
+def test_every_runner_mounts_the_one_shared_terraform_plugin_cache(
+    compose: str,
+) -> None:
+    document = _document(compose)
+    for name, service in document["services"].items():
+        sources = [s for s, t in map(_mount, service["volumes"]) if t == TF_TARGET]
+        assert sources == [_expected_source(compose)], name
+    if _expected_source(compose) == TF_VOLUME:
+        assert document["volumes"][TF_VOLUME]["name"] == TF_VOLUME
+
+
+def test_the_terraform_cache_is_a_cache_mount_to_the_installer() -> None:
+    """A cache mount is created runner-owned, chowned by the entrypoint and held to the host's declared volume writers."""
+    assert ModelRunnerTmpPolicy().is_cache_target(
+        TF_TARGET.replace("VAR", "/home/runner")
+    )
+
+
+@needs_gnu
+def test_runner_log_files_older_than_the_limit_are_removed(
+    hook: Path, tmp_path: Path
+) -> None:
+    runner_home = tmp_path / "actions-runner"
+    diag = runner_home / "_diag"
+    (diag / "blocks").mkdir(parents=True)
+    old = time.time() - 5 * 86400
+    for name in ("Worker_old.log", "blocks/old.log"):
+        (diag / name).write_text("x")
+        os.utime(diag / name, (old, old))
+    (diag / "Runner_live.log").write_text("x")
+
+    result = _run_completed(hook, runner_home, diag_days="3")
+
+    assert result.returncode == 0, result.stderr
+    assert sorted(p.name for p in diag.rglob("*.log")) == ["Runner_live.log"]
+
+
+@needs_gnu
+def test_no_declared_limit_removes_no_log(hook: Path, tmp_path: Path) -> None:
+    runner_home = tmp_path / "actions-runner"
+    (runner_home / "_diag").mkdir(parents=True)
+    (runner_home / "_diag" / "Worker.log").write_text("x")
+    os.utime(runner_home / "_diag" / "Worker.log", (0, 0))
+
+    result = _run_completed(hook, runner_home)
+
+    assert result.returncode == 0, result.stderr
+    assert (runner_home / "_diag" / "Worker.log").is_file()
+
+
+# The pools whose uv cache is inside the work folder and whose hook does not check it (OMN-28167 has its own test).
+UV_IN_WORK_COMPOSES = tuple(
+    name
+    for name in COMPOSES
+    if any(
+        "/_work/" in str(service["environment"].get("UV_CACHE_DIR", ""))
+        for service in _document(name)["services"].values()
+    )
+    and "RUNNER_UV_CACHE_DROP_PERCENT" not in _hook_text(name)
+)
+
+
+@needs_gnu
+@pytest.mark.parametrize("compose", UV_IN_WORK_COMPOSES)
+def test_a_uv_cache_that_lives_in_the_work_folder_is_kept(
+    compose: str, tmp_path: Path
+) -> None:
+    hook_path = tmp_path / "runner-job-completed.sh"
+    hook_path.write_text(_hook_text(compose), encoding="utf-8")
+    runner_home = tmp_path / "actions-runner"
+    work = _populate(runner_home)
+    (work / ".uv-cache" / "wheels").mkdir(parents=True)
+
+    result = _run_completed(hook_path, runner_home)
+
+    assert result.returncode == 0, result.stderr
+    assert (work / ".uv-cache" / "wheels").is_dir()
+    assert not (work / "sibling_checkout").exists()
+
+
+@needs_gnu
+def test_the_hook_points_the_tool_cache_at_the_shared_terraform_cache(
+    hook: Path, tmp_path: Path
+) -> None:
+    """CI's `<tool cache>/terraform-plugin-cache` becomes a link to the shared mount; a per-runner copy left there goes."""
+    runner_home = tmp_path / "actions-runner"
+    work = _populate(runner_home)
+    shared = tmp_path / "shared-terraform"
+    (shared / "registry.terraform.io").mkdir(parents=True)
+    (work / "_tool" / "terraform-plugin-cache" / "old").mkdir(parents=True)
+
+    for _ in range(2):
+        result = _run_completed(hook, runner_home, shared=shared)
+        assert result.returncode == 0, result.stderr
+
+    link = work / "_tool" / "terraform-plugin-cache"
+    assert link.is_symlink()
+    assert link.resolve() == shared.resolve()
+    assert sorted(p.name for p in shared.iterdir()) == ["registry.terraform.io"]
+
+
+@needs_gnu
+def test_no_shared_mount_leaves_the_tool_cache_copy_alone(
+    hook: Path, tmp_path: Path
+) -> None:
+    runner_home = tmp_path / "actions-runner"
+    work = _populate(runner_home)
+    local = work / "_tool" / "terraform-plugin-cache"
+    (local / "old").mkdir(parents=True)
+
+    result = _run_completed(hook, runner_home)
+
+    assert result.returncode == 0, result.stderr
+    assert not local.is_symlink()
+    assert (local / "old").is_dir()
+
+
+def _provider(shared: Path, version: str, age_days: int, mib: int) -> Path:
+    """One provider version in terraform's `host/namespace/type/version/os_arch` cache layout."""
+    folder = shared / "registry.terraform.io/hashicorp/aws" / version / "linux_amd64"
+    folder.mkdir(parents=True)
+    (folder / "terraform-provider-aws").write_bytes(os.urandom(mib * 1024 * 1024))
+    stamp = time.time() - age_days * 86400
+    os.utime(folder, (stamp, stamp))
+    return folder
+
+
+@pytest.mark.parametrize("compose", COMPOSES)
+def test_every_runner_declares_a_size_cap_for_the_shared_terraform_cache(
+    compose: str,
+) -> None:
+    for name, service in _document(compose)["services"].items():
+        cap = service["environment"]["RUNNER_TERRAFORM_PLUGIN_CACHE_MAX_MB"]
+        assert int(cap) > 0, name
+
+
+@needs_gnu
+def test_a_shared_cache_over_its_cap_does_not_read_as_empty_through_the_link(
+    hook: Path, tmp_path: Path
+) -> None:
+    """CI's own cap runs `du -sm` on the tool cache link, which reads 0, so the pool's hook must measure the target."""
+    runner_home = tmp_path / "actions-runner"
+    _populate(runner_home)
+    shared = tmp_path / "shared-terraform"
+    old = _provider(shared, "5.0.0", age_days=30, mib=2)
+    new = _provider(shared, "5.1.0", age_days=1, mib=2)
+
+    result = _run_completed(hook, runner_home, shared=shared, cap_mb="3")
+
+    assert result.returncode == 0, result.stderr
+    assert not old.exists()
+    assert new.is_dir()
+
+
+@needs_gnu
+def test_a_shared_cache_that_eviction_cannot_bring_under_its_cap_is_emptied(
+    hook: Path, tmp_path: Path
+) -> None:
+    runner_home = tmp_path / "actions-runner"
+    _populate(runner_home)
+    shared = tmp_path / "shared-terraform"
+    shared.mkdir()
+    (shared / "stray").write_bytes(os.urandom(2 * 1024 * 1024))
+
+    result = _run_completed(hook, runner_home, shared=shared, cap_mb="1")
+
+    assert result.returncode == 0, result.stderr
+    assert shared.is_dir()
+    assert [p.name for p in shared.iterdir()] == [".lock"]
+
+
+@needs_gnu
+def test_a_shared_cache_under_its_cap_is_kept(hook: Path, tmp_path: Path) -> None:
+    runner_home = tmp_path / "actions-runner"
+    _populate(runner_home)
+    shared = tmp_path / "shared-terraform"
+    kept = _provider(shared, "5.0.0", age_days=30, mib=2)
+
+    result = _run_completed(hook, runner_home, shared=shared, cap_mb="8192")
+
+    assert result.returncode == 0, result.stderr
+    assert kept.is_dir()
+
+
+def _fill(folder: Path) -> None:
+    (folder / "nested" / "deep").mkdir(parents=True)
+    (folder / "nested" / "deep" / "file").write_text("x", encoding="utf-8")
+    (folder / "pytest-of-runner" / "pytest-0").mkdir(parents=True)
+    (folder / "plain").write_text("x", encoding="utf-8")
+    (folder / ".hidden").write_text("x", encoding="utf-8")
+
+
+@needs_gnu
+def test_the_job_temp_folder_is_emptied(hook: Path, tmp_path: Path) -> None:
+    user_home = tmp_path / "home"
+    runner_home = user_home / "actions-runner"
+    work = _populate(runner_home)
+    job_tmp = user_home / "tmp"
+    _fill(job_tmp)
+
+    result = _run_completed(hook, runner_home, job_tmp=job_tmp, user_home=user_home)
+
+    assert result.returncode == 0, result.stderr
+    assert job_tmp.is_dir()
+    assert list(job_tmp.iterdir()) == []
+    assert not (work / "sibling_checkout").exists()
+
+
+@needs_gnu
+def test_the_job_temp_folder_is_emptied_without_a_work_folder(
+    hook: Path, tmp_path: Path
+) -> None:
+    user_home = tmp_path / "home"
+    runner_home = user_home / "actions-runner"
+    runner_home.mkdir(parents=True)
+    job_tmp = user_home / "tmp"
+    _fill(job_tmp)
+
+    result = _run_completed(hook, runner_home, job_tmp=job_tmp, user_home=user_home)
+
+    assert result.returncode == 0, result.stderr
+    assert list(job_tmp.iterdir()) == []
+
+
+@needs_gnu
+def test_a_job_temp_folder_outside_the_user_home_is_refused(
+    hook: Path, tmp_path: Path
+) -> None:
+    user_home = tmp_path / "home"
+    runner_home = user_home / "actions-runner"
+    _populate(runner_home)
+    job_tmp = tmp_path / "elsewhere"
+    _fill(job_tmp)
+
+    result = _run_completed(hook, runner_home, job_tmp=job_tmp, user_home=user_home)
+
+    assert result.returncode == 0, result.stderr
+    assert (job_tmp / "plain").is_file()
+    assert "refusing" in result.stderr
+
+
+@needs_gnu
+@pytest.mark.parametrize(
+    "declared", ["", "actions-runner", "actions-runner/_work/_temp"]
+)
+def test_a_job_temp_folder_that_is_or_holds_or_lies_in_the_runner_is_refused(
+    hook: Path, tmp_path: Path, declared: str
+) -> None:
+    user_home = tmp_path / "home"
+    runner_home = user_home / "actions-runner"
+    _populate(runner_home)
+    job_tmp = user_home / declared
+    marker = job_tmp / "marker"
+    marker.write_text("x", encoding="utf-8")
+
+    result = _run_completed(hook, runner_home, job_tmp=job_tmp, user_home=user_home)
+
+    assert result.returncode == 0, result.stderr
+    assert marker.is_file()
+    assert "refusing" in result.stderr
+
+
+@needs_gnu
+def test_a_job_temp_folder_below_the_user_home_that_holds_the_runner_is_refused(
+    hook: Path, tmp_path: Path
+) -> None:
+    # Strictly below the user home, so only the holds-the-runner refusal applies.
+    user_home = tmp_path / "home"
+    job_tmp = user_home / "pool"
+    runner_home = job_tmp / "actions-runner"
+    _populate(runner_home)
+    marker = job_tmp / "marker"
+    marker.write_text("x", encoding="utf-8")
+
+    result = _run_completed(hook, runner_home, job_tmp=job_tmp, user_home=user_home)
+
+    assert result.returncode == 0, result.stderr
+    assert marker.is_file()
+    assert "holds the runner home" in result.stderr
+
+
+@needs_gnu
+def test_an_undeclared_job_temp_folder_is_left_alone(
+    hook: Path, tmp_path: Path
+) -> None:
+    user_home = tmp_path / "home"
+    runner_home = user_home / "actions-runner"
+    _populate(runner_home)
+    job_tmp = user_home / "tmp"
+    _fill(job_tmp)
+
+    result = _run_completed(hook, runner_home, user_home=user_home)
+
+    assert result.returncode == 0, result.stderr
+    assert (job_tmp / "plain").is_file()
+
+
+def test_the_job_temp_folder_is_declared_by_every_pool_with_a_dedicated_one() -> None:
+    texts = {
+        name: (REPO_ROOT / "docker" / name).read_text(encoding="utf-8").splitlines()
+        for name in COMPOSES
+    }
+
+    def values(name: str, key: str) -> list[str]:
+        lines = [line.strip() for line in texts[name]]
+        return [line[len(key) :].strip() for line in lines if line.startswith(key)]
+
+    declaring = {name for name in COMPOSES if values(name, "RUNNER_JOB_TMP_DIR:")}
+    with_tmpdir = {name for name in COMPOSES if values(name, "TMPDIR:")}
+
+    assert declaring == with_tmpdir
+    assert declaring
+    for name in declaring:
+        assert values(name, "RUNNER_JOB_TMP_DIR:") == values(name, "TMPDIR:"), name

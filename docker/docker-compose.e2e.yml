@@ -134,6 +134,11 @@ services:
       # starts; epoll avoids the libaio path for this ephemeral e2e broker.
       - --reactor-backend=epoll
       - --default-log-level=warn
+      # OMN-28167: Redpanda preallocates every active segment in steps of this
+      # size, 32 MiB by default, so a stack with thousands of partitions reserves
+      # tens of GiB while holding almost no data. This test stack uses 1 MiB. The
+      # flag seeds the cluster property on an empty data volume only.
+      - --set redpanda.segment_fallocation_step=1048576
     ports:
       # Kafka external listener (for host access)
       - "${KAFKA_PORT:-19092}:29092"

@@ -58,6 +58,7 @@ from omnibase_infra.errors import (
     InfraTimeoutError,
     InfraUnavailableError,
     ModelInfraErrorContext,
+    RuntimeHostError,
     SecretResolutionError,
 )
 from omnibase_infra.utils.util_error_sanitization import (
@@ -87,29 +88,48 @@ def _infisical_status_code(error: Exception) -> int | None:
     return status_code if isinstance(status_code, int) else None
 
 
+def _infisical_read_or_delete_error(
+    error: Exception,
+    *,
+    operation: str,
+    message: str,
+    no_status_error: type[RuntimeHostError] = SecretResolutionError,
+) -> Exception:
+    """The typed error for an Infisical SDK failure, by status code."""
+    ctx = ModelInfraErrorContext.with_correlation(
+        transport_type=EnumInfraTransportType.INFISICAL,
+        operation=operation,
+        target_name="infisical-adapter",
+    )
+    status_code = _infisical_status_code(error)
+    if status_code is not None:
+        message = f"{message} (status={status_code})"
+    if status_code in {401, 403}:
+        return InfraAuthenticationError(message, context=ctx)
+    if status_code == 429:
+        return InfraRateLimitedError(message, context=ctx)
+    if status_code in {400, 422}:
+        return InfraRequestRejectedError(message, context=ctx, status_code=status_code)
+    if status_code is not None and status_code >= 500:
+        return InfraUnavailableError(message, context=ctx, status_code=status_code)
+    if status_code is not None and status_code != 404:
+        return InfraConnectionError(message, context=ctx)
+    return no_status_error(message, context=ctx)
+
+
 def _normalise_secret_name(secret_name: str, *, operation: str) -> str:
     """Return a validated Infisical secret key."""
-    if not secret_name.strip():
-        ctx = ModelInfraErrorContext.with_correlation(
+    if secret_name and secret_name == secret_name.strip():
+        return secret_name
+    problem = "have surrounding whitespace" if secret_name.strip() else "be empty"
+    raise SecretResolutionError(
+        f"Infisical secret name must not {problem}.",
+        context=ModelInfraErrorContext.with_correlation(
             transport_type=EnumInfraTransportType.INFISICAL,
             operation=operation,
             target_name="infisical-adapter",
-        )
-        raise SecretResolutionError(
-            "Infisical secret name must not be empty.",
-            context=ctx,
-        )
-    if secret_name != secret_name.strip():
-        ctx = ModelInfraErrorContext.with_correlation(
-            transport_type=EnumInfraTransportType.INFISICAL,
-            operation=operation,
-            target_name="infisical-adapter",
-        )
-        raise SecretResolutionError(
-            "Infisical secret name must not have surrounding whitespace.",
-            context=ctx,
-        )
-    return secret_name
+        ),
+    )
 
 
 class AdapterInfisical:
@@ -161,7 +181,10 @@ class AdapterInfisical:
             InfraConnectionError: If SDK is not installed or initialization fails.
         """
         try:
-            from infisical_sdk import InfisicalSDKClient
+            self._login()
+            logger.info(
+                "Infisical adapter initialized and authenticated",
+            )
         except ImportError as e:
             ctx = ModelInfraErrorContext.with_correlation(
                 transport_type=EnumInfraTransportType.INFISICAL,
@@ -173,21 +196,6 @@ class AdapterInfisical:
                 "Install with: pip install 'infisicalsdk>=1.0.15,<2.0.0'",
                 context=ctx,
             ) from e
-
-        try:
-            self._client = InfisicalSDKClient(
-                host=self._config.host,
-            )
-            # Authenticate using Universal Auth (machine identity)
-            # Why: Control flow narrows this union at runtime before the attribute access.
-            self._client.auth.universal_auth.login(  # type: ignore[union-attr]
-                client_id=self._config.client_id.get_secret_value(),
-                client_secret=self._config.client_secret.get_secret_value(),
-            )
-            self._authenticated = True
-            logger.info(
-                "Infisical adapter initialized and authenticated",
-            )
         except Exception as e:
             self._authenticated = False
             ctx = ModelInfraErrorContext.with_correlation(
@@ -199,6 +207,36 @@ class AdapterInfisical:
                 f"Failed to initialize Infisical client: {sanitize_error_message(e)}",
                 context=ctx,
             ) from e
+
+    def _require_client(self, operation: str) -> object:
+        """The authenticated SDK client, or a refusal naming the operation."""
+        if self._client is None or not self._authenticated:
+            ctx = ModelInfraErrorContext.with_correlation(
+                transport_type=EnumInfraTransportType.INFISICAL,
+                operation=operation,
+                target_name="infisical-adapter",
+            )
+            raise SecretResolutionError(
+                "Infisical adapter not initialized. Call initialize() first.",
+                context=ctx,
+            )
+        return self._client
+
+    def _login(self) -> None:
+        """Authenticate a new SDK client with Universal Auth and adopt it.
+
+        A used client sends its access token with the login request too, and the
+        store refuses a login that carries an expired token.
+        """
+        from infisical_sdk import InfisicalSDKClient
+
+        client = InfisicalSDKClient(host=self._config.host)
+        client.auth.universal_auth.login(
+            client_id=self._config.client_id.get_secret_value(),
+            client_secret=self._config.client_secret.get_secret_value(),
+        )
+        self._client = client
+        self._authenticated = True
 
     def _extract_secret_key(self, result: object) -> str:
         """Extract the secret key from an SDK result object.
@@ -261,25 +299,21 @@ class AdapterInfisical:
 
         Raises:
             SecretResolutionError: If client is not initialized or secret not found.
+            InfraAuthenticationError: If Infisical rejects authorization (401/403).
+            InfraRateLimitedError: If Infisical rate-limits the read (429).
+            InfraRequestRejectedError: If Infisical rejects the request shape (400/422).
+            InfraUnavailableError: If Infisical returns a server-side failure (>=500).
+            InfraConnectionError: If the SDK call fails with another status.
         """
-        if self._client is None or not self._authenticated:
-            ctx = ModelInfraErrorContext.with_correlation(
-                transport_type=EnumInfraTransportType.INFISICAL,
-                operation="get_secret",
-                target_name="infisical-adapter",
-            )
-            raise SecretResolutionError(
-                "Infisical adapter not initialized. Call initialize() first.",
-                context=ctx,
-            )
+        client = self._require_client("get_secret")
 
         effective_project = project_id or str(self._config.project_id)
         effective_env = environment_slug or self._config.environment_slug
         effective_path = secret_path or self._config.secret_path
 
-        try:
+        def _read(client: object) -> ModelInfisicalSecretResult:
             # Why: Optional dependency or runtime adapter exposes this attribute dynamically.
-            result = self._client.secrets.get_secret_by_name(  # type: ignore[attr-defined]
+            result = client.secrets.get_secret_by_name(  # type: ignore[attr-defined]
                 secret_name=secret_name,
                 project_id=effective_project,
                 environment_slug=effective_env,
@@ -288,12 +322,8 @@ class AdapterInfisical:
                 view_secret_value=True,
                 include_imports=True,
             )
-
             raw_value = self._extract_secret_value(result)
             version = getattr(result, "version", None)
-
-            self._loads_success += 1
-
             return ModelInfisicalSecretResult(
                 key=secret_name,
                 value=SecretStr(str(raw_value)),
@@ -301,25 +331,33 @@ class AdapterInfisical:
                 secret_path=effective_path,
                 environment=effective_env,
             )
-        except (
-            SecretResolutionError,
-            InfraAuthenticationError,
-            InfraTimeoutError,
-            InfraUnavailableError,
-        ):
-            raise
+
+        failure = (
+            "Failed to retrieve secret from Infisical "
+            f"(path={sanitize_secret_path(effective_path)})"
+        )
+        no_status_error: type[RuntimeHostError] = SecretResolutionError
+        try:
+            try:
+                result = _read(client)
+            except Exception as e:
+                if _infisical_status_code(e) not in {401, 403}:
+                    raise
+                # The store refused the login (it expires): log in again, once.
+                no_status_error = InfraAuthenticationError
+                self._login()
+                no_status_error = SecretResolutionError
+                result = _read(self._require_client("get_secret"))
         except Exception as e:
             self._loads_failed += 1
-            sanitized_path = sanitize_secret_path(effective_path)
-            ctx = ModelInfraErrorContext.with_correlation(
-                transport_type=EnumInfraTransportType.INFISICAL,
+            raise _infisical_read_or_delete_error(
+                e,
                 operation="get_secret",
-                target_name="infisical-adapter",
-            )
-            raise SecretResolutionError(
-                f"Failed to retrieve secret from Infisical (path={sanitized_path})",
-                context=ctx,
+                message=failure,
+                no_status_error=no_status_error,
             ) from e
+        self._loads_success += 1
+        return result
 
     def list_secrets(
         self,
@@ -341,16 +379,7 @@ class AdapterInfisical:
         Raises:
             SecretResolutionError: If client is not initialized.
         """
-        if self._client is None or not self._authenticated:
-            ctx = ModelInfraErrorContext.with_correlation(
-                transport_type=EnumInfraTransportType.INFISICAL,
-                operation="list_secrets",
-                target_name="infisical-adapter",
-            )
-            raise SecretResolutionError(
-                "Infisical adapter not initialized. Call initialize() first.",
-                context=ctx,
-            )
+        client = self._require_client("list_secrets")
 
         effective_project = project_id or str(self._config.project_id)
         effective_env = environment_slug or self._config.environment_slug
@@ -358,7 +387,7 @@ class AdapterInfisical:
 
         try:
             # Why: Optional dependency or runtime adapter exposes this attribute dynamically.
-            result = self._client.secrets.list_secrets(  # type: ignore[attr-defined]
+            result = client.secrets.list_secrets(  # type: ignore[attr-defined]
                 project_id=effective_project,
                 environment_slug=effective_env,
                 secret_path=effective_path,
@@ -467,16 +496,7 @@ class AdapterInfisical:
             SecretResolutionError: If client is not initialized.
             InfraConnectionError: If the SDK call fails.
         """
-        if self._client is None or not self._authenticated:
-            ctx = ModelInfraErrorContext.with_correlation(
-                transport_type=EnumInfraTransportType.INFISICAL,
-                operation="create_secret",
-                target_name="infisical-adapter",
-            )
-            raise SecretResolutionError(
-                "Infisical adapter not initialized. Call initialize() first.",
-                context=ctx,
-            )
+        client = self._require_client("create_secret")
 
         effective_project = project_id or str(self._config.project_id)
         effective_env = environment_slug or self._config.environment_slug
@@ -484,7 +504,7 @@ class AdapterInfisical:
 
         try:
             # Why: Optional dependency or runtime adapter exposes this attribute dynamically.
-            self._client.secrets.create_secret_by_name(  # type: ignore[attr-defined]
+            client.secrets.create_secret_by_name(  # type: ignore[attr-defined]
                 secret_name=secret_name,
                 project_id=effective_project,
                 environment_slug=effective_env,
@@ -525,16 +545,7 @@ class AdapterInfisical:
             SecretResolutionError: If client is not initialized.
             InfraConnectionError: If the SDK call fails.
         """
-        if self._client is None or not self._authenticated:
-            ctx = ModelInfraErrorContext.with_correlation(
-                transport_type=EnumInfraTransportType.INFISICAL,
-                operation="update_secret",
-                target_name="infisical-adapter",
-            )
-            raise SecretResolutionError(
-                "Infisical adapter not initialized. Call initialize() first.",
-                context=ctx,
-            )
+        client = self._require_client("update_secret")
 
         effective_project = project_id or str(self._config.project_id)
         effective_env = environment_slug or self._config.environment_slug
@@ -542,7 +553,7 @@ class AdapterInfisical:
 
         try:
             # Why: Optional dependency or runtime adapter exposes this attribute dynamically.
-            self._client.secrets.update_secret_by_name(  # type: ignore[attr-defined]
+            client.secrets.update_secret_by_name(  # type: ignore[attr-defined]
                 current_secret_name=secret_name,
                 project_id=effective_project,
                 environment_slug=effective_env,
@@ -588,16 +599,7 @@ class AdapterInfisical:
         """
         secret_name = _normalise_secret_name(secret_name, operation="delete_secret")
 
-        if self._client is None or not self._authenticated:
-            ctx = ModelInfraErrorContext.with_correlation(
-                transport_type=EnumInfraTransportType.INFISICAL,
-                operation="delete_secret",
-                target_name="infisical-adapter",
-            )
-            raise SecretResolutionError(
-                "Infisical adapter not initialized. Call initialize() first.",
-                context=ctx,
-            )
+        client = self._require_client("delete_secret")
 
         effective_project = project_id or str(self._config.project_id)
         effective_env = environment_slug or self._config.environment_slug
@@ -605,7 +607,7 @@ class AdapterInfisical:
 
         try:
             # Why: Optional dependency or runtime adapter exposes this attribute dynamically.
-            self._client.secrets.delete_secret_by_name(  # type: ignore[attr-defined]
+            client.secrets.delete_secret_by_name(  # type: ignore[attr-defined]
                 secret_name=secret_name,
                 secret_path=effective_path,
                 environment_slug=effective_env,
@@ -618,27 +620,15 @@ class AdapterInfisical:
             # proves the store is absent after its own operation.
             if _is_infisical_not_found_error(e):
                 return
-            sanitized_path = sanitize_secret_path(effective_path)
-            ctx = ModelInfraErrorContext.with_correlation(
-                transport_type=EnumInfraTransportType.INFISICAL,
+            raise _infisical_read_or_delete_error(
+                e,
                 operation="delete_secret",
-                target_name="infisical-adapter",
-            )
-            status_code = _infisical_status_code(e)
-            message = f"Failed to delete secret from Infisical (path={sanitized_path})"
-            if status_code in {401, 403}:
-                raise InfraAuthenticationError(message, context=ctx) from e
-            if status_code == 429:
-                raise InfraRateLimitedError(message, context=ctx) from e
-            if status_code in {400, 422}:
-                raise InfraRequestRejectedError(
-                    message, context=ctx, status_code=status_code
-                ) from e
-            if status_code is not None and status_code >= 500:
-                raise InfraUnavailableError(
-                    message, context=ctx, status_code=status_code
-                ) from e
-            raise InfraConnectionError(message, context=ctx) from e
+                message=(
+                    "Failed to delete secret from Infisical "
+                    f"(path={sanitize_secret_path(effective_path)})"
+                ),
+                no_status_error=InfraConnectionError,
+            ) from e
         try:
             self.get_secret(
                 secret_name,

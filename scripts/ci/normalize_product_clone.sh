@@ -32,7 +32,7 @@
 # Measured on the runner, dispatch dry-run 33997616996, 2026-09-05T23:05:36Z:
 #
 #   [skipped] dod-occ-diff-derived-behavior-proof: PRODUCT_CLONE_NOT_FRESH: the
-#   check's cwd names /home/runner/work/omnibase_infra/omnimarket, whose
+#   check's cwd names <product checkout>, whose
 #   freshness is unknown (HEAD a138c1e4c79a..., upstream <none>, behind None; no
 #   remote-tracking upstream is configured for HEAD, so freshness cannot be
 #   established (fatal: HEAD does not point to a branch)). The command was NOT
@@ -81,15 +81,14 @@ clone="$1"
 remote_url="$2"
 branch="$3"
 
-if [ ! -d "${clone}" ]; then
-  echo "NOT_A_GIT_REPOSITORY: ${clone} does not exist" >&2
-  exit 1
-fi
-
-if ! git -C "${clone}" rev-parse --git-dir >/dev/null 2>&1; then
-  echo "NOT_A_GIT_REPOSITORY: ${clone} is not inside a git repository" >&2
-  exit 1
-fi
+# Git can discover a parent checkout. realpath -e also rejects an empty result.
+top=$(git -C "$clone" rev-parse --show-toplevel) &&
+  clone_root=$(realpath -e -- "$clone") &&
+  git_root=$(realpath -e -- "$top") &&
+  [ "$clone_root" = "$git_root" ] || {
+    echo "NOT_A_GIT_REPOSITORY: $clone" >&2
+    exit 1
+  }
 
 # `origin` may be absent (a `cp -a` of a tree someone stripped), present with a
 # different URL, or already correct. Converge rather than branching on which.

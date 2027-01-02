@@ -18,8 +18,12 @@ from omnibase_core.container import ModelONEXContainer
 from omnibase_infra.event_bus.model_topic_readiness_config import (
     ModelTopicReadinessConfig,
 )
+from omnibase_infra.handlers.contract_result_appliers import (
+    StartupWiringInputs,
+)
 from omnibase_infra.handlers.lazy_start_boot_split import (
-    StoreLazyStartHandlerDependencies,
+    StoreLazyStartStartupInputs,
+    boot_wiring_inputs,
 )
 from omnibase_infra.handlers.lazy_start_runtime_transaction import (
     LazyStartRuntimeTransaction,
@@ -41,12 +45,14 @@ CONTRACT = (
 
 @pytest.mark.asyncio
 async def test_real_contract_wires_with_the_recorded_kernel_dependencies() -> None:
-    StoreLazyStartHandlerDependencies.record(None)
+    StoreLazyStartStartupInputs.record(None)
     try:
         built = _build_runtime_handler_dependencies(MagicMock(name="postgres_pool"))
         assert built is not None
-        recorded = StoreLazyStartHandlerDependencies.dependencies()
-        assert recorded is built
+        boot_wiring_inputs(StartupWiringInputs(explicit_dependencies=built))
+        recorded = StoreLazyStartStartupInputs.inputs()
+        assert recorded is not None
+        assert recorded.explicit_dependencies is built
 
         manifest = discover_contracts_from_paths([CONTRACT])
         assert manifest.total_errors == 0
@@ -58,9 +64,9 @@ async def test_real_contract_wires_with_the_recorded_kernel_dependencies() -> No
             None,
             ModelONEXContainer(),
             ModelTopicReadinessConfig(),
-            handler_dependencies=recorded,
+            startup_inputs=recorded,
         )
         await transaction.build(NAME)
         assert transaction.node_engine(NAME) is not None
     finally:
-        StoreLazyStartHandlerDependencies.record(None)
+        StoreLazyStartStartupInputs.record(None)

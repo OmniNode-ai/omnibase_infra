@@ -19,4 +19,7 @@ class ModelRunnerImageRollResult(BaseModel):
     # ``<runner>=in-sync`` or ``<runner>=<labels>`` per runner read.
     drifted: tuple[str, ...] = ()
     observed: tuple[str, ...] = ()
+    # OMN-28167: ``<runner>=<label>,<label>``, the declared labels GitHub does not list for a runner whose registration
+    # was kept across a change of its label set (``<runner>=unread`` when the registry row carries no labels).
+    labels_unlisted: tuple[str, ...] = ()
     error_message: str | None = None

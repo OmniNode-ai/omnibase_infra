@@ -1,0 +1,131 @@
+# SPDX-FileCopyrightText: 2026 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+schema_version: "1.0.0"
+ticket_id: OMN-28702
+title: "The CI bus has the lab-work-unit-taken topic and the lab-work login may read, write and describe it"
+summary: >-
+  Both LAB_TOPICS lists of the CI bus compose file name the taken topic and the two one-shots print the counts they check. A throw-away broker run of the two steps is the integration proof. The running CI bus changes only when the one-shots are applied to it; AC3 stays open.
+delivers: [AC1, AC2]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+context:
+  ac_binding_provenance:
+    dod-omn28702-topic-and-counts:
+      - label: "AC1"
+        criterion_hash: "0f5a358efc0a813a3716e789b2ab608abd308555c6ee073a82075dcf43d76413"
+        proposed_by: "lane=q-rsd-takentopic-0045"
+        accepted_by: "lane=q-rsd-topicreader-0135"
+        accepted_at: "2026-12-29T02:05:00Z"
+    dod-omn28702-two-steps-declared:
+      - label: "AC2"
+        criterion_hash: "57a1220a889867fac97f740c4e4556246d78ccae478a37159f4b1d3af45148c5"
+        proposed_by: "lane=q-rsd-takentopic-0045"
+        accepted_by: "lane=q-rsd-topicreader-0135"
+        accepted_at: "2026-12-29T02:05:00Z"
+requirements:
+  - id: req-omn28702-taken-topic
+    statement: The CI bus declares the taken topic and grants it to the scoped lab-work login.
+    acceptance:
+      - id: AC1
+        statement: "AC1: both LAB_TOPICS lists of the CI bus compose file name the taken topic, the shared lab-work login gets read, write and describe on it like on its sibling topics, and the counts the two steps print are the counts they check"
+      - id: AC2
+        statement: "AC2: integrated: on a lab host, a throw-away broker of the same version goes through the two steps of the compose file twice; afterwards the lab-work login writes and reads one record on the taken topic, and a login without the right is refused"
+evidence_requirements:
+  - kind: tests
+    description: The broker isolation tests pass at the head.
+    command: uv run --frozen pytest tests/unit/docker/test_ci_bus_broker_isolation_omn18691.py -q --no-cov -n 0
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn28702-topic-and-counts
+    description: >-
+      The pinned topic set, both LAB_TOPICS lists, the literal read, write and describe grant and both printed counts. Fails at the merge base.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: |-
+          uv run --frozen pytest tests/unit/docker/test_ci_bus_broker_isolation_omn18691.py -q --no-cov -n 0 -k 'not (any_lane_project or any_lane_network or volume_is_named or container_names_are_distinct or lane_census)'
+        cwd: .
+  - id: dod-omn28702-two-steps-declared
+    description: >-
+      Hosted CI starts no broker for this criterion: this checks only that the create step and the grant step both carry the topic and that each step checks its own result. The record written and read through a throw-away broker is the integration proof below. Fails at the merge base.
+    source: manual
+    execution_scope: hosted_and_local
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: |-
+          uv run --frozen pytest tests/unit/docker/test_ci_bus_broker_isolation_omn18691.py -q --no-cov -n 0 -k 'labwork_principal or counts_match'
+        cwd: .
+  - id: dod-omn28702-integration-proof
+    description: >-
+      On a lab worker with docker, at the pushed head: a throw-away broker of the compose file's image runs the two steps twice, the lab-work login writes and reads one record on the taken topic, and another login is refused. Invented logins. It binds no criterion.
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: |-
+          env PYTHONDONTWRITEBYTECODE=1 onex lab-work run --repo OmniNode-ai/omnibase_infra --sha "$(git rev-parse HEAD)" --lane dod-integration-proof-28702 --kind test --need docker --bus-lane dev --timeout 900 -- uv run --frozen python -c 'import glob, os, secrets, subprocess, sys, time, uuid, yaml
+          class L(yaml.SafeLoader): pass
+          L.add_multi_constructor("!", lambda l, s, n: None)
+          path = next(p for p in sorted(glob.glob("docker/docker-compose*.yml")) if "LAB_TOPICS" in open(p).read())
+          doc = yaml.load(open(path), L)["services"]
+          role = lambda suffix: next(k for k in doc if k.endswith(suffix))
+          name = "omn28702-proof-" + uuid.uuid4().hex[:8]
+          topic = next(w.rstrip(chr(34)) for w in doc[role("-labwork-user")]["command"][0].split() if w.rstrip(chr(34)).endswith("-unit-taken.v1"))
+          env = dict(os.environ)
+          for kind, user in (("KAFKA", "invented-admin"), ("LABWORK", "invented-labwork")):
+              env[f"CI_BUS_{kind}_SASL_USERNAME"], env[f"CI_BUS_{kind}_SASL_PASSWORD"] = user, secrets.token_hex(12)
+          def sh(service):
+              keys = [a for k in env if k.startswith("CI_BUS_") for a in ("-e", k)]
+              script = doc[service]["command"][0].replace("$$", "$")
+              subprocess.run(["docker", "exec", *keys, name, "/bin/sh", "-c", script], env=env, check=True)
+          def rpk(user, password, *args, data=None):
+              auth = dict(env, RPK_USER=user, RPK_PASS=password, RPK_SASL_MECHANISM="SCRAM-SHA-256")
+              keys = [a for k in ("RPK_USER", "RPK_PASS", "RPK_SASL_MECHANISM") for a in ("-e", k)]
+              cmd = ["docker", "exec", "-i", *keys, name, "timeout", "30", "rpk", *args, "-X", "brokers=redpanda:9092"]
+              return subprocess.run(cmd, env=auth, input=data, capture_output=True, text=True)
+          start = ["docker", "run", "-d", "--name", name, "--network", "none", "--add-host", "redpanda:127.0.0.1",
+                   "--entrypoint", "/usr/bin/rpk", doc["redpanda"]["image"], "redpanda", "start", "--mode", "dev-container",
+                   "--smp", "1", "--memory", "1G", "--kafka-addr", "internal://0.0.0.0:9092",
+                   "--advertise-kafka-addr", "internal://redpanda:9092", "--rpc-addr", "redpanda:33145",
+                   "--advertise-rpc-addr", "redpanda:33145"]
+          try:
+              subprocess.run(start, check=True)
+              end = time.time() + 120
+              while "true" not in subprocess.run(["docker", "exec", name, "rpk", "cluster", "health"], capture_output=True, text=True).stdout:
+                  assert time.time() < end, "the throwaway broker never became healthy"
+                  time.sleep(2)
+              for suffix in ("-topics", "-scram-user", "-sasl-enable", "-labwork-user", "-topics", "-labwork-user"):
+                  sh(role(suffix))
+              lab = (env["CI_BUS_LABWORK_SASL_USERNAME"], env["CI_BUS_LABWORK_SASL_PASSWORD"])
+              admin = (env["CI_BUS_KAFKA_SASL_USERNAME"], env["CI_BUS_KAFKA_SASL_PASSWORD"])
+              assert rpk(*lab, "topic", "produce", topic, data="one-record\n").returncode == 0, "lab-work write refused"
+              read = rpk(*lab, "topic", "consume", topic, "-o", "start", "-n", "1", "-f", "%v")
+              assert read.stdout.strip() == "one-record", "the record is missing: " + read.stdout + read.stderr
+              other = ("invented-outsider", secrets.token_hex(12))
+              subprocess.run(["docker", "exec", name, "rpk", "security", "user", "create", other[0], "-p", other[1],
+                              "--mechanism", "SCRAM-SHA-256", "-X", "admin.hosts=redpanda:9644"], check=True)
+              assert rpk(*admin, "security", "acl", "create", "--allow-principal", "User:" + other[0],
+                         "--cluster", "--operation", "idempotent_write").returncode == 0
+              refused = rpk(*other, "topic", "produce", topic, data="outsider\n")
+              assert refused.returncode != 0 and "TOPIC_AUTHORIZATION_FAILED" in refused.stdout + refused.stderr, "the other login was not refused"
+              print("OMN28702 PROOF: two passes, lab-work wrote and read one record, the other login was refused")
+          finally:
+              subprocess.run(["docker", "rm", "-f", "-v", name], check=False)'
+        cwd: .
+  - id: dod-omn28702-deploy-head-content
+    description: >-
+      Deploy scope: the compose files of the checked-out revision name the taken topic. No running broker is read.
+    source: manual
+    execution_scope: hosted_and_local
+    checks:
+      - check_type: command
+        check_value: |-
+          git grep -q -F lab-work-unit-taken.v1 HEAD -- docker
+        cwd: .

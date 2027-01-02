@@ -1,0 +1,160 @@
+{
+  "_provenance": {
+    "source": "OmniNode-ai/omnibase_infra@d9b73c13c5a2454889879abffc3f668cbce1def5 against its first parent, read by node_canonical_architecture_facts_effect and judged by node_canonical_architecture_check_compute at OmniNode-ai/omnimarket@dev-20261229175810-acf3ecea3170",
+    "captured_utc": "2026-12-29T19:36:36Z",
+    "source_sha256": "94034b5df5dbd9022e060451d6ff627321990a75088f7ab129f01e363490d933",
+    "ticket": "OMN-28714",
+    "note": "source_sha256 covers the facts file as the first node wrote it, told that the change was opened after go-live; request is that file parsed, response is the second node's answer"
+  },
+  "request": {
+    "changes": [
+      {
+        "path": "contracts/OMN-27212.yaml",
+        "old_path": null,
+        "base_text": null,
+        "head_text": "schema_version: '1.0.0'\nticket_id: OMN-27212\ntitle: 'One projection handler cannot hold the whole shared projection gate'\nsummary: 'Cap each projection handler at a share of the runtime gate and let a single-loop adapter owner be admitted concurrently, so the hook-event writer batches and is not starved.'\ndelivers: [AC4]\nis_seam_ticket: false\ninterface_change: false\ninterfaces_touched: []\nrequirements:\n  - id: req-omn27212-projection-fair-share\n    statement: \"One projection handler holds at most half of the shared projection gate, and a handler that declares one database loop is admitted concurrently, so a slow handler cannot starve the hook-event writer.\"\n    acceptance:\n      - id: AC4\n        statement: |-\n          AC4: one projection handler holds at most half of the shared projection gate, a second handler starts at once, a plain adapter owner stays serial and a single-loop owner is admitted concurrently -- falsifier: uv run pytest tests/unit/runtime/auto_wiring/test_projection_handler_fair_share_omn27212.py -q fails at the merge base and passes on the change\nevidence_requirements:\n  - kind: tests\n    description: The fair-share gate tests pass\n    command: uv run pytest tests/unit/runtime/auto_wiring/test_projection_handler_fair_share_omn27212.py -q\nemergency_bypass:\n  enabled: false\n  justification: ''\n  follow_up_ticket_id: ''\ndod_evidence:\n  - id: dod-001\n    description: One handler holds no more than its share of the gate, a second handler starts at once, a plain adapter owner stays serial, a single-loop owner is admitted concurrently\n    source: generated\n    checks:\n      - check_type: test_passes\n        check_value: 'uv run pytest tests/unit/runtime/auto_wiring/test_projection_handler_fair_share_omn27212.py -q'\n        cwd: ${OMNI_HOME}/omnibase_infra\n    binds_ac: [AC4]\n  - id: dod-002\n    description: The existing owner-lock and starved-executor tests still pass (a guard, bound to no criterion)\n    source: generated\n    checks:\n      - check_type: command\n        check_value: 'uv run pytest tests/unit/runtime/auto_wiring/test_projection_starved_executor_omn27210.py tests/integration/runtime/test_omn26430_owned_database_gate_scope.py tests/integration/runtime/test_projection_handler_fair_share_omn27212.py -q'\n  - id: dod-deploy-integration-proof\n    description: Post-deploy read, local Done gate only (hosted CI has no dev lane container). On the running dev lane the newest hook event row is within ten minutes of now (the writer keeps up), and the check fails with a division by zero when it does not\n    source: manual\n    execution_scope: local_done_gate\n    binds_ac: []\n    checks:\n      - check_type: command\n        check_value: \"docker exec omnibase-infra-postgres psql -U postgres -d omnidash_analytics -Atc \\\"select 1/(case when max(emitted_at) > now() - interval '10 minutes' then 1 else 0 end) from omninode_internal.claude_hook_events\\\"\"\n",
+        "contract_text": null,
+        "base_contract_text": null
+      },
+      {
+        "path": "src/omnibase_infra/handlers/projection_database_ownership.py",
+        "old_path": null,
+        "base_text": "# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.\n# SPDX-License-Identifier: MIT\n\"\"\"Admit one message at a time to a projection handler that owns its adapter (OMN-26430).\n\nA runner-shaped projection handler builds its database adapter in ``__init__`` and\nconnects, uses and closes it inside one ``asyncio.run`` per message. The adapter\nlives on the INSTANCE, so two threads inside ``handle`` together are one adapter\nconnected, used and closed on two loops at once. On the dev lane on 2026-11-23 that\nstate ended the runtime process twice with a segfault in the asyncpg protocol\nextension and no log line, and the deploy agent rolled the lane back both times.\n\nThe runtime dispatches a projection handler with ``asyncio.to_thread`` and admits up\nto ``PROJECTION_HANDLER_MAX_INFLIGHT`` threads. This module is the per-handler lock\nin front of that gate: an adapter owner is admitted one message at a time, and a\nhandler that is handed its adapter per call (it shares nothing between threads) is\nadmitted as before.\n\"\"\"\n\nfrom __future__ import annotations\n\nimport asyncio\nimport contextlib\nfrom collections.abc import AsyncIterator, Callable\nfrom concurrent.futures import ThreadPoolExecutor\nfrom contextvars import copy_context\nfrom functools import partial\nfrom typing import Final\nfrom weakref import WeakKeyDictionary\n\n# OMN-27210. The projection handler runs on an executor of its own. On the loop's\n# default executor it queued behind every other ``to_thread`` in the process, and on\n# 2026-12-12 those were model-endpoint calls parked on unreachable backends: each hook\n# event waited for a worker one of them held (about 10 events a minute projected\n# against about 70 arriving, for a handler that takes 0.011 ms). The pool is the size\n# of the runtime's inflight gate (``PROJECTION_HANDLER_MAX_INFLIGHT``), so the gate\n# never admits a call the pool cannot start.\n_PROJECTION_EXECUTOR: Final[ThreadPoolExecutor] = ThreadPoolExecutor(\n    max_workers=8, thread_name_prefix=\"projection_handler\"\n)\n\n# Held strongly beside its locks: a handler lives as long as the runtime, and the\n# strong reference keeps ``id`` from naming a different handler after a collection.\n_OWNER_LOCKS: dict[\n    int, tuple[object, WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock]]\n] = {}\n\n\ndef serves_its_own_database(handler_instance: object) -> bool:\n    \"\"\"Whether the handler carries a DB adapter it opened itself.\n\n    A handler on the DB-injection arm receives its adapter from the runtime as\n    ``input_data[\"_db\"]`` and holds none of its own. A runner-shaped handler\n    constructs an async pool adapter in ``__init__`` and reaches it through\n    ``self.db`` -- the runtime never sees that adapter's construction and cannot\n    scope its lifetime.\n    \"\"\"\n    db = getattr(handler_instance, \"db\", None)\n    if db is None:\n        return False\n    return callable(getattr(db, \"connect\", None)) and callable(\n        getattr(db, \"close\", None)\n    )\n\n\n@contextlib.asynccontextmanager\nasync def owned_database_gate(handler_instance: object) -> AsyncIterator[None]:\n    \"\"\"Hold the handler's lock for the call when it owns its adapter; else pass.\"\"\"\n    if not serves_its_own_database(handler_instance):\n        yield\n        return\n    _, by_loop = _OWNER_LOCKS.setdefault(\n        id(handler_instance), (handler_instance, WeakKeyDictionary())\n    )\n    loop = asyncio.get_running_loop()\n    lock = by_loop.get(loop)\n    if lock is None:\n        lock = by_loop[loop] = asyncio.Lock()\n    async with lock:\n        yield\n\n\nasync def run_projection_blocking[T](\n    handler_instance: object,\n    inflight_gate: contextlib.AbstractAsyncContextManager[object],\n    invoke: Callable[[], T],\n) -> T:\n    \"\"\"Run one blocking projection invocation on the projection executor.\n\n    The adapter owner's lock is taken ahead of the shared inflight gate so its wait\n    holds no inflight slot (OMN-26430); the caller's context is carried onto the\n    worker thread as ``asyncio.to_thread`` would have done.\n    \"\"\"\n    async with owned_database_gate(handler_instance), inflight_gate:\n        return await asyncio.get_running_loop().run_in_executor(\n            _PROJECTION_EXECUTOR, partial(copy_context().run, invoke)\n        )\n",
+        "head_text": "# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.\n# SPDX-License-Identifier: MIT\n\"\"\"Admit one message at a time to a projection handler that owns its adapter (OMN-26430).\n\nA runner-shaped projection handler builds its database adapter in ``__init__`` and\nconnects, uses and closes it inside one ``asyncio.run`` per message. The adapter\nlives on the INSTANCE, so two threads inside ``handle`` together are one adapter\nconnected, used and closed on two loops at once. On the dev lane on 2026-11-23 that\nstate ended the runtime process twice with a segfault in the asyncpg protocol\nextension and no log line, and the deploy agent rolled the lane back both times.\n\nThe runtime dispatches a projection handler with ``asyncio.to_thread`` and admits up\nto ``PROJECTION_HANDLER_MAX_INFLIGHT`` threads. This module is the per-handler lock\nin front of that gate: an adapter owner is admitted one message at a time, and a\nhandler that is handed its adapter per call (it shares nothing between threads) is\nadmitted as before.\n\"\"\"\n\nfrom __future__ import annotations\n\nimport asyncio\nimport contextlib\nfrom collections.abc import AsyncIterator, Callable\nfrom concurrent.futures import ThreadPoolExecutor\nfrom contextvars import copy_context\nfrom functools import partial\nfrom typing import Final\nfrom weakref import WeakKeyDictionary\n\n# OMN-27210. The projection handler runs on an executor of its own. On the loop's\n# default executor it queued behind every other ``to_thread`` in the process, and on\n# 2026-12-12 those were model-endpoint calls parked on unreachable backends: each hook\n# event waited for a worker one of them held (about 10 events a minute projected\n# against about 70 arriving, for a handler that takes 0.011 ms). The pool is the size\n# of the runtime's inflight gate (``PROJECTION_HANDLER_MAX_INFLIGHT``), so the gate\n# never admits a call the pool cannot start.\n_PROJECTION_EXECUTOR: Final[ThreadPoolExecutor] = ThreadPoolExecutor(\n    max_workers=8, thread_name_prefix=\"projection_handler\"\n)\n\n#: Most of the shared inflight gate one handler may hold at once (OMN-27212). On the\n#: dev lane on 2026-12-14 one handler (the savings writer, each call parked in a\n#: runtime delivery for seconds) held six of the eight slots in eight of eight py-spy\n#: dumps and the hook-event writer held none: 42 seconds a dispatch against 5 to 10 for\n#: the other projections, 0.3 records a second drained against 4 arriving. Half the\n#: gate leaves the other half to every other handler.\nPROJECTION_HANDLER_SHARE: Final[int] = 4\n\n# Held strongly beside its locks: a handler lives as long as the runtime, and the\n# strong reference keeps ``id`` from naming a different handler after a collection.\n_OWNER_LOCKS: dict[\n    int, tuple[object, WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock]]\n] = {}\n_HANDLER_SHARES: dict[\n    int,\n    tuple[object, WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]],\n] = {}\n\n\ndef serves_its_own_database(handler_instance: object) -> bool:\n    \"\"\"Whether the handler carries a DB adapter it opened itself.\n\n    A handler on the DB-injection arm receives its adapter from the runtime as\n    ``input_data[\"_db\"]`` and holds none of its own. A runner-shaped handler\n    constructs an async pool adapter in ``__init__`` and reaches it through\n    ``self.db`` -- the runtime never sees that adapter's construction and cannot\n    scope its lifetime.\n    \"\"\"\n    if getattr(handler_instance, \"onex_projection_single_loop_database\", False):\n        # The handler declares every statement runs on the one loop of its own pool\n        # host, so concurrent messages share nothing across loops (OMN-27212). The\n        # hook-event writer batches the messages in flight (OMN-27498); admitted one\n        # at a time, every batch was a batch of one.\n        return False\n    db = getattr(handler_instance, \"db\", None)\n    if db is None:\n        return False\n    return callable(getattr(db, \"connect\", None)) and callable(\n        getattr(db, \"close\", None)\n    )\n\n\n@contextlib.asynccontextmanager\nasync def owned_database_gate(handler_instance: object) -> AsyncIterator[None]:\n    \"\"\"Hold the handler's lock for the call when it owns its adapter; else pass.\"\"\"\n    if not serves_its_own_database(handler_instance):\n        yield\n        return\n    _, by_loop = _OWNER_LOCKS.setdefault(\n        id(handler_instance), (handler_instance, WeakKeyDictionary())\n    )\n    loop = asyncio.get_running_loop()\n    lock = by_loop.get(loop)\n    if lock is None:\n        lock = by_loop[loop] = asyncio.Lock()\n    async with lock:\n        yield\n\n\n@contextlib.asynccontextmanager\nasync def handler_share_gate(handler_instance: object) -> AsyncIterator[None]:\n    \"\"\"Admit at most ``PROJECTION_HANDLER_SHARE`` calls of one handler at a time.\"\"\"\n    _, by_loop = _HANDLER_SHARES.setdefault(\n        id(handler_instance), (handler_instance, WeakKeyDictionary())\n    )\n    loop = asyncio.get_running_loop()\n    share = by_loop.get(loop)\n    if share is None:\n        share = by_loop[loop] = asyncio.Semaphore(PROJECTION_HANDLER_SHARE)\n    async with share:\n        yield\n\n\nasync def run_projection_blocking[T](\n    handler_instance: object,\n    inflight_gate: contextlib.AbstractAsyncContextManager[object],\n    invoke: Callable[[], T],\n) -> T:\n    \"\"\"Run one blocking projection invocation on the projection executor.\n\n    The adapter owner's lock and the handler's share of the gate are taken ahead of\n    the shared inflight gate so their waits hold no inflight slot (OMN-26430,\n    OMN-27212); the caller's context is carried onto the\n    worker thread as ``asyncio.to_thread`` would have done.\n    \"\"\"\n    async with (\n        owned_database_gate(handler_instance),\n        handler_share_gate(handler_instance),\n        inflight_gate,\n    ):\n        return await asyncio.get_running_loop().run_in_executor(\n            _PROJECTION_EXECUTOR, partial(copy_context().run, invoke)\n        )\n",
+        "contract_text": null,
+        "base_contract_text": null
+      },
+      {
+        "path": "tests/integration/runtime/test_projection_handler_fair_share_omn27212.py",
+        "old_path": null,
+        "base_text": null,
+        "head_text": "# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.\n# SPDX-License-Identifier: MIT\n\"\"\"A flooding projection handler leaves the shared gate to its neighbours (OMN-27212).\n\nDrives ``run_projection_blocking`` on a real event loop and the real projection\nexecutor: one handler floods the shared gate with blocking calls while a second\nhandler's call must still complete promptly, on a projection worker thread.\n\"\"\"\n\nfrom __future__ import annotations\n\nimport asyncio\nimport threading\nimport time\n\nimport pytest\n\nfrom omnibase_infra.handlers.projection_database_ownership import (\n    PROJECTION_HANDLER_SHARE,\n    run_projection_blocking,\n)\n\npytestmark = pytest.mark.integration\n\n_GATE_SLOTS = 8\n_HOLD_SECONDS = 0.05\n\n\nclass _Handler:\n    \"\"\"A handler that owns no adapter.\"\"\"\n\n\n@pytest.mark.asyncio\nasync def test_second_handler_completes_while_first_floods_the_gate() -> None:\n    gate = asyncio.Semaphore(_GATE_SLOTS)\n    lock = threading.Lock()\n    state = {\"inside\": 0, \"peak\": 0}\n    threads: list[str] = []\n\n    def _flood() -> None:\n        with lock:\n            state[\"inside\"] += 1\n            state[\"peak\"] = max(state[\"peak\"], state[\"inside\"])\n        time.sleep(_HOLD_SECONDS)\n        with lock:\n            state[\"inside\"] -= 1\n\n    def _other() -> None:\n        threads.append(threading.current_thread().name)\n\n    flooder = _Handler()\n    flood = [\n        asyncio.create_task(run_projection_blocking(flooder, gate, _flood))\n        for _ in range(_GATE_SLOTS * 6)\n    ]\n    await asyncio.sleep(_HOLD_SECONDS / 2)\n    loop = asyncio.get_running_loop()\n    started = loop.time()\n    await run_projection_blocking(_Handler(), gate, _other)\n    waited = loop.time() - started\n    await asyncio.gather(*flood)\n\n    assert state[\"peak\"] <= PROJECTION_HANDLER_SHARE\n    assert waited < _HOLD_SECONDS * 2.5\n    assert threads[0].startswith(\"projection_handler\")\n",
+        "contract_text": null,
+        "base_contract_text": null
+      },
+      {
+        "path": "tests/unit/runtime/auto_wiring/test_projection_handler_fair_share_omn27212.py",
+        "old_path": null,
+        "base_text": null,
+        "head_text": "# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.\n# SPDX-License-Identifier: MIT\n\"\"\"One projection handler cannot hold the whole shared projection gate (OMN-27212).\n\nRead off the dev lane on 2026-12-14 (py-spy dumps, eight of eight): the runtime's\neight projection worker threads were held by one handler, ``SavingsProjectionWriter``\n(six of eight, each parked in a runtime delivery), and the hook-event writer held\nnone. The loop-reading counter showed the hook-event projection at 42 seconds a\ndispatch against 5 to 10 seconds for the other projections, and the consumer group\ndrained about 0.3 records a second against about 4 arriving.\n\nA handler that declares one database loop (``onex_projection_single_loop_database``)\nis a concurrent caller by design: the hook-event writer batches the messages in\nflight into one write (OMN-27498), and an adapter-owner lock that admits one message\nat a time makes every batch a batch of one.\n\"\"\"\n\nfrom __future__ import annotations\n\nimport asyncio\n\nimport pytest\n\nfrom omnibase_infra.handlers.projection_database_ownership import (\n    PROJECTION_HANDLER_SHARE,\n    owned_database_gate,\n    run_projection_blocking,\n    serves_its_own_database,\n)\n\n#: The shared gate the runtime holds (``PROJECTION_HANDLER_MAX_INFLIGHT``).\nGATE_SLOTS = 8\nHOLD_SECONDS = 0.05\n\n\nclass _Adapter:\n    async def connect(self) -> None:\n        return None\n\n    async def close(self) -> None:\n        return None\n\n\nclass _Injected:\n    \"\"\"A handler handed its database per call: owns no adapter.\"\"\"\n\n\nclass _Owner:\n    \"\"\"A runner-shaped handler that owns an adapter and shares it across threads.\"\"\"\n\n    def __init__(self) -> None:\n        self.db = _Adapter()\n\n\nclass _SingleLoopOwner(_Owner):\n    \"\"\"An adapter owner that declares every statement runs on one loop.\"\"\"\n\n    onex_projection_single_loop_database = True\n\n\ndef _gate() -> asyncio.Semaphore:\n    return asyncio.Semaphore(GATE_SLOTS)\n\n\nasync def _hold(state: dict[str, int]) -> None:\n    state[\"inside\"] += 1\n    state[\"peak\"] = max(state[\"peak\"], state[\"inside\"])\n    await asyncio.sleep(HOLD_SECONDS)\n    state[\"inside\"] -= 1\n\n\nasync def _run_calls(handler: object, gate: asyncio.Semaphore, calls: int) -> int:\n    \"\"\"Drive ``calls`` concurrent blocking invocations; return the peak inside.\"\"\"\n    state = {\"inside\": 0, \"peak\": 0}\n\n    def _invoke() -> None:\n        import time\n\n        state[\"inside\"] += 1\n        state[\"peak\"] = max(state[\"peak\"], state[\"inside\"])\n        time.sleep(HOLD_SECONDS)\n        state[\"inside\"] -= 1\n\n    await asyncio.gather(\n        *(run_projection_blocking(handler, gate, _invoke) for _ in range(calls))\n    )\n    return state[\"peak\"]\n\n\n@pytest.mark.unit\ndef test_share_is_a_strict_part_of_the_gate() -> None:\n    assert 1 <= PROJECTION_HANDLER_SHARE < GATE_SLOTS\n\n\n@pytest.mark.unit\ndef test_one_handler_holds_no_more_than_its_share_of_the_gate() -> None:\n    peak = asyncio.run(_run_calls(_Injected(), _gate(), calls=GATE_SLOTS * 3))\n    assert peak <= PROJECTION_HANDLER_SHARE\n\n\n@pytest.mark.unit\ndef test_a_second_handler_runs_while_the_first_saturates_its_share() -> None:\n    \"\"\"The savings case: handler A floods the gate; handler B must start at once.\"\"\"\n\n    async def _scenario() -> float:\n        gate = _gate()\n        loop = asyncio.get_running_loop()\n        flood = [\n            asyncio.create_task(_run_calls(_Injected(), gate, calls=GATE_SLOTS * 6))\n        ]\n        await asyncio.sleep(HOLD_SECONDS / 2)\n        started = loop.time()\n        await run_projection_blocking(_Injected(), gate, lambda: None)\n        waited = loop.time() - started\n        await asyncio.gather(*flood)\n        return waited\n\n    waited = asyncio.run(_scenario())\n    # Before the share: B queued behind every flooded call (five full waves of 8).\n    # After it: one slot is always free for B, so it waits at most one hold.\n    assert waited < HOLD_SECONDS * 2.5\n\n\n@pytest.mark.unit\ndef test_an_adapter_owner_is_still_admitted_one_at_a_time() -> None:\n    owner = _Owner()\n    assert serves_its_own_database(owner) is True\n    assert asyncio.run(_run_calls(owner, _gate(), calls=6)) == 1\n\n\n@pytest.mark.unit\ndef test_a_single_loop_owner_is_admitted_concurrently_up_to_its_share() -> None:\n    owner = _SingleLoopOwner()\n    assert serves_its_own_database(owner) is False\n    peak = asyncio.run(_run_calls(owner, _gate(), calls=GATE_SLOTS * 2))\n    assert 1 < peak <= PROJECTION_HANDLER_SHARE\n\n\n@pytest.mark.unit\ndef test_owned_database_gate_still_serialises_a_plain_owner() -> None:\n    owner = _Owner()\n    state = {\"inside\": 0, \"peak\": 0}\n\n    async def _one() -> None:\n        async with owned_database_gate(owner):\n            await _hold(state)\n\n    async def _all() -> None:\n        await asyncio.gather(*(_one() for _ in range(5)))\n\n    asyncio.run(_all())\n    assert state[\"peak\"] == 1\n",
+        "contract_text": null,
+        "base_contract_text": null
+      }
+    ],
+    "policy": {
+      "go_live_at": [
+        "2026-12-28T05:00:00Z"
+      ],
+      "shell_files": [
+        "node.py",
+        "__init__.py",
+        "__main__.py",
+        "plugin.py"
+      ],
+      "data_dirs": [
+        "models",
+        "enums",
+        "protocols"
+      ],
+      "data_prefixes": [
+        "model_",
+        "enum_",
+        "protocol_"
+      ],
+      "ignored_dirs": [
+        "tests"
+      ],
+      "ignored_prefixes": [
+        "test_",
+        "conftest"
+      ],
+      "field_rule_decorators": [
+        "pydantic.field_validator",
+        "pydantic.model_validator",
+        "pydantic.field_serializer",
+        "pydantic.model_serializer"
+      ],
+      "dataclass_decorators": [
+        "dataclasses.dataclass",
+        "pydantic.dataclasses.dataclass"
+      ],
+      "field_calls": [
+        "pydantic.Field",
+        "dataclasses.field",
+        "pydantic.AfterValidator",
+        "pydantic.BeforeValidator",
+        "pydantic.PlainValidator",
+        "pydantic.PlainSerializer"
+      ],
+      "effect_builtins": [
+        "open",
+        "exec",
+        "eval",
+        "compile",
+        "__import__",
+        "input"
+      ],
+      "effect_methods": [
+        "read_text",
+        "write_text",
+        "read_bytes",
+        "write_bytes",
+        "iterdir",
+        "glob",
+        "rglob",
+        "unlink",
+        "mkdir",
+        "rmdir",
+        "touch",
+        "stat",
+        "exists",
+        "is_file",
+        "is_dir",
+        "isfile",
+        "isdir",
+        "open"
+      ],
+      "effect_names": [
+        "subprocess",
+        "socket",
+        "requests",
+        "httpx",
+        "aiohttp",
+        "urllib.request",
+        "shutil",
+        "runpy",
+        "importlib.import_module",
+        "asyncio.run",
+        "sys.stdin",
+        "os"
+      ],
+      "pure_names": [
+        "os.path",
+        "os.sep",
+        "os.linesep",
+        "os.pathsep",
+        "os.PathLike",
+        "os.fspath"
+      ]
+    },
+    "modules": {},
+    "opened_at": "2026-12-29T00:00:00Z",
+    "commits": []
+  },
+  "response": {
+    "status": "failed",
+    "files_judged": 4,
+    "findings": [
+      {
+        "path": "src/omnibase_infra/handlers/projection_database_ownership.py",
+        "line": 60,
+        "rule": "logic-outside-nodes",
+        "name": "serves_its_own_database",
+        "logic_size": 178,
+        "allowed_size": 117,
+        "message": "src/omnibase_infra/handlers/projection_database_ownership.py:60: [logic-outside-nodes] serves_its_own_database grows this file's logic from 117 to 178 syntax nodes and it may only shrink; write it in a handler class with a handle method that the contract names, in src/omnibase_infra/nodes/node_<name>/handlers/handler_<name>.py; another handler that needs it depends on its protocol and gets it from the container, it does not import it. Or use src/omnibase_infra/handlers/handler_<name>.py with its own working handle and name the full module and class together in a plain src/omnibase_infra/nodes/<node>/contract.yaml"
+      }
+    ],
+    "shares": []
+  }
+}

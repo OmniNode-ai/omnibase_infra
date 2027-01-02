@@ -93,6 +93,9 @@ services:
       RUNNER_TOKEN: ${OMNIPC2_VERIFY_RUNNER_TOKEN:-}
       RUNNER_GROUP: omnibase-deploy
       ACTIONS_RUNNER_HOOK_JOB_STARTED: /opt/onex-runner-hooks/runner-job-started.sh
+      ACTIONS_RUNNER_HOOK_JOB_COMPLETED: /usr/local/bin/runner-job-completed.sh
+      RUNNER_DIAG_LOG_MAX_AGE_DAYS: "3"
+      RUNNER_TERRAFORM_PLUGIN_CACHE_MAX_MB: "8192"
       # OMN-28212: the host's git mirror, reached through the host gateway alias.
       OMNI_GIT_MIRROR_HOST: host.docker.internal
       # Inside this container `localhost` is the container itself, not .202.
@@ -100,6 +103,7 @@ services:
       # OMN-28167: temp files are kept in memory, not in this container's layer
       # on the system disk. /tmp itself stays as the image built it.
       TMPDIR: ${RUNNER_USER_HOME:-/home/runner}/tmp
+      RUNNER_JOB_TMP_DIR: ${RUNNER_USER_HOME:-/home/runner}/tmp
       # One job runs at a time, so what an earlier job left goes at the next job.
       RUNNER_TMP_REAP_MINUTES: "5"
       # pytest keeps every test's folder and three run folders by default;
@@ -110,9 +114,14 @@ services:
     tmpfs:
       - ${RUNNER_USER_HOME:-/home/runner}/tmp:size=4g,mode=1777,exec
     entrypoint: ["/opt/onex-runner-hooks/entrypoint.sh"]
+    configs:
+      - source: runner-job-completed
+        target: /usr/local/bin/runner-job-completed.sh
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./runners:/opt/onex-runner-hooks:ro
+      # OMN-24054: the pool's one terraform plugin cache; the job-completed hook links CI's TF_PLUGIN_CACHE_DIR to it.
+      - /scratch/runners/verify/shared-cache/terraform-plugins:${RUNNER_USER_HOME:-/home/runner}/.cache/terraform-plugins
       # OMN-19070: the disk-admission self-pause marker directory every runner
       # running the job-started hook mounts.
       - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:${RUNNER_USER_HOME:-/home/runner}/.onex-disk-admission-pause
@@ -134,3 +143,90 @@ services:
         max-file: "3"
 volumes:
   verify-runner-1-creds:
+configs:
+  # OMN-24054: the post-job clean every runner pool runs (OMN-27865), one text in every pool file.
+  runner-job-completed:
+    content: |
+      #!/usr/bin/env bash
+      home="$${RUNNER_HOME:-}"
+      [ -n "$${home}" ] || home="$${HOME:-}/actions-runner"
+      home="$$(realpath -m -- "$${home}")"
+      # OMN-24054: runner log files older than the declared limit go. A log still being written has a new modification time.
+      days="$${RUNNER_DIAG_LOG_MAX_AGE_DAYS:-}"
+      case "$${days}" in
+        ''|*[!0-9]*) ;;
+        *)
+          if [ -d "$${home}/_diag" ] && ! find "$${home}/_diag" -type f -name '*.log' -mmin "+$$((days * 1440))" -delete 2>/dev/null; then
+            echo "[runner-job-completed] could not remove every old log under $${home}/_diag" >&2
+          fi
+          ;;
+      esac
+      # OMN-24054: CI sets TF_PLUGIN_CACHE_DIR to `<tool cache>/terraform-plugin-cache`. That path becomes a link to the pool's one
+      # shared cache mount, so a per-runner copy left there goes. No mount, or one this user cannot write, changes nothing.
+      shared="$${RUNNER_TERRAFORM_PLUGIN_CACHE_DIR:-}"
+      [ -n "$${shared}" ] || shared="$${HOME:-/home/runner}/.cache/terraform-plugins"
+      tools="$${RUNNER_TOOL_CACHE:-}"
+      [ -n "$${tools}" ] || tools="$${AGENT_TOOLSDIRECTORY:-}"
+      [ -n "$${tools}" ] || tools="$${home}/$${RUNNER_WORK_DIR:-_work}/_tool"
+      link="$${tools}/terraform-plugin-cache"
+      if [ -d "$${shared}" ] && [ -w "$${shared}" ] && ! { [ -L "$${link}" ] && [ "$$(readlink -- "$${link}")" = "$${shared}" ]; }; then
+        mkdir -p -- "$${tools}" && rm -rf -- "$${link}" && ln -s -- "$${shared}" "$${link}" ||
+          echo "[runner-job-completed] could not link $${link} to $${shared}" >&2
+      fi
+      # OMN-24054: the cache has its own size cap. CI's cap runs `du -sm` on the tool cache link, which reads 0, so the target
+      # is measured here. Oldest provider versions go first; a cache still over the cap is emptied.
+      cap="$${RUNNER_TERRAFORM_PLUGIN_CACHE_MAX_MB:-}"
+      case "$${cap}" in
+        ''|*[!0-9]*) ;;
+        *)
+          if [ -d "$${shared}" ] && [ "$$(du -sm -- "$${shared}/" | cut -f1)" -gt "$${cap}" ]; then
+            # OMN-24054: one trim at a time across the pool, and none while a `flock -s` on the cache lock is held.
+            (
+              flock -n 9 || { echo "[runner-job-completed] terraform plugin cache is locked by another runner; not trimmed"; exit 0; }
+              find "$${shared}/" -mindepth 5 -maxdepth 5 -type d -printf '%T@ %p\n' | sort -n | cut -d' ' -f2- |
+                while IFS= read -r old; do
+                  [ "$$(du -sm -- "$${shared}/" | cut -f1)" -gt "$${cap}" ] || break
+                  rm -rf -- "$${old}"
+                done
+              [ "$$(du -sm -- "$${shared}/" | cut -f1)" -le "$${cap}" ] || find "$${shared}/" -mindepth 1 -maxdepth 1 ! -name .lock -exec rm -rf -- {} +
+              echo "[runner-job-completed] terraform plugin cache was over its $${cap} MB cap; trimmed"
+            ) 9>>"$${shared}/.lock" || echo "[runner-job-completed] could not lock the terraform plugin cache; not trimmed" >&2
+          fi
+          ;;
+      esac
+      # OMN-28167: the job's temporary folder, declared in RUNNER_JOB_TMP_DIR, is emptied when the job ends.
+      job_tmp="$${RUNNER_JOB_TMP_DIR:-}"
+      if [ -n "$${job_tmp}" ] && [ -d "$${job_tmp}" ]; then
+        user_home="$$(realpath -m -- "$${HOME:-/}")"
+        job_tmp="$$(realpath -m -- "$${job_tmp}")"
+        case "$${job_tmp}" in
+          "$${user_home}"/?*) ;;
+          *) echo "[runner-job-completed] refusing $${job_tmp}: not strictly below the user home" >&2; job_tmp="" ;;
+        esac
+        if [ -n "$${job_tmp}" ]; then
+          case "$${home}" in
+            "$${job_tmp}"|"$${job_tmp}"/?*) echo "[runner-job-completed] refusing $${job_tmp}: holds the runner home" >&2; job_tmp="" ;;
+          esac
+          case "$${job_tmp}" in
+            "$${home}"|"$${home}"/?*) echo "[runner-job-completed] refusing $${job_tmp}: inside the runner home" >&2; job_tmp="" ;;
+          esac
+        fi
+        if [ -n "$${job_tmp}" ]; then
+          if find "$${job_tmp}" -mindepth 1 -maxdepth 1 -exec rm -rf --one-file-system -- {} + 2>/dev/null; then
+            echo "[runner-job-completed] emptied $${job_tmp}"
+          else
+            echo "[runner-job-completed] could not remove everything under $${job_tmp}" >&2
+          fi
+        fi
+      fi
+      work="$$(realpath -m -- "$${home}/$${RUNNER_WORK_DIR:-_work}")"
+      case "$${work}" in "$${home}"/?*) ;; *) echo "[runner-job-completed] refusing $${work}: not under the runner home" >&2; exit 0 ;; esac
+      [ -d "$${work}" ] || exit 0
+      if find "$${work}" -mindepth 1 -maxdepth 1 ! -name _tool ! -name _actions ! -name _temp ! -name _PipelineMapping ! -name .pnpm-store ! -name .uv-cache -exec rm -rf -- {} + 2>/dev/null; then
+        echo "[runner-job-completed] cleaned $${work}"
+      elif find "$${work}" -mindepth 1 -maxdepth 1 ! -name _tool ! -name _actions ! -name _temp ! -name _PipelineMapping ! -name .pnpm-store ! -name .uv-cache -exec sudo -n /bin/rm -rf -- {} + 2>/dev/null; then
+        echo "[runner-job-completed] cleaned $${work} (scoped sudo)"
+      else
+        echo "[runner-job-completed] could not remove everything under $${work}" >&2
+      fi
+      exit 0

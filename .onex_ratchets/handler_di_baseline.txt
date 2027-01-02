@@ -167,6 +167,6 @@ src/omnibase_infra/nodes/node_sync_revert_watchdog_effect/handlers/handler_sync_
 src/omnibase_infra/nodes/node_topic_migration_executor_effect/handlers/handler_topic_migration_executor.py 1
 src/omnibase_infra/nodes/node_validation_ledger_write_effect/handlers/handler_validation_ledger_append.py 3
 src/omnibase_infra/nodes/node_vector_store_effect/contract_descriptor.py 1
-src/omnibase_infra/nodes/node_vector_store_effect/handlers/handler_vector_search.py 2
-src/omnibase_infra/nodes/node_vector_store_effect/handlers/handler_vector_upsert.py 2
+src/omnibase_infra/nodes/node_vector_store_effect/handlers/handler_vector_search.py 1
+src/omnibase_infra/nodes/node_vector_store_effect/handlers/handler_vector_upsert.py 1
 src/omnibase_infra/observability/handlers/handler_metrics_prometheus.py 3

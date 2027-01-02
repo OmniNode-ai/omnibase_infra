@@ -1,0 +1,1598 @@
+# SPDX-FileCopyrightText: 2025 OmniNode.ai Inc.
+# SPDX-License-Identifier: MIT
+"""OMN-28647: the attach verdict checks, green on the old code, red on planted faults."""
+
+from __future__ import annotations
+
+import inspect
+import re
+from collections.abc import Callable
+from enum import StrEnum
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from omnibase_infra.event_bus.enum_contract_attach_exclusion_reason import (
+    EnumContractAttachExclusionReason,
+)
+from omnibase_infra.event_bus.enum_contract_attach_status import (
+    EnumContractAttachStatus,
+)
+from omnibase_infra.runtime.enums.enum_contract_attach_gate_phase import (
+    EnumContractAttachGatePhase,
+)
+from tests.helpers import consumer_attach_verdict_records as records
+from tests.helpers.consumer_attach_verdict_checks import (
+    BROKER_DIMENSIONS,
+    COMMAND_TOPIC,
+    EVENT_TOPIC,
+    AttachGrading,
+    ConsumerAttachVerdictChecks,
+    ConsumerAttachVerdictDifferenceChecks,
+    attempt,
+    broker_grade_of,
+    covered,
+    deadline,
+    exclusion,
+    facts,
+    projection,
+    sync_group,
+)
+from tests.helpers.consumer_attach_verdict_old_code import grade_with_old_code
+from tests.helpers.consumer_attach_verdict_records import (
+    EnumAttachGrade,
+    EnumAttachReading,
+    ModelAttachGradingRequest,
+    ModelAttachGradingVerdict,
+)
+from tests.helpers.consumer_attach_verdict_reference import grade_with_reference
+
+pytestmark = pytest.mark.unit
+
+CHECK_NAMES = tuple(
+    sorted(n for n in vars(ConsumerAttachVerdictChecks) if n.startswith("check_"))
+)
+
+
+DIFFERENCE_NAMES = tuple(
+    sorted(
+        n for n in vars(ConsumerAttachVerdictDifferenceChecks) if n.startswith("check_")
+    )
+)
+SIGNATURES = (
+    Path(__file__).parents[1] / "fixtures" / "consumer_attach_verdict_signatures.md"
+)
+
+
+def _with_dimension(
+    verdict: ModelAttachGradingVerdict,
+    name: str,
+    *,
+    status: str | None = None,
+    detail: str | None = None,
+) -> ModelAttachGradingVerdict:
+    """``verdict`` with the dimension ``name`` rewritten."""
+    changes: dict[str, str] = {}
+    if status is not None:
+        changes["status"] = status
+    if detail is not None:
+        changes["detail"] = detail
+    return verdict.model_copy(
+        update={
+            "dimensions": tuple(
+                d.model_copy(update=changes) if d.name == name else d
+                for d in verdict.dimensions
+            )
+        }
+    )
+
+
+def ignores_a_group_that_is_not_ready(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: a group that is not ready is ignored."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        filtered = request.model_copy(
+            update={
+                "sync_groups": tuple(
+                    group for group in request.sync_groups if group.ready
+                )
+            }
+        )
+        return await grade(filtered)
+
+    return faulty
+
+
+def fails_a_stall_inside_its_window(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: a stall inside its window is a fault."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        verdict = await grade(request)
+        if any(group.stalled for group in request.sync_groups):
+            return _with_dimension(
+                verdict, "consumer_sync", status="CRITICAL"
+            ).model_copy(update={"grade": EnumAttachGrade.CRITICAL})
+        return verdict
+
+    return faulty
+
+
+def forgives_a_stall_at_its_window(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: a stall equal to its window is still ready."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        request = request.model_copy(
+            update={
+                "sync_groups": tuple(
+                    group.model_copy(
+                        update={"stalled_seconds": group.stalled_seconds - 1.0}
+                    )
+                    if group.stalled_seconds == group.unready_after_seconds
+                    else group
+                    for group in request.sync_groups
+                )
+            }
+        )
+        verdict = await grade(request)
+        return verdict
+
+    return faulty
+
+
+def forgets_a_failed_rejoin(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: a failed rejoin is forgotten."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        request = request.model_copy(
+            update={
+                "sync_groups": tuple(
+                    group.model_copy(update={"last_rejoin_failed": False})
+                    for group in request.sync_groups
+                )
+            }
+        )
+        return await grade(request)
+
+    return faulty
+
+
+def fails_a_transport_that_cannot_answer(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: a transport that cannot answer is failed."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        verdict = await grade(request)
+        if request.sync_reading is EnumAttachReading.NOT_AVAILABLE:
+            return _with_dimension(
+                verdict, "consumer_sync", status="CRITICAL"
+            ).model_copy(update={"grade": EnumAttachGrade.CRITICAL})
+        return verdict
+
+    return faulty
+
+
+def grades_a_failed_sync_read_healthy(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: a failed sync read is graded HEALTHY."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        if request.sync_reading is EnumAttachReading.FAILED:
+            request = request.model_copy(
+                update={
+                    "sync_reading": EnumAttachReading.ANSWERED,
+                    "sync_failure": None,
+                }
+            )
+        return await grade(request)
+
+    return faulty
+
+
+def grades_a_failed_deadline_read_healthy(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: a failed deadline read is graded HEALTHY."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        if request.deadline_reading is EnumAttachReading.FAILED:
+            request = request.model_copy(
+                update={
+                    "deadline_reading": EnumAttachReading.NOT_AVAILABLE,
+                    "deadline_failure": None,
+                }
+            )
+        verdict = await grade(request)
+        return verdict
+
+    return faulty
+
+
+def grades_a_failed_broker_read_healthy(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: a failed broker read is graded HEALTHY."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        if request.broker_reading is EnumAttachReading.FAILED:
+            request = request.model_copy(
+                update={
+                    "broker_reading": EnumAttachReading.NOT_AVAILABLE,
+                    "broker_failure": None,
+                }
+            )
+        verdict = await grade(request)
+        return verdict
+
+    return faulty
+
+
+def takes_the_best_grade_for_the_worst(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: the best part grade is taken as the whole grade."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        verdict = await grade(request)
+        parts = tuple(EnumAttachGrade(d.status) for d in verdict.dimensions)
+        if EnumAttachGrade.HEALTHY in parts:
+            best = EnumAttachGrade.HEALTHY
+        elif EnumAttachGrade.DEGRADED in parts:
+            best = EnumAttachGrade.DEGRADED
+        else:
+            best = EnumAttachGrade.CRITICAL
+        return verdict.model_copy(update={"grade": best})
+
+    return faulty
+
+
+def raises_the_orphan_limit_by_one(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: the orphan limit is one higher than declared."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        if request.deadline_status is not None:
+            request = request.model_copy(
+                update={
+                    "deadline_status": request.deadline_status.model_copy(
+                        update={
+                            "orphan_limit": request.deadline_status.orphan_limit + 1
+                        }
+                    )
+                }
+            )
+        verdict = await grade(request)
+        return verdict.model_copy(update={})
+
+    return faulty
+
+
+def degrades_orphans_past_the_grace(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: an orphan past its grace still degrades."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        if request.deadline_status is not None:
+            request = request.model_copy(
+                update={
+                    "deadline_status": request.deadline_status.model_copy(
+                        update={
+                            "degrading_orphans": request.deadline_status.orphaned_dispatches
+                        }
+                    )
+                }
+            )
+        verdict = await grade(request)
+        return verdict
+
+    return faulty
+
+
+def reads_an_empty_group_as_stable(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: a group the broker lists Empty is read as stable."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        modified = request.model_copy(
+            update={
+                "broker_groups": tuple(
+                    group.model_copy(update={"state": "STABLE"})
+                    for group in request.broker_groups
+                )
+            }
+        )
+        verdict = await grade(modified)
+        return verdict.model_copy(update={})
+
+    return faulty
+
+
+def never_grades_coverage_critical(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: uncovered topics are never worse than DEGRADED."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        verdict = await grade(request)
+        if broker_grade_of(verdict) is EnumAttachGrade.CRITICAL:
+            return _with_dimension(verdict, "topic_coverage", status="DEGRADED")
+        return verdict
+
+    return faulty
+
+
+def counts_a_waiting_contract_as_missing(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: a waiting contract is counted as missing."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        verdict = await grade(
+            request.model_copy(
+                update={
+                    "idle_topics": (),
+                    "awaiting_first_request": (),
+                    "exclusions": (),
+                }
+            )
+        )
+        return verdict.model_copy(update={})
+
+    return faulty
+
+
+def excuses_every_projection(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: every projection is excused as waiting."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        verdict = await grade(request.model_copy(update={"projections": ()}))
+        return verdict
+
+    return faulty
+
+
+def requires_every_contract(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: every contract is required for readiness."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        request = request.model_copy(
+            update={
+                "contracts": tuple(
+                    contract.model_copy(
+                        update={
+                            "subscribe_topics": (COMMAND_TOPIC,),
+                            "plugin_managed": False,
+                            "has_handler_routing": True,
+                        }
+                    )
+                    for contract in request.contracts
+                )
+            }
+        )
+        verdict = await grade(request)
+        return verdict.model_copy(update={})
+
+    return faulty
+
+
+def reads_no_result_as_attached(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: a contract with no result is read as ready."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        verdict = await grade(request)
+        if verdict.gate.pending_contracts:
+            return verdict.model_copy(
+                update={
+                    "gate": verdict.gate.model_copy(update={"ready": True}),
+                }
+            )
+        return verdict
+
+    return faulty
+
+
+def keeps_the_first_attach_attempt(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: the first attach attempt wins."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        request = request.model_copy(
+            update={"attempts": tuple(reversed(request.attempts))}
+        )
+        verdict = await grade(request)
+        return verdict
+
+    return faulty
+
+
+def lets_an_exclusion_hide_a_tried_contract(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: an exclusion hides a contract that was tried."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        if request.exclusions:
+            request = request.model_copy(update={"attempts": ()})
+        verdict = await grade(request)
+        return verdict
+
+    return faulty
+
+
+def puts_live_groups_in_place_of_expected(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: the live groups stand where the expected ones belong."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        return await grade(
+            request.model_copy(update={"expected_groups": request.live_groups})
+        )
+
+    return faulty
+
+
+def counts_the_expected_groups_over_the_live_ones(
+    grade: AttachGrading,
+) -> AttachGrading:
+    """Planted fault: live groups are ignored and the expected ones covered."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        return await grade(request.model_copy(update={"live_groups": ()}))
+
+    return faulty
+
+
+def compares_the_base_id_with_the_broker(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: the broker listing is searched for the base group id."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        groups = (*request.expected_groups, *request.live_groups)
+        effective = {g.effective_group_id for g in groups}
+        base = {g.base_group_id: g.effective_group_id for g in groups}
+        listed = tuple(
+            b.model_copy(update={"group_id": base[b.group_id]})
+            if b.group_id in base
+            else b.model_copy(update={"group_id": f"other-{b.group_id}"})
+            if b.group_id in effective
+            else b
+            for b in request.broker_groups
+        )
+        return await grade(request.model_copy(update={"broker_groups": listed}))
+
+    return faulty
+
+
+def names_the_base_id_for_the_effective_one(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: a detail names the base id where the effective id belongs."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        verdict = await grade(request)
+        for group in request.live_groups:
+            found = verdict.dimension("topic_coverage")
+            if found is not None:
+                verdict = _with_dimension(
+                    verdict,
+                    "topic_coverage",
+                    detail=found.detail.replace(
+                        group.effective_group_id, group.base_group_id
+                    ),
+                )
+        return verdict
+
+    return faulty
+
+
+def writes_one_broker_grade_on_the_other(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: the grade of one broker dimension is written on the other."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        verdict = await grade(request)
+        empty = verdict.dimension("empty_consumer_groups")
+        topics = verdict.dimension("topic_coverage")
+        if empty is None or topics is None:
+            return verdict
+        swapped = _with_dimension(verdict, "topic_coverage", status=empty.status)
+        return _with_dimension(swapped, "empty_consumer_groups", status=topics.status)
+
+    return faulty
+
+
+def folds_the_broker_dimensions_into_one(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: the broker dimensions are folded into one."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        verdict = await grade(request)
+        broker = [d for d in verdict.dimensions if d.name in BROKER_DIMENSIONS]
+        folded = broker[-1].model_copy(
+            update={"detail": "; ".join(d.detail for d in broker)}
+        )
+        others = tuple(d for d in verdict.dimensions if d.name not in BROKER_DIMENSIONS)
+        return verdict.model_copy(update={"dimensions": (*others, folded)})
+
+    return faulty
+
+
+def reads_an_unknown_group_as_stable(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: a group in state UNKNOWN is read as covering."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        listed = tuple(
+            b.model_copy(update={"state": "STABLE"}) if b.state == "UNKNOWN" else b
+            for b in request.broker_groups
+        )
+        return await grade(request.model_copy(update={"broker_groups": listed}))
+
+    return faulty
+
+
+def grades_ten_uncovered_as_critical(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: the CRITICAL boundary is moved down by one."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        verdict = await grade(request)
+        topics = verdict.dimension("topic_coverage")
+        if topics is not None and topics.detail.startswith("10 "):
+            return _with_dimension(verdict, "topic_coverage", status="CRITICAL")
+        return verdict
+
+    return faulty
+
+
+def gives_one_reason_for_an_unavailable_broker(
+    grade: AttachGrading,
+) -> AttachGrading:
+    """Planted fault: a missing client is reported as a missing address."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        return await grade(request.model_copy(update={"broker_client_missing": False}))
+
+    return faulty
+
+
+def replaces_the_failure_text(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: the exception text is replaced by a fixed one."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        update = {
+            name: failed.model_copy(update={"error_text": "read failed"})
+            for name in ("sync_failure", "deadline_failure")
+            if (failed := getattr(request, name)) is not None
+        }
+        return await grade(request.model_copy(update=update))
+
+    return faulty
+
+
+def replaces_the_failure_type(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: every broker failure is named RuntimeError."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        failed = request.broker_failure
+        if failed is None:
+            return await grade(request)
+        renamed = failed.model_copy(update={"error_type": "RuntimeError"})
+        return await grade(request.model_copy(update={"broker_failure": renamed}))
+
+    return faulty
+
+
+def reads_a_missing_sync_source_as_empty(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: a source that is not there is read as answering nothing."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        if request.sync_reading is EnumAttachReading.NOT_AVAILABLE:
+            request = request.model_copy(
+                update={"sync_reading": EnumAttachReading.ANSWERED}
+            )
+        return await grade(request)
+
+    return faulty
+
+
+def drops_the_orphan_names(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: the abandoned dispatches are counted but not named."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        verdict = await grade(request)
+        found = verdict.dimension("dispatch_deadline")
+        if found is None:
+            return verdict
+        return _with_dimension(
+            verdict, "dispatch_deadline", detail=found.detail.split(": parked")[0]
+        )
+
+    return faulty
+
+
+def forgives_a_failed_rejoin_with_no_stall(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: a failed rejoin counts only beside a stall."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        groups = tuple(
+            g.model_copy(update={"last_rejoin_failed": False})
+            if g.stalled_seconds == 0
+            else g
+            for g in request.sync_groups
+        )
+        return await grade(request.model_copy(update={"sync_groups": groups}))
+
+    return faulty
+
+
+def lets_a_deferral_hide_a_failed_attempt(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: a demand deferral hides an attempt that failed."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        deferred = {
+            e.contract_name
+            for e in request.exclusions
+            if e.reason is EnumContractAttachExclusionReason.DEMAND_DEFERRED
+        }
+        attempts = tuple(
+            a.model_copy(
+                update={
+                    "results": tuple(
+                        r for r in a.results if r.contract_name not in deferred
+                    )
+                }
+            )
+            for a in request.attempts
+        )
+        return await grade(request.model_copy(update={"attempts": attempts}))
+
+    return faulty
+
+
+def puts_blocked_ahead_of_pending(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: a failed contract blocks the gate while one is pending."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        verdict = await grade(request)
+        if not verdict.gate.failed_contracts:
+            return verdict
+        gate = verdict.gate.model_copy(
+            update={"phase": EnumContractAttachGatePhase.BLOCKED}
+        )
+        return verdict.model_copy(update={"gate": gate})
+
+    return faulty
+
+
+def counts_only_the_interleave_exclusions(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: the exclusions of the deferral are lost."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        kept = tuple(
+            e
+            for e in request.exclusions
+            if e.reason is not EnumContractAttachExclusionReason.DEMAND_DEFERRED
+        )
+        return await grade(request.model_copy(update={"exclusions": kept}))
+
+    return faulty
+
+
+def lists_an_attached_deferred_contract_as_required(
+    grade: AttachGrading,
+) -> AttachGrading:
+    """Planted fault: a deferred contract that attached stays in the required set."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        attached = {
+            r.contract_name
+            for a in request.attempts
+            for r in a.results
+            if r.status is EnumContractAttachStatus.ATTACHED
+        }
+        kept = tuple(e for e in request.exclusions if e.contract_name not in attached)
+        return await grade(request.model_copy(update={"exclusions": kept}))
+
+    return faulty
+
+
+def opens_the_gate_before_any_result(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: a gate with no result is attached."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        if not request.attempts:
+            request = request.model_copy(update={"contracts": ()})
+        return await grade(request)
+
+    return faulty
+
+
+def drops_malformed_entries(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: a malformed entry is dropped silently."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        return await grade(request.model_copy(update={"malformed": ()}))
+
+    return faulty
+
+
+def falls_back_silently_on_a_failed_live_read(
+    grade: AttachGrading,
+) -> AttachGrading:
+    """Planted fault: a failed live read is read as an empty registry."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        return await grade(
+            request.model_copy(
+                update={
+                    "live_reading": EnumAttachReading.ANSWERED,
+                    "live_failure": None,
+                }
+            )
+        )
+
+    return faulty
+
+
+def excuses_every_expected_group(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: every expected group is excused as waiting."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        everyone = tuple(g.contract_name for g in request.expected_groups)
+        return await grade(
+            request.model_copy(update={"awaiting_first_request": everyone})
+        )
+
+    return faulty
+
+
+def excuses_only_the_idle_topics(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: a contract awaiting its first request is not excused."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        return await grade(request.model_copy(update={"awaiting_first_request": ()}))
+
+    return faulty
+
+
+def adds_degraded_parts_into_critical(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: three DEGRADED parts are taken for a CRITICAL whole."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        verdict = await grade(request)
+        if [d.status for d in verdict.dimensions].count("DEGRADED") >= 3:
+            return verdict.model_copy(update={"grade": EnumAttachGrade.CRITICAL})
+        return verdict
+
+    return faulty
+
+
+def caps_the_whole_beside_a_bad_reading(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: a malformed entry or failed live read writes DEGRADED on the whole."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        verdict = await grade(request)
+        if request.malformed or request.live_reading is EnumAttachReading.FAILED:
+            return verdict.model_copy(update={"grade": EnumAttachGrade.DEGRADED})
+        return verdict
+
+    return faulty
+
+
+def reports_projections_unattached_with_no_registry(
+    grade: AttachGrading,
+) -> AttachGrading:
+    """Planted fault: with no live registry every projection is unattached."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        verdict = await grade(request)
+        if request.projections and not request.live_groups:
+            return _with_dimension(verdict, "projection_attachment", status="DEGRADED")
+        return verdict
+
+    return faulty
+
+
+def keeps_only_the_last_attempt(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: a later attempt wipes what earlier ones reported."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        return await grade(
+            request.model_copy(update={"attempts": request.attempts[-1:]})
+        )
+
+    return faulty
+
+
+def _with_phase(
+    verdict: ModelAttachGradingVerdict,
+    phase: EnumContractAttachGatePhase,
+    **changes: object,
+) -> ModelAttachGradingVerdict:
+    """``verdict`` with the gate moved to ``phase``."""
+    gate = verdict.gate.model_copy(
+        update={
+            "phase": phase,
+            "ready": phase is EnumContractAttachGatePhase.ATTACHED,
+            **changes,
+        }
+    )
+    return verdict.model_copy(update={"gate": gate})
+
+
+def is_ready_once_one_contract_attached(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: a not-ready contract beside an attached one reads ready."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        verdict = await grade(request)
+        gate = verdict.gate
+        if gate.not_ready_contracts and gate.attached_contracts:
+            return _with_phase(verdict, EnumContractAttachGatePhase.ATTACHED)
+        return verdict
+
+    return faulty
+
+
+def blocks_on_not_ready_while_one_is_pending(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: pending beside not-ready reads blocked."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        verdict = await grade(request)
+        if verdict.gate.not_ready_contracts:
+            return _with_phase(verdict, EnumContractAttachGatePhase.BLOCKED)
+        return verdict
+
+    return faulty
+
+
+def blocks_on_a_contract_that_is_not_required(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: a failed contract that is not required blocks readiness."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        verdict = await grade(request)
+        extra = tuple(
+            r.contract_name
+            for a in request.attempts
+            for r in a.results
+            if r.status is EnumContractAttachStatus.FAILED
+            and r.contract_name not in verdict.gate.required_contracts
+        )
+        if extra:
+            return _with_phase(
+                verdict,
+                EnumContractAttachGatePhase.BLOCKED,
+                failed_contracts=(*verdict.gate.failed_contracts, *extra),
+            )
+        return verdict
+
+    return faulty
+
+
+def _rewrites_topics(
+    grade: AttachGrading, rewrite: Callable[[tuple[str, ...]], tuple[str, ...]]
+) -> AttachGrading:
+    """``grade`` over contracts whose subscribe topics ``rewrite`` changed."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        contracts = tuple(
+            c.model_copy(update={"subscribe_topics": rewrite(c.subscribe_topics)})
+            for c in request.contracts
+        )
+        return await grade(request.model_copy(update={"contracts": contracts}))
+
+    return faulty
+
+
+def requires_every_topic_to_be_a_command(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: a contract is required only if all its topics are commands."""
+    return _rewrites_topics(
+        grade,
+        lambda topics: topics if set(topics) <= {COMMAND_TOPIC} else (EVENT_TOPIC,),
+    )
+
+
+def reads_only_the_first_topic(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: only the first subscribe topic is read."""
+    return _rewrites_topics(grade, lambda topics: topics[:1])
+
+
+def requires_a_contract_with_no_topic(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: a contract that subscribes nothing is required."""
+    return _rewrites_topics(grade, lambda topics: topics or (COMMAND_TOPIC,))
+
+
+def takes_an_intent_for_a_command(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: an intent topic counts as a command topic."""
+    return _rewrites_topics(
+        grade,
+        lambda topics: tuple(
+            COMMAND_TOPIC if topic.split(".")[1] == "intent" else topic
+            for topic in topics
+        ),
+    )
+
+
+def _covers_by(grade: AttachGrading, key: str) -> AttachGrading:
+    """``grade`` calling every group covered that shares ``key`` with a listed one."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        verdict = await grade(request)
+        listed = {b.group_id for b in request.broker_groups}
+        groups = request.live_groups
+        covered_keys = {
+            getattr(g, key) for g in groups if g.effective_group_id in listed
+        }
+        if groups and all(getattr(g, key) in covered_keys for g in groups):
+            return _with_dimension(
+                verdict,
+                "topic_coverage",
+                status="HEALTHY",
+                detail=f"All {len(groups)} expected consumer group(s) covered",
+            )
+        return verdict
+
+    return faulty
+
+
+def covers_a_topic_by_any_of_its_groups(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: one live group covers its whole topic."""
+    return _covers_by(grade, "topic")
+
+
+def covers_a_contract_by_any_of_its_groups(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: one live group covers its whole contract."""
+    return _covers_by(grade, "contract_name")
+
+
+def _keeps_one_live_entry_per(grade: AttachGrading, key: str) -> AttachGrading:
+    """``grade`` over a live registry holding one entry for each ``key``."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        kept = {getattr(g, key): g for g in request.live_groups}
+        return await grade(
+            request.model_copy(update={"live_groups": tuple(kept.values())})
+        )
+
+    return faulty
+
+
+def keeps_one_entry_per_base_group(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: the live registry holds one entry per base group."""
+    return _keeps_one_live_entry_per(grade, "base_group_id")
+
+
+def keeps_one_entry_per_topic(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: the live registry holds one entry per topic."""
+    return _keeps_one_live_entry_per(grade, "topic")
+
+
+def keeps_one_entry_per_effective_id(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: two entries with one live id are counted once."""
+    return _keeps_one_live_entry_per(grade, "effective_group_id")
+
+
+def excuses_a_projection_with_any_idle_topic(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: one idle topic excuses the whole projection."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        kept = tuple(
+            p
+            for p in request.projections
+            if not set(p.subscribe_topics) & set(request.idle_topics)
+        )
+        return await grade(request.model_copy(update={"projections": kept}))
+
+    return faulty
+
+
+def reads_a_textless_failure_as_an_answer(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: a failure with no text is no failure."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        update: dict[str, object] = {}
+        for source in ("sync", "deadline"):
+            failed = getattr(request, f"{source}_failure")
+            if failed is not None and not failed.error_text:
+                update[f"{source}_reading"] = EnumAttachReading.NOT_AVAILABLE
+                update[f"{source}_failure"] = None
+        return await grade(request.model_copy(update=update))
+
+    return faulty
+
+
+def drops_a_live_group_named_by_its_base_id(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: a live id equal to the base id is thrown away."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        kept = tuple(
+            g for g in request.live_groups if g.effective_group_id != g.base_group_id
+        )
+        return await grade(request.model_copy(update={"live_groups": kept}))
+
+    return faulty
+
+
+def compares_the_derived_id_over_the_live_one(grade: AttachGrading) -> AttachGrading:
+    """Planted fault: the derived id is compared where the live one belongs."""
+
+    async def faulty(request: ModelAttachGradingRequest) -> ModelAttachGradingVerdict:
+        derived = {
+            (g.topic, g.base_group_id): g.effective_group_id
+            for g in request.expected_groups
+        }
+        live = tuple(
+            g.model_copy(
+                update={
+                    "effective_group_id": derived.get(
+                        (g.topic, g.base_group_id), g.effective_group_id
+                    )
+                }
+            )
+            for g in request.live_groups
+        )
+        return await grade(request.model_copy(update={"live_groups": live}))
+
+    return faulty
+
+
+#: (check, planted fault, words of the assertion that turns it red)
+POINT_FAULTS = (
+    (
+        "check_expected_groups_stand_when_the_live_registry_is_empty",
+        puts_live_groups_in_place_of_expected,
+        "broker dimensions",
+    ),
+    (
+        "check_live_groups_are_the_coverage_set_when_there_are_any",
+        counts_the_expected_groups_over_the_live_ones,
+        "broker dimensions",
+    ),
+    (
+        "check_the_effective_group_id_is_the_one_compared",
+        compares_the_base_id_with_the_broker,
+        "no active consumer group",
+    ),
+    (
+        "check_the_effective_group_id_is_the_one_compared",
+        names_the_base_id_for_the_effective_one,
+        "broker dimensions",
+    ),
+    (
+        "check_the_uncovered_detail_is_exact_at_ten_and_eleven",
+        writes_one_broker_grade_on_the_other,
+        "broker dimensions",
+    ),
+    (
+        "check_the_uncovered_detail_is_exact_at_ten_and_eleven",
+        grades_ten_uncovered_as_critical,
+        "broker dimensions",
+    ),
+    (
+        "check_each_broker_state_is_graded_in_its_own_dimension",
+        folds_the_broker_dimensions_into_one,
+        "broker dimensions",
+    ),
+    (
+        "check_each_broker_state_is_graded_in_its_own_dimension",
+        reads_an_unknown_group_as_stable,
+        "broker dimensions",
+    ),
+    (
+        "check_an_unavailable_broker_says_why",
+        gives_one_reason_for_an_unavailable_broker,
+        "broker dimensions",
+    ),
+    (
+        "check_a_read_failure_is_carried_in_the_detail",
+        replaces_the_failure_text,
+        "could not be read",
+    ),
+    (
+        "check_a_read_failure_is_carried_in_the_detail",
+        replaces_the_failure_type,
+        "broker dimensions",
+    ),
+    (
+        "check_the_unchanged_details_are_exact",
+        reads_a_missing_sync_source_as_empty,
+        "no consumer groups attached yet",
+    ),
+    (
+        "check_the_unchanged_details_are_exact",
+        drops_the_orphan_names,
+        "abandoned dispatch",
+    ),
+    (
+        "check_a_failed_rejoin_with_no_stall_is_critical",
+        forgives_a_failed_rejoin_with_no_stall,
+        "group",
+    ),
+    (
+        "check_a_deferred_contract_blocks_only_when_it_was_tried",
+        lets_a_deferral_hide_a_failed_attempt,
+        "phase",
+    ),
+    (
+        "check_a_pending_contract_outranks_a_failed_one",
+        puts_blocked_ahead_of_pending,
+        "phase",
+    ),
+    (
+        "check_both_sources_of_exclusions_count",
+        counts_only_the_interleave_exclusions,
+        "required_contracts",
+    ),
+    (
+        "check_retries_move_a_deferred_contract_both_ways",
+        lists_an_attached_deferred_contract_as_required,
+        "required_contracts",
+    ),
+    (
+        "check_the_gate_before_any_result_is_wiring_in_progress",
+        opens_the_gate_before_any_result,
+        "phase",
+    ),
+    (
+        "check_edge_case_three_degraded_parts_stay_degraded",
+        adds_degraded_parts_into_critical,
+        "whole grade",
+    ),
+    (
+        "check_edge_case_critical_outlasts_a_bad_live_reading",
+        caps_the_whole_beside_a_bad_reading,
+        "CRITICAL lowered",
+    ),
+    (
+        "check_edge_case_a_projection_with_no_live_registry_is_stated",
+        reports_projections_unattached_with_no_registry,
+        "unobservable projection failed",
+    ),
+    (
+        "check_edge_case_a_retry_keeps_the_contracts_it_does_not_name",
+        keeps_only_the_last_attempt,
+        "^phase ",
+    ),
+    (
+        "check_edge_case_one_unattached_beside_an_attached_one_blocks",
+        is_ready_once_one_contract_attached,
+        "^phase ",
+    ),
+    (
+        "check_edge_case_pending_outranks_not_ready",
+        blocks_on_not_ready_while_one_is_pending,
+        "^phase ",
+    ),
+    (
+        "check_edge_case_a_contract_that_is_not_required_never_blocks",
+        blocks_on_a_contract_that_is_not_required,
+        "^phase ",
+    ),
+    (
+        "check_edge_case_a_command_topic_beside_an_event_topic_is_enough",
+        requires_every_topic_to_be_a_command,
+        "^phase ",
+    ),
+    (
+        "check_edge_case_a_command_topic_listed_second_is_read",
+        reads_only_the_first_topic,
+        "^phase ",
+    ),
+    (
+        "check_edge_case_a_contract_with_no_topic_is_not_required",
+        requires_a_contract_with_no_topic,
+        "^phase ",
+    ),
+    (
+        "check_edge_case_an_intent_only_contract_is_not_required",
+        takes_an_intent_for_a_command,
+        "^phase ",
+    ),
+    (
+        "check_edge_case_two_contracts_on_one_topic_are_each_covered",
+        covers_a_topic_by_any_of_its_groups,
+        "broker dimensions",
+    ),
+    (
+        "check_edge_case_each_topic_of_one_contract_is_covered",
+        covers_a_contract_by_any_of_its_groups,
+        "broker dimensions",
+    ),
+    (
+        "check_edge_case_one_base_group_on_two_topics_is_two_entries",
+        keeps_one_entry_per_base_group,
+        "broker dimensions",
+    ),
+    (
+        "check_edge_case_two_base_groups_on_one_topic_are_two_entries",
+        keeps_one_entry_per_topic,
+        "broker dimensions",
+    ),
+    (
+        "check_edge_case_a_projection_with_one_idle_topic_is_still_missing",
+        excuses_a_projection_with_any_idle_topic,
+        "idle",
+    ),
+    (
+        "check_edge_case_a_failed_read_with_no_text_is_degraded",
+        reads_a_textless_failure_as_an_answer,
+        "textless failure",
+    ),
+    (
+        "check_edge_case_a_live_group_named_by_its_base_id_is_compared",
+        drops_a_live_group_named_by_its_base_id,
+        "broker dimensions",
+    ),
+    (
+        "check_edge_case_the_live_id_stands_when_it_differs_from_the_derived_one",
+        compares_the_derived_id_over_the_live_one,
+        "broker dimensions",
+    ),
+    (
+        "check_edge_case_two_entries_may_share_one_live_id",
+        keeps_one_entry_per_effective_id,
+        "broker dimensions",
+    ),
+)
+
+DIFFERENCE_FAULTS = (
+    (
+        "check_difference_a_malformed_entry_never_lowers_a_critical_grade",
+        caps_the_whole_beside_a_bad_reading,
+        "lowered CRITICAL",
+    ),
+    (
+        "check_difference_a_malformed_sync_entry_is_a_failed_read",
+        drops_malformed_entries,
+        "malformed sync entry graded",
+    ),
+    (
+        "check_difference_a_malformed_deadline_reading_is_a_failed_read",
+        drops_malformed_entries,
+        "malformed deadline reading graded",
+    ),
+    (
+        "check_difference_a_malformed_live_entry_is_a_failed_read",
+        drops_malformed_entries,
+        "malformed live entry graded",
+    ),
+    (
+        "check_difference_a_failed_live_read_is_degraded",
+        falls_back_silently_on_a_failed_live_read,
+        "failed live read graded",
+    ),
+    (
+        "check_difference_a_waiting_contract_is_never_counted_missing",
+        excuses_only_the_idle_topics,
+        "waiting contract counted missing",
+    ),
+    (
+        "check_difference_a_waiting_contract_is_never_counted_missing",
+        excuses_every_expected_group,
+        "waiting contract counted missing",
+    ),
+)
+
+#: What the old code does where a named difference is checked.
+OLD_CODE_RED: dict[str, tuple[type[Exception], str]] = {
+    "check_difference_a_malformed_entry_never_lowers_a_critical_grade": (
+        AttributeError,
+        "no attribute 'ready'",
+    ),
+    "check_difference_a_malformed_sync_entry_is_a_failed_read": (
+        AttributeError,
+        "no attribute 'ready'",
+    ),
+    "check_difference_a_malformed_deadline_reading_is_a_failed_read": (
+        AttributeError,
+        "no attribute 'orphaned_dispatches'",
+    ),
+    "check_difference_a_malformed_live_entry_is_a_failed_read": (
+        AssertionError,
+        "malformed live entry graded HEALTHY",
+    ),
+    "check_difference_a_failed_live_read_is_degraded": (
+        AssertionError,
+        "failed live read graded HEALTHY",
+    ),
+    "check_difference_a_waiting_contract_is_never_counted_missing": (
+        AssertionError,
+        "waiting contract counted missing",
+    ),
+}
+
+
+PLANTED_FAULTS = {
+    "check_one_group_that_is_not_ready_is_critical": (
+        ignores_a_group_that_is_not_ready,
+        "not-ready group not CRITICAL",
+    ),
+    "check_a_stall_inside_its_window_is_named_but_no_fault": (
+        fails_a_stall_inside_its_window,
+        "stall inside its window faulted",
+    ),
+    "check_the_window_is_an_exact_limit": (
+        forgives_a_stall_at_its_window,
+        "stall equal to the window not CRITICAL",
+    ),
+    "check_a_failed_rejoin_is_a_fault_inside_the_window": (
+        forgets_a_failed_rejoin,
+        "failed rejoin not CRITICAL",
+    ),
+    "check_a_transport_that_cannot_answer_is_stated_and_not_failed": (
+        fails_a_transport_that_cannot_answer,
+        "unanswering transport failed",
+    ),
+    "check_a_failed_sync_read_is_degraded": (
+        grades_a_failed_sync_read_healthy,
+        "failed sync read not DEGRADED",
+    ),
+    "check_a_failed_deadline_read_is_degraded": (
+        grades_a_failed_deadline_read_healthy,
+        "failed deadline read not DEGRADED",
+    ),
+    "check_a_failed_broker_read_is_degraded": (
+        grades_a_failed_broker_read_healthy,
+        "failed broker read not DEGRADED",
+    ),
+    "check_the_worst_grade_wins": (
+        takes_the_best_grade_for_the_worst,
+        "worst grade lost",
+    ),
+    "check_the_orphan_limit_is_an_exact_limit": (
+        raises_the_orphan_limit_by_one,
+        "orphan limit not CRITICAL",
+    ),
+    "check_orphans_past_the_grace_do_not_degrade": (
+        degrades_orphans_past_the_grace,
+        "orphan past grace degrades",
+    ),
+    "check_a_group_the_broker_holds_empty_is_not_healthy": (
+        reads_an_empty_group_as_stable,
+        "empty group not DEGRADED",
+    ),
+    "check_more_than_ten_uncovered_topics_is_critical": (
+        never_grades_coverage_critical,
+        "eleven uncovered not CRITICAL",
+    ),
+    "check_a_contract_waiting_for_its_first_record_is_never_missing": (
+        counts_a_waiting_contract_as_missing,
+        "waiting projection missing",
+    ),
+    "check_a_projection_that_is_not_waiting_is_missing": (
+        excuses_every_projection,
+        "lost projection not named",
+    ),
+    "check_only_contracts_that_take_commands_are_required": (
+        requires_every_contract,
+        "required set wrong",
+    ),
+    "check_a_required_contract_with_no_result_blocks": (
+        reads_no_result_as_attached,
+        "no result read as ready",
+    ),
+    "check_the_newest_attach_attempt_wins": (
+        keeps_the_first_attach_attempt,
+        "newest attempt lost",
+    ),
+    "check_an_exclusion_never_hides_a_tried_contract": (
+        lets_an_exclusion_hide_a_tried_contract,
+        "tried contract hidden",
+    ),
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("check_name", CHECK_NAMES)
+async def test_old_code_passes_check(check_name: str) -> None:
+    """The old code passes each shared check (OMN-28647 AC1)."""
+    checks = ConsumerAttachVerdictChecks(grade_with_old_code)
+    await getattr(checks, check_name)()
+
+
+def test_old_code_doubled_key_is_refused() -> None:
+    """A doubled key is refused by the request record."""
+    with pytest.raises(ValidationError, match="doubled"):
+        ModelAttachGradingRequest(sync_groups=(sync_group("a"), sync_group("a")))
+    with pytest.raises(ValidationError, match="doubled"):
+        ModelAttachGradingRequest(
+            projections=(projection("p", "t"), projection("p", "t"))
+        )
+    with pytest.raises(ValidationError, match="doubled"):
+        ModelAttachGradingRequest(contracts=(facts("a"), facts("a")))
+    with pytest.raises(ValidationError, match="doubled"):
+        ModelAttachGradingRequest(
+            exclusions=(exclusion("a", EnumContractAttachExclusionReason.NOT_WIRED),)
+            * 2
+        )
+    with pytest.raises(ValidationError, match="doubled"):
+        ModelAttachGradingRequest(
+            attempts=(
+                attempt(
+                    ("a", EnumContractAttachStatus.ATTACHED),
+                    ("a", EnumContractAttachStatus.FAILED),
+                ),
+            )
+        )
+    with pytest.raises(ValidationError, match="doubled"):
+        ModelAttachGradingRequest(live_groups=covered(1, "STABLE")[0] * 2)
+    with pytest.raises(ValidationError, match="doubled"):
+        ModelAttachGradingRequest(broker_groups=covered(1, "STABLE")[1] * 2)
+
+
+#: Every dimension a verdict may carry, and the shape of each detail it gives.
+#: ``{...}`` is a value; lists are joined by the separator of their own shape.
+DETAIL_STRINGS: dict[str, dict[str, str]] = {
+    "consumer_sync": {
+        "not_available": "consumer-group sync reporting is not available on this transport",
+        "read_failed": "consumer-group sync could not be read: {error_text}",
+        "no_groups": "no consumer groups attached yet",
+        "in_sync": "{count} consumer group(s) in sync; max lag {max_lag} record(s), "
+        "last advance {min_advance}s ago{held}",
+        "out_of_sync": "{out} of {count} consumer group(s) out of sync: {groups}{held}",
+    },
+    "dispatch_deadline": {
+        "not_available": "per-dispatch deadline reporting is not available on this transport",
+        "read_failed": "abandoned dispatches could not be read: {error_text}",
+        "answered": "{orphaned} abandoned dispatch(es) still running (limit {limit}, "
+        "deadline {deadline}s, {expired} expired since start){orphans}",
+    },
+    "consumer_coverage": {
+        "no_address": "No bootstrap_servers configured — consumer checks skipped",
+        "no_client": "confluent-kafka not installed — consumer checks skipped",
+        "read_failed": "Admin client error: {error_type}",
+    },
+    "empty_consumer_groups": {
+        "some_empty": "{empty}/{listed} consumer groups are Empty",
+        "none_empty": "All {listed} consumer groups active",
+    },
+    "topic_coverage": {
+        "uncovered": "{count} subscribe topic(s) have no active consumer group: {items}",
+        "covered": "All {count} expected consumer group(s) covered",
+    },
+    "projection_attachment": {
+        "no_registry": "no live subscription registry available — projection "
+        "attachment UNKNOWN (not asserted healthy)",
+        "unattached": "{unattached}/{total} declared projection(s) have no attached "
+        "consumer and persist nothing: {names}{dormant}",
+        "all_attached": "All {total} declared projection(s) attached{dormant}",
+        "attached_beside_dormant": "{attached} of {total} declared projection(s) "
+        "attached{dormant}",
+    },
+}
+
+#: The parts the shapes above are built from.
+DETAIL_PARTS: dict[str, str] = {
+    "consumer_sync group": "{consumer_group} lag={backlog} stalled={stalled}s of "
+    "{window}s window last_advance={advance}s reason={reason}{rejoin}",
+    "consumer_sync rejoin": " rejoin_failed(attempts={rejoin_count})",
+    "consumer_sync held": "; {count} group(s) carrying a stall held inside the "
+    "window: {groups}",
+    "consumer_sync groups": "joined by '; ', 5 named, then '+{more} more'",
+    "dispatch_deadline orphans": ": {names}, joined by '; ', 3 named, then "
+    "'+{more} more'",
+    "topic_coverage item": "{topic} ({name}: {effective_group_id}), where name is "
+    "the contract name of a derived group and the base group id of a live one",
+    "topic_coverage items": "joined by ', ', 5 named, then ' … +{more} more'",
+    "projection_attachment names": "sorted, joined by ', ', then ', +{more} more' "
+    "past the monitor's cap on named projections",
+    "projection_attachment dormant": "; {count} dormant by lazy start, attached on "
+    "their first request (OMN-26316): {names}",
+}
+
+
+def _signature_list() -> str:
+    """The public records and callable a replacement offers, read from the code."""
+    lines = [
+        "# Signatures of the consumer attach verdict",
+        "",
+        "Records: module `tests.helpers.consumer_attach_verdict_records`.",
+        "",
+        "```text",
+        "async def grade(request: ModelAttachGradingRequest) "
+        "-> ModelAttachGradingVerdict",
+        "```",
+    ]
+    for name in (
+        "EnumAttachReading",
+        "EnumReadingSource",
+        "EnumAttachGrade",
+        "ModelAttachReadFailure",
+        "ModelMalformedEntry",
+        "ModelExpectedGroup",
+        "ModelBrokerGroup",
+        "ModelAttachContractFacts",
+        "ModelAttachAttempt",
+        "ModelAttachGradingRequest",
+        "ModelAttachGradingVerdict",
+    ):
+        record = getattr(records, name)
+        lines += ["", f"## {name}", "", "```text"]
+        if issubclass(record, StrEnum):
+            lines += [f"{member.name} = {member.value!r}" for member in record]
+        else:
+            for field, info in record.model_fields.items():
+                kind = inspect.formatannotation(info.annotation)
+                kind = re.sub(r"\b(?:[a-z_0-9]+\.)+(?=[A-Z])", "", kind)
+                lines.append(f"{field}: {kind}")
+        lines.append("```")
+    lines += [
+        "",
+        "`ModelAttachGradingVerdict.dimension(name: str) "
+        "-> ModelRuntimeHealthDimension | None`",
+        "",
+        "## Gate phase values",
+        "",
+        "```text",
+        *(f"{phase.name} = {phase.value!r}" for phase in EnumContractAttachGatePhase),
+        "```",
+        "",
+        "## Dimension names and detail strings",
+    ]
+    for name, shapes in DETAIL_STRINGS.items():
+        lines += ["", f"### {name}", "", "```text"]
+        lines += [f"{key}: {shape!r}" for key, shape in shapes.items()]
+        lines.append("```")
+    lines += ["", "## Parts of the detail strings", "", "```text"]
+    lines += [f"{key}: {shape!r}" for key, shape in DETAIL_PARTS.items()]
+    lines.append("```")
+    return "\n".join(lines) + "\n"
+
+
+def test_old_code_signature_list_matches_the_records() -> None:
+    """The list beside the checks names each record, field, type and order."""
+    assert SIGNATURES.read_text() == _signature_list()
+
+
+@pytest.mark.asyncio
+async def test_old_code_every_detail_has_a_listed_shape() -> None:
+    """Each detail the old code gives in any check is one of the listed strings."""
+    seen: set[tuple[str, str]] = set()
+
+    async def recording(
+        request: ModelAttachGradingRequest,
+    ) -> ModelAttachGradingVerdict:
+        verdict = await grade_with_old_code(request)
+        seen.update((d.name, d.detail) for d in verdict.dimensions)
+        return verdict
+
+    checks = ConsumerAttachVerdictChecks(recording)
+    for check_name in CHECK_NAMES:
+        await getattr(checks, check_name)()
+    assert {name for name, _ in seen} == set(DETAIL_STRINGS)
+    for name, detail in sorted(seen):
+        patterns = (
+            re.sub(r"\\\{\w+\\\}", ".*", re.escape(shape))
+            for shape in DETAIL_STRINGS[name].values()
+        )
+        assert any(re.fullmatch(p, detail) for p in patterns), f"{name}: {detail}"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("check_name", CHECK_NAMES)
+async def test_planted_fault_turns_its_check_red(check_name: str) -> None:
+    """Each check has a planted fault that turns it red (OMN-28647 AC2)."""
+    faults = [(f, words) for c, f, words in POINT_FAULTS if c == check_name]
+    if check_name in PLANTED_FAULTS:
+        faults.append(PLANTED_FAULTS[check_name])
+    assert faults, f"no planted fault for {check_name}"
+    for fault, words in faults:
+        checks = ConsumerAttachVerdictChecks(fault(grade_with_old_code))
+        with pytest.raises(AssertionError, match=words):
+            await getattr(checks, check_name)()
+
+
+def test_planted_fault_table_covers_every_check() -> None:
+    """A check without a planted fault is refused (OMN-28647 AC2)."""
+    named = {*PLANTED_FAULTS, *(c for c, _, _ in POINT_FAULTS)}
+    assert sorted(named) == list(CHECK_NAMES)
+    assert sorted({c for c, _, _ in DIFFERENCE_FAULTS}) == list(DIFFERENCE_NAMES)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("check_name", DIFFERENCE_NAMES)
+async def test_named_difference_is_red_on_the_old_code(check_name: str) -> None:
+    """The old code fails the check for the named reason (OMN-28647 AC4)."""
+    error, words = OLD_CODE_RED[check_name]
+    checks = ConsumerAttachVerdictDifferenceChecks(grade_with_old_code)
+    with pytest.raises(error, match=words):
+        await getattr(checks, check_name)()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("check_name", DIFFERENCE_NAMES)
+async def test_named_difference_is_green_on_the_reference(check_name: str) -> None:
+    """The independent reference passes the check (OMN-28647 AC4)."""
+    checks = ConsumerAttachVerdictDifferenceChecks(grade_with_reference)
+    await getattr(checks, check_name)()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("check_name", "fault", "words"),
+    DIFFERENCE_FAULTS,
+    ids=[f"{c}-{f.__name__}" for c, f, _ in DIFFERENCE_FAULTS],
+)
+async def test_named_difference_is_red_on_a_planted_fault(
+    check_name: str,
+    fault: Callable[[AttachGrading], AttachGrading],
+    words: str,
+) -> None:
+    """The check refuses a wrong version of the reference (OMN-28647 AC4)."""
+    checks = ConsumerAttachVerdictDifferenceChecks(fault(grade_with_reference))
+    with pytest.raises(AssertionError, match=words):
+        await getattr(checks, check_name)()

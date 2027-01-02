@@ -41,7 +41,8 @@ _ROW = next(
 )
 GENERAL = next(p.runner_name_prefix for p in _ROW.pools if "action" in p.classes)
 COUNT = 4
-JOB_ROOT = "/data/runners/merge-queue"
+JOB_ROOT = "/scratch/runners/merge-queue"
+CACHE_ROOT = "/data/runners/merge-queue/shared-cache"
 GIB = 1 << 30
 RESERVED = {"self-hosted", "omnibase-ci-mq", "linux", "x64", "arch-amd64"}
 DOCKER_GID = "984"  # getent group docker on the host, read 2026-12-19
@@ -141,7 +142,7 @@ def test_every_named_volume_a_runner_mounts_is_declared() -> None:
     assert mounted <= set(document.get("volumes", {}))
 
 
-def test_job_directories_are_on_the_fast_volume_and_never_alias_the_general_pool() -> (
+def test_job_directories_are_on_the_second_disk_and_never_alias_the_general_pool() -> (
     None
 ):
     mq_paths: set[str] = set()
@@ -158,16 +159,21 @@ def test_job_directories_are_on_the_fast_volume_and_never_alias_the_general_pool
         mq_paths |= {
             _source(v)
             for v in service["volumes"]
-            if _source(v).startswith("/data/runners/")
+            if _source(v).startswith(("/data/runners/", "/scratch/runners/"))
         }
     general_paths = {
         _source(v)
         for s in _compose(GENERAL)["services"].values()
         for v in s["volumes"]
-        if _source(v).startswith("/data/runners/")
+        if _source(v).startswith(("/data/runners/", "/scratch/runners/"))
     }
     assert mq_paths
     assert mq_paths.isdisjoint(general_paths)
+    assert all(
+        p.startswith(CACHE_ROOT + "/")
+        for p in mq_paths
+        if p.startswith("/data/runners/")
+    )
 
 
 def test_the_limits_stay_inside_the_shared_slice_and_the_host() -> None:

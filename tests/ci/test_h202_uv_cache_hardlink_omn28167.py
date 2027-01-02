@@ -136,6 +136,8 @@ def hook(request: pytest.FixtureRequest, tmp_path: Path) -> Path:
 
 def _run(hook: Path, home: Path, drop_percent: str = "101") -> str:
     env = dict(os.environ)
+    # OMN-28167: the CI runner that runs this test declares its own job temp folder; the hook under test must not see it.
+    env.pop("RUNNER_JOB_TMP_DIR", None)
     env["RUNNER_HOME"] = str(home)
     env["RUNNER_UV_CACHE_DROP_PERCENT"] = drop_percent
     done = subprocess.run(

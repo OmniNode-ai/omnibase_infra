@@ -124,6 +124,15 @@ WRITER_GRANT_FILES = {
         / "node_projection_tenant_credentials"
         / "003_grant_tenant_projection_writer_tenant_inference_credentials.sql"
     ),
+    "tenant_computer_providers": (
+        REPO_ROOT
+        / "docker"
+        / "migrations"
+        / "forward"
+        / "nodes"
+        / "node_projection_tenant_credentials"
+        / "005_grant_tenant_projection_writer_tenant_computer_providers.sql"
+    ),
 }
 # OMN-19977: 0004 is an applied transcription that predates every relation a
 # vendored node migration adds later (metering_summary, usage_by_model_day). Such
