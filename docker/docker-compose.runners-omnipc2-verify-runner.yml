@@ -131,7 +131,7 @@ services:
     group_add:
       - "984" # .202's docker group GID (getent group docker, 2026-09-25)
     healthcheck:
-      test: ["CMD-SHELL", "/opt/onex-runner-hooks/healthcheck.sh"]
+      test: ["CMD-SHELL", "flock -n /tmp/.runner-healthcheck.lock timeout --kill-after=2 10 /opt/onex-runner-hooks/healthcheck.sh"]
       interval: 30s
       timeout: 12s
       retries: 3

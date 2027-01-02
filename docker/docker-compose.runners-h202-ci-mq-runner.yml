@@ -149,7 +149,7 @@ x-runner-base: &runner-base
   group_add:
     - "984" # h202 docker group GID (getent group docker on the host, read 2026-12-19)
   healthcheck:
-    test: ["CMD-SHELL", "/opt/onex-runner-hooks/healthcheck.sh"]
+    test: ["CMD-SHELL", "flock -n /tmp/.runner-healthcheck.lock timeout --kill-after=2 10 /opt/onex-runner-hooks/healthcheck.sh"]
     interval: 30s
     timeout: 12s
     retries: 3

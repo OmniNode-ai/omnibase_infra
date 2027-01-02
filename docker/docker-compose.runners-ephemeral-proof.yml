@@ -51,7 +51,7 @@ x-runner-base: &runner-base
     RUNNER_TERRAFORM_PLUGIN_CACHE_MAX_MB: "8192"
     UV_CACHE_DIR: ${RUNNER_USER_HOME:-/home/runner}/.cache/uv
   healthcheck:
-    test: ["CMD-SHELL", "/opt/onex-runner-hooks/healthcheck.sh"]
+    test: ["CMD-SHELL", "flock -n /tmp/.runner-healthcheck.lock timeout --kill-after=2 10 /opt/onex-runner-hooks/healthcheck.sh"]
     interval: 30s
     timeout: 12s
     retries: 3

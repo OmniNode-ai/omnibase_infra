@@ -47,6 +47,7 @@ _RUNNER_COMPOSE_FILES = sorted(
 )
 _HOOK_DIR_MOUNT = "./runners:/opt/onex-runner-hooks:ro"
 _HOOK_DIR = "/opt/onex-runner-hooks"
+_GUARD = "flock -n /tmp/.runner-healthcheck.lock timeout --kill-after=2 10 "
 _HOOK_ENV = "ACTIONS_RUNNER_HOOK_JOB_STARTED"
 
 
@@ -139,7 +140,10 @@ def test_hook_env_healthcheck_and_entrypoint_point_inside_the_hook_directory() -
         if hook != f"{_HOOK_DIR}/runner-job-started.sh":
             bad.append(f"{file}:{name}: {_HOOK_ENV}={hook}")
         test = (service.get("healthcheck") or {}).get("test")
-        if test is not None and test != ["CMD-SHELL", f"{_HOOK_DIR}/healthcheck.sh"]:
+        if test is not None and test != [
+            "CMD-SHELL",
+            f"{_GUARD}{_HOOK_DIR}/healthcheck.sh",
+        ]:
             bad.append(f"{file}:{name}: healthcheck.test={test}")
         # A service with no entrypoint falls back to the image ENTRYPOINT, the
         # baked-in copy under /usr/local/bin, so a redeployed entrypoint.sh would

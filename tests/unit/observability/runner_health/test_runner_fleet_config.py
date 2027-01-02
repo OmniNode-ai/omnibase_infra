@@ -21,6 +21,12 @@ from tests.ci._runner_compose_text import RUNNER_HOME, read_runner_compose
 REPO_ROOT = Path(__file__).parents[4]
 
 
+_GUARDED_HEALTHCHECK = (
+    "flock -n /tmp/.runner-healthcheck.lock timeout --kill-after=2 10 "
+    "/opt/onex-runner-hooks/healthcheck.sh"
+)
+
+
 def test_runner_fleet_config_loads_from_repo_config() -> None:
     config = load_runner_fleet_config(REPO_ROOT / "config" / "runner_fleet.yaml")
 
@@ -542,7 +548,7 @@ def test_runner_compose_healthcheck_uses_egress_script() -> None:
     )
 
     base_test = compose["x-runner-base"]["healthcheck"]["test"]
-    assert base_test == ["CMD-SHELL", "/opt/onex-runner-hooks/healthcheck.sh"]
+    assert base_test == ["CMD-SHELL", _GUARDED_HEALTHCHECK]
 
     hc_mount = "./runners:/opt/onex-runner-hooks:ro"
     for name, definition in compose["services"].items():
@@ -553,7 +559,7 @@ def test_runner_compose_healthcheck_uses_egress_script() -> None:
         assert hc_mount in definition["volumes"], f"{name} missing healthcheck mount"
         # No runner may regress to the bare pgrep-only healthcheck.
         resolved_test = definition.get("healthcheck", {}).get("test", base_test)
-        assert resolved_test == ["CMD-SHELL", "/opt/onex-runner-hooks/healthcheck.sh"]
+        assert resolved_test == ["CMD-SHELL", _GUARDED_HEALTHCHECK]
 
 
 def test_runner_compose_reconciled_to_the_spread_60_fleet() -> None:

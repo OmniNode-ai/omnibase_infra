@@ -329,7 +329,7 @@ x-runner-base: &runner-base
   # containers; a bind-mounted file update alone does not change the live
   # container healthcheck command.
   healthcheck:
-    test: ["CMD-SHELL", "/opt/onex-runner-hooks/healthcheck.sh"]
+    test: ["CMD-SHELL", "flock -n /tmp/.runner-healthcheck.lock timeout --kill-after=2 10 /opt/onex-runner-hooks/healthcheck.sh"]
     interval: 30s
     timeout: 12s
     retries: 3
@@ -573,7 +573,7 @@ services:
     group_add:
       - "984" # Match host Docker socket GID for DinD access
     healthcheck:
-      test: ["CMD-SHELL", "/opt/onex-runner-hooks/healthcheck.sh"]
+      test: ["CMD-SHELL", "flock -n /tmp/.runner-healthcheck.lock timeout --kill-after=2 10 /opt/onex-runner-hooks/healthcheck.sh"]
       interval: 30s
       timeout: 12s
       retries: 3
@@ -726,7 +726,7 @@ services:
     group_add:
       - "984" # Match host Docker socket GID for DinD access
     healthcheck:
-      test: ["CMD-SHELL", "/opt/onex-runner-hooks/healthcheck.sh"]
+      test: ["CMD-SHELL", "flock -n /tmp/.runner-healthcheck.lock timeout --kill-after=2 10 /opt/onex-runner-hooks/healthcheck.sh"]
       interval: 30s
       timeout: 12s
       retries: 3
@@ -872,7 +872,7 @@ services:
     group_add:
       - "984" # Match host Docker socket GID for DinD access
     healthcheck:
-      test: ["CMD-SHELL", "/opt/onex-runner-hooks/healthcheck.sh"]
+      test: ["CMD-SHELL", "flock -n /tmp/.runner-healthcheck.lock timeout --kill-after=2 10 /opt/onex-runner-hooks/healthcheck.sh"]
       interval: 30s
       timeout: 12s
       retries: 3
@@ -937,7 +937,7 @@ services:
     group_add:
       - "984" # Match host Docker socket GID for DinD access
     healthcheck:
-      test: ["CMD-SHELL", "/opt/onex-runner-hooks/healthcheck.sh"]
+      test: ["CMD-SHELL", "flock -n /tmp/.runner-healthcheck.lock timeout --kill-after=2 10 /opt/onex-runner-hooks/healthcheck.sh"]
       interval: 30s
       timeout: 12s
       retries: 3
@@ -1053,7 +1053,7 @@ services:
       - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:${RUNNER_USER_HOME:-/home/runner}/.onex-disk-admission-pause
       - customer-plane-runner-1-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
     healthcheck:
-      test: ["CMD-SHELL", "/opt/onex-runner-hooks/healthcheck.sh"]
+      test: ["CMD-SHELL", "flock -n /tmp/.runner-healthcheck.lock timeout --kill-after=2 10 /opt/onex-runner-hooks/healthcheck.sh"]
       interval: 30s
       timeout: 12s
       retries: 3
@@ -1097,7 +1097,7 @@ services:
       - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:${RUNNER_USER_HOME:-/home/runner}/.onex-disk-admission-pause
       - customer-plane-runner-2-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
     healthcheck:
-      test: ["CMD-SHELL", "/opt/onex-runner-hooks/healthcheck.sh"]
+      test: ["CMD-SHELL", "flock -n /tmp/.runner-healthcheck.lock timeout --kill-after=2 10 /opt/onex-runner-hooks/healthcheck.sh"]
       interval: 30s
       timeout: 12s
       retries: 3
@@ -1207,7 +1207,7 @@ services:
       - ${RUNNER_DISK_ADMISSION_PAUSE_HOST_DIR:-./state/disk-admission-pause}:${RUNNER_USER_HOME:-/home/runner}/.onex-disk-admission-pause
       - prod-deploy-runner-1-creds:${RUNNER_USER_HOME:-/home/runner}/.runner-creds
     healthcheck:
-      test: ["CMD-SHELL", "/opt/onex-runner-hooks/healthcheck.sh"]
+      test: ["CMD-SHELL", "flock -n /tmp/.runner-healthcheck.lock timeout --kill-after=2 10 /opt/onex-runner-hooks/healthcheck.sh"]
       interval: 30s
       timeout: 12s
       retries: 3
