@@ -506,6 +506,7 @@ def test_runtime_overlay_replaces_policy_and_nonfinite_delays_are_refused() -> N
     assert ModelEventBusConfig(recovery=override).recovery.model_dump() == {
         **override,
         "lost_broker_policy": EnumEventBusLostBrokerPolicy.REFUSE_READY,
+        "lost_broker_exit_after_seconds": None,
     }
     declared = ModelEventBusConfig(
         recovery={**override, "lost_broker_policy": "local_fallback"}

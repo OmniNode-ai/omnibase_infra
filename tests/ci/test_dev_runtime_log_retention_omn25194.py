@@ -22,15 +22,19 @@ Two layers, as in tests/ci/test_compose_service_memory_limits.py: the static
 layer reads the overlay as YAML and needs no docker CLI; the render layer runs
 ``docker compose config`` over each lane stack that layers the overlay, so
 compose's own merge decides the effective options, and it skips only when the
-docker CLI is absent.
+docker CLI is absent. A docker-free test also merges the deploy agent's own
+dev file set in order, so a later overlay cannot quietly shrink the window.
 """
 
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import Any
 
 import pytest
+from deploy_agent.events import EnumRuntimeLane
+from deploy_agent.executor import lane_config_for
 
 from tests.ci._compose_render_omn21099 import (
     BORROWER_STACKS,
@@ -51,8 +55,13 @@ FLOOR_MB = MEASURED_MB_PER_HOUR * FLOOR_HOURS
 _SIZE_RE = re.compile(r"^(\d+)([kmg]?)$")
 _UNIT_MB = {"": 1 / (1024 * 1024), "k": 1 / 1024, "m": 1.0, "g": 1024.0}
 
+DEV_DEPLOY_STACK: tuple[str, ...] = tuple(
+    Path(p).name for p in lane_config_for(EnumRuntimeLane.DEV).compose_files
+)
+
 LANE_STACKS: dict[str, tuple[str, ...]] = {
     "dev-lane": DEV_LANE_STACK,
+    "dev-deploy": DEV_DEPLOY_STACK,
     **BORROWER_STACKS,
 }
 
@@ -99,6 +108,24 @@ def test_rendered_runtime_log_retention_is_above_the_floor(lane: str) -> None:
     if SERVICE not in services:
         pytest.skip(f"{lane} renders no {SERVICE}")
     _assert_floor(services[SERVICE]["logging"], lane)
+
+
+def test_deploy_file_set_keeps_runtime_log_retention_above_the_floor() -> None:
+    merged: dict[str, Any] = {}
+    for filename in DEV_DEPLOY_STACK:
+        service = load_compose(filename).get("services", {}).get(SERVICE)
+        if not isinstance(service, dict) or "logging" not in service:
+            continue
+        logging = service["logging"]
+        if not logging:
+            merged = {}
+            continue
+        assert isinstance(logging, dict), (filename, logging)
+        if "driver" in logging:
+            merged["driver"] = logging["driver"]
+        if logging.get("options"):
+            merged.setdefault("options", {}).update(logging["options"])
+    _assert_floor(merged, where="dev deploy file set")
 
 
 def test_floor_rejects_the_retention_that_held_twenty_minutes() -> None:

@@ -62,12 +62,33 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
           cache-enabled: "false"
       - name: No code merged onto a published version without a bump
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref || 'dev' }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref || '' }}
+          RELEASE_PR: >-
+            ${{ contains(github.event.pull_request.labels.*.name, 'release') ||
+                startsWith(github.event.pull_request.title, 'release:') ||
+                startsWith(github.event.pull_request.title, 'chore: release') ||
+                startsWith(github.event.pull_request.title, 'chore(release)') }}
         run: |
           set -euo pipefail
-          BASE="${{ github.event.pull_request.base.ref || 'dev' }}"
+          BASE="${BASE_REF}"
+          # OMN-26770: the version is refused on the release path only. SYNC: RELEASE_PR
+          # matches the auto-tag-on-merge.yml predicate (a test compares them).
+          CONTEXT=branch
+          case "${GITHUB_REF}" in
+            refs/tags/*|refs/heads/main|refs/heads/release/*) CONTEXT=release ;;
+          esac
+          case "${HEAD_REF}" in
+            release/*|automation/release-*) CONTEXT=release ;;
+          esac
+          if [ "${BASE_REF}" = "main" ] || [ "${RELEASE_PR}" = "true" ]; then
+            CONTEXT=release
+          fi
+          echo "release-identity context: ${CONTEXT}"
           git fetch --quiet origin "${BASE}" || true
           uv run --frozen python -m omnibase_core.nodes.node_release_identity_check_compute.runtime_release_identity_check \
-            --root . --base "origin/${BASE}"
+            --root . --base "origin/${BASE}" --context "${CONTEXT}"
 
   terminal-cost-completeness:
     if: ${{ !github.event.pull_request.draft }}

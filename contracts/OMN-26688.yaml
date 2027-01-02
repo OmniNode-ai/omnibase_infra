@@ -1,0 +1,66 @@
+# OMN-26688 contract file for omnibase_infra: the last line of onex delegate when the cost was not measured (AC3), and
+# the table of the providers' price lists (AC20, the part of omnibase_infra; AC20 itself is not delivered here).
+schema_version: "1.0.0"
+ticket_id: "OMN-26688"
+title: "onex delegate says cost not known when the receipt says that the cost was not measured"
+summary: "The receipt of a run can say cost_measured false. The last line of onex delegate did not read that field and showed the recorded amount as the cost. It now says cost not known and names no saving. Every other receipt keeps its line, and the stored receipt keeps its cost fields. For AC20 the migration runner carries the table of the providers' own price lists and its rights; the node that fills it and the writers that read it are omnimarket's."
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+requirements:
+  - id: req-omn26688-cost-line
+    statement: "The last line of onex delegate shows an amount as the cost only when the receipt does not say that the cost was not measured."
+    acceptance:
+      - id: AC3
+        statement: "AC3, the part of omnibase_infra: a run whose receipt says cost_measured false shows cost not known and no saving on the last line of onex delegate, also with --verbose -- falsifier: uv run pytest tests/unit/cli/test_delegate_cost_not_known_omn26688.py -q fails when the line shows an amount for such a receipt."
+  - id: req-omn26688-price-table
+    statement: "The table of the providers' price lists, its grant and its topology entries are released before omnimarket declares the table."
+    acceptance:
+      - id: AC20
+        statement: "AC20, the part of omnibase_infra: the runtime's role may read, add and renew the prices of a provider's list and delete none, a price that the list does not state stays empty, and every topology file declares the same rights -- falsifier: ONEX_MIGRATION_PROOF_REQUIRE_PG=1 uv run pytest tests/integration/migrations/test_provider_price_lists_omn26688.py -q fails without the two migration files, and on a wrong grant or topology entry."
+evidence_requirements:
+  - kind: tests
+    description: "The line for a cost that was not measured, the same through the real command on a recorded receipt, and guards for every other receipt."
+    command: "uv run pytest tests/unit/cli/test_delegate_cost_not_known_omn26688.py -q -p no:cacheprovider"
+  - kind: tests
+    description: "The two migration files with their digests, ledger rows and classes, and the shipped SQL applied twice to a real Postgres and used as the runtime's role."
+    command: "ONEX_MIGRATION_PROOF_REQUIRE_PG=1 uv run pytest tests/unit/migrations/test_omn26688_provider_price_lists_vendor.py tests/integration/migrations/test_provider_price_lists_omn26688.py -q -n 0 --no-cov"
+emergency_bypass:
+  enabled: false
+  justification: ''
+  follow_up_ticket_id: ''
+delivers: [AC3]
+dod_evidence:
+  - id: dod-omn26688-cost-line
+    description: "A receipt that says cost_measured false gives cost not known and no saving, and every other receipt keeps its line. Fails on the merge base."
+    source: manual
+    binds_ac: [AC3]
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/cli/test_delegate_cost_not_known_omn26688.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26688-price-table
+    description: "The table's part of AC20 only: a missing or changed file, a wrong ledger row or class fails. It does not prove that a run is priced from the table."
+    source: manual
+    binds_ac: [AC20]
+    checks:
+      - check_type: test_passes
+        check_value: uv run pytest tests/unit/migrations/test_omn26688_provider_price_lists_vendor.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26688-price-table-real-postgres
+    description: "The shipped SQL on a real Postgres, as the runtime's role: written, renewed and read, not deleted, an unstated price empty, and the rights equal to every topology file. Without psql and a Postgres server or docker it fails instead of being skipped."
+    source: manual
+    binds_ac: [AC20]
+    checks:
+      - check_type: test_passes
+        check_value: ONEX_MIGRATION_PROOF_REQUIRE_PG=1 uv run pytest tests/integration/migrations/test_provider_price_lists_omn26688.py -q -n 0 --no-cov -p no:cacheprovider
+        cwd: .
+  - id: dod-omn26688-published-cost-line
+    description: "Deploy probe: the newest onex on PyPI, which installs the merged omnibase_infra, gives cost not known, and no saving, for a receipt that says cost_measured false. It exits non-zero until an onex with this code is published. Scoped to the local Done gate with no criterion bound, because it reads the onex that the customer installs, not the checkout."
+    source: manual
+    execution_scope: local_done_gate
+    checks:
+      - check_type: command
+        check_value: |-
+          curl -fsS https://pypi.org/pypi/omninode-onex/json >/dev/null && uv tool run --refresh-package omninode-onex --from omninode-onex@latest python -I -c 'import pathlib as p,omnibase_infra.handlers.handler_delegate_human_output as h;r={"run_id":"1","status":"success","exit_code":0,"duration_ms":1000,"result_model":"omnimarket.ModelDelegateSkillResponse","result":{"status":"completed","correlation_id":"99999999-2222-3333-4444-555555555555","task_type":"summarization","attempts":[{"tier":"local","backend_id":"b","model_id":"m","acceptance_decision":"accept","quality_gate_passed":True}],"response":"x","model_name":"m","provider":"x","metrics":{"cost_usd":0.0,"cost_savings_usd":0.5,"cost_measured":False}}};s=h.render_delegate_outcome(r,state_root=p.Path("."),plain=True).stderr[-1];print(s);raise SystemExit(not s.endswith("cost not known"))'
+        cwd: .

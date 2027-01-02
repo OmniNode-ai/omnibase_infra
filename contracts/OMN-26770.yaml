@@ -1,0 +1,46 @@
+schema_version: "1.0.0"
+ticket_id: OMN-26770
+title: omnibase_infra refuses a package version only on the release path (AC1, AC2)
+summary: >-
+  The check-release-identity hook runs in branch context. The release-identity job picks release context for a release ref or release PR and branch context otherwise. The omnimarket half of AC1 is already on its dev branch (omnimarket pull 7088).
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+delivers: [AC1, AC2]
+requirements:
+  - id: req-release-path-only
+    statement: The version-ahead rule applies only on the release path.
+    acceptance:
+      - id: AC1
+        statement: >-
+          a branch commit and a feature PR that change packaged source at a version equal to the latest published one pass check-release-identity in omnimarket and omnibase_infra
+      - id: AC2
+        statement: >-
+          a release PR or tag at a version equal to the latest published one is still refused
+evidence_requirements:
+  - kind: tests
+    description: Branch runs pass and release runs refuse at an equal version.
+    command: uv run pytest tests/ci/test_release_identity_context_omn26770.py -q
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: dod-omn-26770-ac1
+    description: An equal-version branch commit and feature PR pass the hook and the CI step.
+    source: manual
+    binds_ac: [AC1]
+    checks:
+      - check_type: test_passes
+        check_value: >-
+          uv run --frozen pytest tests/ci/test_release_identity_context_omn26770.py -q --no-cov -k "branch"
+        cwd: ${OMNI_HOME}/omnibase_infra
+  - id: dod-omn-26770-ac2
+    description: An equal-version release ref, tag or release PR is refused.
+    source: manual
+    binds_ac: [AC2]
+    checks:
+      - check_type: test_passes
+        check_value: >-
+          uv run --frozen pytest tests/ci/test_release_identity_context_omn26770.py -q --no-cov -k "release_ref_at_equal_version_is_refused"
+        cwd: ${OMNI_HOME}/omnibase_infra

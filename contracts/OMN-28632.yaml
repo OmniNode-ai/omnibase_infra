@@ -1,0 +1,58 @@
+schema_version: "1.0.0"
+ticket_id: "OMN-28632"
+title: "The delegation health check reads a delegation run that still happens"
+summary: "The check's regression source named a scheduled run that stopped. The check now reads the daily lab regression run with the same age bound."
+delivers: ["AC1", "AC3"]
+is_seam_ticket: false
+interface_change: false
+interfaces_touched: []
+context:
+  ac_binding_provenance:
+    dod-omn28632-reads-live-run:
+      - label: "AC1"
+        criterion_hash: "39af592e2330fcc33737544e9d7c97958cc52d28beacc607cbc028ae445ddb5b"
+        proposed_by: "lane=q-health28632-1401"
+        accepted_by: "lane=q-rd7063b-0205"
+        accepted_at: "2026-12-28T07:25:49Z"
+    dod-omn28632-names-from-variables:
+      - label: "AC3"
+        criterion_hash: "1abbdb23bd1b9429e23e5eb9efcdcd7ec9c815c0367315047e004141082b931c"
+        proposed_by: "lane=q-check7063-1635"
+        accepted_by: "lane=q-rd7063-0720"
+        accepted_at: "2026-12-29T13:54:20Z"
+requirements:
+  - id: "req-omn28632-reads-live-run"
+    statement: "The delegation health check reads the delegation run that is scheduled today."
+    acceptance:
+      - id: "AC1"
+        statement: "AC1: isolated: the check reads the newest delegation check that does run and turns red only when that reading is bad or older than its declared age -- falsifier: uv run pytest tests/ci/test_delegation_health_reads_live_run.py -q fails at the merge base"
+  - id: "req-omn28632-names-from-variables"
+    statement: "The lab regression run is named by Actions variables."
+    acceptance:
+      - id: "AC3"
+        statement: "AC3: isolated: the check takes the repository and the workflow file of the lab regression run from Actions variables, and its read step fails when either is unset or malformed -- falsifier: uv run pytest tests/ci/test_delegation_health_reads_live_run.py -q fails when the source list names either value itself or the read step runs with either unset"
+evidence_requirements:
+  - kind: "tests"
+    description: "The configured sources, driven through the real verdict reader over fixture run listings."
+    command: "uv run --frozen pytest tests/ci/test_delegation_health_reads_live_run.py -q --no-cov -n 0 -p no:randomly"
+emergency_bypass:
+  enabled: false
+  justification: ""
+  follow_up_ticket_id: ""
+dod_evidence:
+  - id: "dod-omn28632-reads-live-run"
+    description: "A fresh green overlay run passes; a bad, old or unnamed reading is red. Red at the merge base, green at the head."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/ci/test_delegation_health_reads_live_run.py -q --no-cov -n 0 -p no:randomly"
+        cwd: "."
+    binds_ac: ["AC1"]
+  - id: "dod-omn28632-names-from-variables"
+    description: "The shipped source list holds placeholders, and the read step refuses an unset or malformed value. Red before the names moved to variables."
+    source: "manual"
+    checks:
+      - check_type: "test_passes"
+        check_value: "uv run --frozen pytest tests/ci/test_delegation_health_reads_live_run.py -q --no-cov -n 0 -p no:randomly -k 'source_list or unnamed or only_as_secrets'"
+        cwd: "."
+    binds_ac: ["AC3"]

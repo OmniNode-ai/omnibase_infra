@@ -67,7 +67,7 @@ x-runner-base: &runner-base
   # The persistent pool's image: omninode-runner-<prefix>:v<image_version>-<identity_digest> from docker/runners/runner-image.lock.json
   # (the tag handler_runner_image_roll.py builds). h051 holds no omninode-runner:latest. A lock change moves this line with it
   # (tests/ci/test_runner_ephemeral_h051_pool_omn19998.py).
-  image: omninode-runner-hp051-omnibase-ci-runner:v17-57985130bc6508924973925024d8e023
+  image: omninode-runner-hp051-omnibase-ci-runner:v17-eb9f2cd66275994b853be38ddc9a6877
   restart: "no"
   mem_limit: ${RUNNER_MEM_LIMIT_HP051_OMNIBASE_CI_RUNNER:?rendered from node_runner_image_roll runtime_resources}
   memswap_limit: ${RUNNER_MEM_LIMIT_HP051_OMNIBASE_CI_RUNNER:?rendered from node_runner_image_roll runtime_resources}
@@ -310,6 +310,31 @@ configs:
           fi
           ;;
       esac
+      # OMN-28167: the job's temporary folder, declared in RUNNER_JOB_TMP_DIR, is emptied when the job ends.
+      job_tmp="$${RUNNER_JOB_TMP_DIR:-}"
+      if [ -n "$${job_tmp}" ] && [ -d "$${job_tmp}" ]; then
+        user_home="$$(realpath -m -- "$${HOME:-/}")"
+        job_tmp="$$(realpath -m -- "$${job_tmp}")"
+        case "$${job_tmp}" in
+          "$${user_home}"/?*) ;;
+          *) echo "[runner-job-completed] refusing $${job_tmp}: not strictly below the user home" >&2; job_tmp="" ;;
+        esac
+        if [ -n "$${job_tmp}" ]; then
+          case "$${home}" in
+            "$${job_tmp}"|"$${job_tmp}"/?*) echo "[runner-job-completed] refusing $${job_tmp}: holds the runner home" >&2; job_tmp="" ;;
+          esac
+          case "$${job_tmp}" in
+            "$${home}"|"$${home}"/?*) echo "[runner-job-completed] refusing $${job_tmp}: inside the runner home" >&2; job_tmp="" ;;
+          esac
+        fi
+        if [ -n "$${job_tmp}" ]; then
+          if find "$${job_tmp}" -mindepth 1 -maxdepth 1 -exec rm -rf --one-file-system -- {} + 2>/dev/null; then
+            echo "[runner-job-completed] emptied $${job_tmp}"
+          else
+            echo "[runner-job-completed] could not remove everything under $${job_tmp}" >&2
+          fi
+        fi
+      fi
       work="$$(realpath -m -- "$${home}/$${RUNNER_WORK_DIR:-_work}")"
       case "$${work}" in "$${home}"/?*) ;; *) echo "[runner-job-completed] refusing $${work}: not under the runner home" >&2; exit 0 ;; esac
       [ -d "$${work}" ] || exit 0

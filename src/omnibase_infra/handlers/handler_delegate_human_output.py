@@ -204,11 +204,15 @@ def render_delegate_outcome(
         )
         # OMN-26620 Amendment 23 fixer f10, item 4: a saving that was not measured
         # is not said at all, never "saved n/a".
-        saved = metrics.cost_savings_usd if metrics else None
-        line = (
-            f"onex delegate: model {model}, {took}, "
-            f"cost {_money(metrics.cost_usd if metrics else None)}"
-            + (f", saved {_money(saved)}" if saved is not None else "")
+        # OMN-26688: a cost that was not measured is not said as an amount, and a
+        # saving against it is not said either.
+        if metrics is not None and metrics.cost_measured is False:
+            cost, saved = "not known", None
+        else:
+            cost = _money(metrics.cost_usd if metrics else None)
+            saved = metrics.cost_savings_usd if metrics else None
+        line = f"onex delegate: model {model}, {took}, cost {cost}" + (
+            f", saved {_money(saved)}" if saved is not None else ""
         )
         if not plain:
             line += f", run {run_id}, full receipt {receipt_path}"

@@ -22,7 +22,6 @@ import os
 from collections.abc import Iterator
 from uuid import uuid4
 
-import httpx
 import pytest
 
 from omnibase_infra.adapters.llm.adapter_documentation_generation import (
@@ -41,8 +40,7 @@ from omnibase_spi.contracts.delegation.contract_delegated_response import (
 
 _ENDPOINT_HOST: str = os.environ.get("LLM_DEEPSEEK_R1_URL", "")
 # OMN-12815: the effect posts endpoint_url VERBATIM. Configure the adapter with
-# the COMPLETE chat endpoint so the live call hits the right path; health probes
-# still use the host root.
+# the COMPLETE chat endpoint so the live call hits the right path.
 _ENDPOINT_URL: str = (
     _ENDPOINT_HOST
     if _ENDPOINT_HOST.rstrip("/").endswith("/chat/completions")
@@ -50,25 +48,9 @@ _ENDPOINT_URL: str = (
 )
 
 # ---------------------------------------------------------------------------
-# Explicitly selected live tests require a configured, reachable endpoint.
+# Explicitly selected live tests require a configured endpoint. The module sends
+# no request of its own: an unreachable endpoint fails the adapter's own call.
 # ---------------------------------------------------------------------------
-
-
-def _health_status(url: str) -> int | None:
-    """Return the health probe's HTTP status, or None when unconfigured or down."""
-    if not url:
-        return None
-    try:
-        return httpx.get(f"{url}/health", timeout=5.0).status_code
-    except httpx.HTTPError:
-        return None
-
-
-# Evaluated once at collection time; health is probed on the host root, not the
-# complete chat endpoint.
-_ENDPOINT_STATUS: int | None = _health_status(
-    _ENDPOINT_HOST.rstrip("/").removesuffix("/v1/chat/completions")
-)
 
 pytestmark = [pytest.mark.slow]
 
@@ -77,9 +59,6 @@ pytestmark = [pytest.mark.slow]
 def _require_endpoint() -> None:
     """Fail closed when this live suite is selected without its dependency."""
     assert _ENDPOINT_HOST, "Set LLM_DEEPSEEK_R1_URL to run the live adapter suite"
-    assert _ENDPOINT_STATUS is not None and _ENDPOINT_STATUS < 500, (
-        f"Configured LLM endpoint health probe failed (status {_ENDPOINT_STATUS})"
-    )
 
 
 # ---------------------------------------------------------------------------

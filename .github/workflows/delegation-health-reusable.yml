@@ -4,14 +4,21 @@
 # delegation-health-reusable.yml -- OMN-19451 (epic OMN-19432, wave 2)
 #
 # The ONE authored surface of the delegation-health check on runtime PRs. A
-# runtime-affecting PR is reported red while the delegation regression nightly
-# (omnimarket) or an M4 verdict workflow (omninode_infra) is red. Auto-merge, the
+# runtime-affecting PR is reported red while the lab regression run
+# or an M4 verdict workflow is red. Auto-merge, the
 # landing lane and humans already obey a check, so no skill needs to change.
 #
 # On omnibase_infra this is a signal (OMN-25514): the caller runs on a schedule
 # and on push to dev, reads every verdict, and writes it to the job summary; no
 # required list names the check. omnimarket's caller still runs on pull requests.
 # config/delegation_health_check.yaml names the sources and why each belongs.
+#
+# OMN-28632: the regression source is the daily lab regression run. Its
+# repository arrives as the secret LAB_REGRESSION_REPO, which the caller fills
+# from an Actions variable so the job log shows it masked. The workflow file
+# name also arrives as a secret, filled by the caller from the Actions variable
+# OMNI_LAB_REGRESSION_WORKFLOW, so the job log masks it. The read step fills
+# both into a copy of the source list and fails when either is unset or malformed.
 #
 # THE READER IS THE EXISTING ONE. Each source is read through
 # `lab_pass_receipt.py`'s workflow-verdict reader (OMN-18866), the same state-keyed,
@@ -38,6 +45,12 @@ on:
       ONEXBOT_OCC_APP_ID:
         required: true
       ONEXBOT_OCC_PRIVATE_KEY:
+        required: true
+      LAB_REGRESSION_REPO:
+        description: "Bare name of the repository that runs the lab regression run."
+        required: true
+      LAB_REGRESSION_WORKFLOW:
+        description: "Workflow file name of the lab regression run."
         required: true
 
 permissions:
@@ -76,8 +89,8 @@ jobs:
           private-key: ${{ secrets.ONEXBOT_OCC_PRIVATE_KEY }}
           owner: OmniNode-ai
           repositories: |
-            omnimarket
             omninode_infra
+            ${{ secrets.LAB_REGRESSION_REPO }}
           permission-actions: read
 
       # The tree under test, blobless: `git diff --name-only` needs commits and
@@ -161,15 +174,39 @@ jobs:
           PR_CHANGED_FILES: ${{ steps.event.outputs.files }}
           PR_LABELS: ${{ steps.event.outputs.labels }}
           REPO_KEY: ${{ inputs.repo_key }}
+          LAB_REGRESSION_REPO: ${{ secrets.LAB_REGRESSION_REPO }}
+          LAB_REGRESSION_WORKFLOW: ${{ secrets.LAB_REGRESSION_WORKFLOW }}
         run: |
           set -euo pipefail
+          if [[ ! "${LAB_REGRESSION_REPO}" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "::error::the lab regression run repository is unset or is not a bare name"
+            exit 1
+          fi
+          if [[ ! "${LAB_REGRESSION_WORKFLOW}" =~ ^[A-Za-z0-9._-]+\.ya?ml$ ]]; then
+            echo "::error::OMNI_LAB_REGRESSION_WORKFLOW is unset or is not a workflow file name"
+            exit 1
+          fi
+          sed -e "s/{lab_regression_repo}/${LAB_REGRESSION_REPO}/g" \
+            -e "s/{lab_regression_workflow}/${LAB_REGRESSION_WORKFLOW}/g" \
+            config/delegation_health_check.yaml > "$RUNNER_TEMP/delegation-health-sources.yaml"
+          # The printed verdict names neither private value.
+          stem="${LAB_REGRESSION_WORKFLOW%.*}"
+          repo_esc="${LAB_REGRESSION_REPO//./\\.}"
+          workflow_esc="${LAB_REGRESSION_WORKFLOW//./\\.}"
+          stem_esc="${stem//./\\.}"
           uv run --no-project --with pydantic --with pyyaml \
             python3 scripts/ci/delegation_health_check.py \
+            --config "$RUNNER_TEMP/delegation-health-sources.yaml" \
             --repo-key "$REPO_KEY" \
             --changed-files "$PR_CHANGED_FILES" \
             --labels "$PR_LABELS" \
             --runtime-validator ".deploy-gate-source/.github/actions/deploy-gate/validate_pr_deploy_required.py" \
-            --record-out "$RUNNER_TEMP/delegation-health-record.json" \
+            --record-out "$RUNNER_TEMP/delegation-health-record.json" 2>&1 \
+            | sed -e "s|OmniNode-ai/${repo_esc} ${workflow_esc} on main|lab regression run|" \
+              -e "s|OmniNode-ai/${repo_esc}|***|gI" \
+              -e "s|${repo_esc}|***|gI" \
+              -e "s|${workflow_esc}|***|gI" \
+              -e "s|${stem_esc}|***|gI" \
             | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the admission record
