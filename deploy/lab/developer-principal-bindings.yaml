@@ -215,6 +215,10 @@
 # the three result topics, so it cannot answer for the node. Without these rows the broker refuses
 # topic metadata with TOPIC_AUTHORIZATION_FAILED.
 # Machine-only writes live in machine-principal-bindings.yaml (OMN-21622).
+# PORT GATE RECORD: the port gate broker round trip (omnimarket
+# tests/unit/delegation/test_port_gate_record.py) publishes one gate record on the
+# dev lane and reads it back as the machine's issued principal, under a group named
+# `port-gate-record-roundtrip-<uuid>`, so the group prefix below is the grant.
 principal: "{principal}"
 bindings:
   - {broker: dev, physical_topic: onex.cmd.omnimarket.delegate-skill.v1, direction: produce}
@@ -334,6 +338,8 @@ bindings:
   - {broker: dev, physical_topic: onex.evt.omnimarket.lane-work-step-completed.v1, direction: consume, consumer_group: local.omnibase_core.cli_run_node.consume.v1.call}
   - {broker: dev, physical_topic: onex.evt.omnimarket.lane-work-transition.v1, direction: consume, consumer_group: local.omnibase_core.cli_run_node.consume.v1.call}
   - {broker: dev, physical_topic: onex.evt.omnimarket.lane-work-terminal.v1, direction: consume, consumer_group: local.omnibase_core.cli_run_node.consume.v1.call}
+  - {broker: dev, physical_topic: onex.evt.omnimarket.quality-gate-record.v1, direction: produce}
+  - {broker: dev, physical_topic: onex.evt.omnimarket.quality-gate-record.v1, direction: consume, consumer_group: port-gate-record-roundtrip-call}
 group_prefixes:
   - {broker: dev, prefix: local.omnibase_core.runtime_local_}
   - {broker: dev, prefix: local.omnimarket.work_ledger_append_client.consume.v1.}
@@ -351,5 +357,6 @@ group_prefixes:
   - {broker: dev, prefix: local.omnibase_core.cli_run_node.consume.v1.}
   - {broker: dev, prefix: landing-snapshot-join-}
   - {broker: dev, prefix: landing-tick-orchestrator-}
+  - {broker: dev, prefix: port-gate-record-roundtrip-}
 described_groups:
   - {broker: dev, group: "*"}

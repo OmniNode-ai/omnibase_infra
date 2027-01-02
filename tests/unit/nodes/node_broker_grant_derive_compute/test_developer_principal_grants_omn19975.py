@@ -563,6 +563,17 @@ MACHINE_PROFILE_GRANTS: tuple[tuple[str, str, str, tuple[str, ...]], ...] = tupl
 )
 
 
+PORT_GATE_RECORD_GRANTS: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
+    (
+        "topic",
+        "onex.evt.omnimarket.quality-gate-record.v1",
+        "literal",
+        ("read", "write", "describe"),
+    ),
+    ("group", "port-gate-record-roundtrip-", "prefixed", ("read", "describe")),
+)
+
+
 def typed_rows() -> set[tuple[str, str, str, str, str]]:
     return {
         (BROKER, resource.upper(), name, pattern.upper(), operation.upper())
@@ -578,6 +589,7 @@ def typed_rows() -> set[tuple[str, str, str, str, str]]:
             + FLOOR_TASK_TICKET_GRANTS
             + LANE_WORK_GRANTS
             + HOOK_EDGE_GRANTS
+            + PORT_GATE_RECORD_GRANTS
         )
         for operation in operations
     }
@@ -898,6 +910,28 @@ def test_the_landing_decision_grants_are_declared_and_nothing_wider() -> None:
     assert not any(
         runtime_group.startswith(prefix) for prefix in LANDING_DECISION_GROUP_PREFIXES
     )
+
+
+def test_the_port_gate_record_grant_reads_and_writes_the_record_topic() -> None:
+    """The port gate broker round trip publishes its record and reads it back.
+
+    One topic, produce and consume, and one group prefix for the run-named reader.
+    """
+    rows = derive(shipped_bindings())
+    gate = {
+        (resource_type, resource, pattern, operation)
+        for _, resource_type, resource, pattern, operation in rows
+        if "quality-gate-record" in resource or "port-gate-record" in resource
+    }
+    topic = "onex.evt.omnimarket.quality-gate-record.v1"
+    prefix = "port-gate-record-roundtrip-"
+    assert gate == {
+        ("TOPIC", topic, "LITERAL", "READ"),
+        ("TOPIC", topic, "LITERAL", "WRITE"),
+        ("TOPIC", topic, "LITERAL", "DESCRIBE"),
+        ("GROUP", prefix, "PREFIXED", "READ"),
+        ("GROUP", prefix, "PREFIXED", "DESCRIBE"),
+    }
 
 
 def test_the_landing_snapshot_grants_are_declared_and_nothing_wider() -> None:

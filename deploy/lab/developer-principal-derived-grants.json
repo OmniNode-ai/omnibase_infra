@@ -207,6 +207,20 @@
     {
       "broker": "dev",
       "resource_type": "GROUP",
+      "resource": "port-gate-record-roundtrip-",
+      "operation": "DESCRIBE",
+      "pattern": "PREFIXED"
+    },
+    {
+      "broker": "dev",
+      "resource_type": "GROUP",
+      "resource": "port-gate-record-roundtrip-",
+      "operation": "READ",
+      "pattern": "PREFIXED"
+    },
+    {
+      "broker": "dev",
+      "resource_type": "GROUP",
       "resource": "pr-handoff-request.",
       "operation": "DESCRIBE",
       "pattern": "PREFIXED"
@@ -1497,6 +1511,27 @@
       "resource_type": "TOPIC",
       "resource": "onex.evt.omnimarket.projection-delegation-applied.v1",
       "operation": "READ",
+      "pattern": "LITERAL"
+    },
+    {
+      "broker": "dev",
+      "resource_type": "TOPIC",
+      "resource": "onex.evt.omnimarket.quality-gate-record.v1",
+      "operation": "DESCRIBE",
+      "pattern": "LITERAL"
+    },
+    {
+      "broker": "dev",
+      "resource_type": "TOPIC",
+      "resource": "onex.evt.omnimarket.quality-gate-record.v1",
+      "operation": "READ",
+      "pattern": "LITERAL"
+    },
+    {
+      "broker": "dev",
+      "resource_type": "TOPIC",
+      "resource": "onex.evt.omnimarket.quality-gate-record.v1",
+      "operation": "WRITE",
       "pattern": "LITERAL"
     },
     {

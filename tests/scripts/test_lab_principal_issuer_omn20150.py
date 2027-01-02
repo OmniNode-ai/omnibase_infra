@@ -315,6 +315,8 @@ def test_only_the_commands_and_the_delegate_terminals_are_writable(
         "onex.cmd.omnimarket.work-ledger-query-requested.v1",
         "onex.cmd.omnimarket.work-ledger-point-query-requested.v1",
         "onex.evt.omnibase-infra.delegation-completed.v1",
+        # The port gate broker round trip publishes its own gate record (OMN-27592).
+        "onex.evt.omnimarket.quality-gate-record.v1",
         "onex.evt.omnibase-infra.delegation-failed.v1",
         "onex.evt.omniintelligence.llm-call-completed.v1",
         "onex.cmd.omniintelligence.context-compaction-requested.v1",
